@@ -155,4 +155,10 @@ select public.record_ad_impression('history', 'guest');
 select public.record_ad_impression('history', 'guest');
 select pg_temp.ok((select count from public.ad_impressions_daily where placement = 'history' and tier = 'guest') = 2, 'ad impressions are counted per day');
 
+-- The reports query joins bills through this exact foreign key (two links exist between the tables).
+select pg_temp.ok(exists (
+  select 1 from pg_constraint
+  where conname = 'bill_participants_bill_id_fkey' and conrelid = 'public.bill_participants'::regclass
+), 'reports join hint names a real foreign key');
+
 rollback;

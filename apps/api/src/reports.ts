@@ -24,19 +24,27 @@ export interface ReportRow {
   status: string;
 }
 
-/** Rows for one user: their own share of every bill they own or accepted. */
+export const REPORT_JOIN = 'bills!bill_participants_bill_id_fkey!inner';
+
+/** Rows for one user: their own share of every bill they own or accepted, oldest first. */
 export async function reportRows(env: Env, userId: string, from: string, to: string): Promise<ReportRow[]> {
+  // bills and bill_participants are linked twice (bill_participants.bill_id and
+  // bills.payer_participant_id), so the join must name the foreign key it uses;
+  // without the hint PostgREST refuses the query as ambiguous (PGRST201).
   const { data, error } = await serviceClient(env)
     .from('bill_participants')
     .select(
-      'share_cents, fx_share_cents, invite_status, paid_at, bills!inner(id, owner_id, merchant, category, currency, total_cents, fx_currency, fx_total_cents, receipt_date, created_at, status, payer_participant_id), id',
+      `share_cents, fx_share_cents, invite_status, paid_at, ${REPORT_JOIN}(id, owner_id, merchant, category, currency, total_cents, fx_currency, fx_total_cents, receipt_date, created_at, status, payer_participant_id), id`,
     )
     .eq('user_id', userId)
     .in('invite_status', ['accepted'])
     .gte('bills.created_at', `${from}T00:00:00+08:00`)
     .lt('bills.created_at', `${to}T00:00:00+08:00`)
-    .order('created_at', { referencedTable: 'bills', ascending: true });
-  if (error) throw new ApiError(500, 'database_error');
+    .limit(5000);
+  if (error) {
+    console.error('report query failed', error.code, error.message);
+    throw new ApiError(500, 'database_error');
+  }
   type Row = {
     id: string;
     share_cents: number;
@@ -54,7 +62,10 @@ export async function reportRows(env: Env, userId: string, from: string, to: str
       payer_participant_id: string | null;
     };
   };
-  return ((data ?? []) as unknown as Row[]).map((r) => {
+  const rows = ((data ?? []) as unknown as Row[]).sort((a, b) =>
+    a.bills.created_at < b.bills.created_at ? -1 : a.bills.created_at > b.bills.created_at ? 1 : 0,
+  );
+  return rows.map((r) => {
     // Spending counts in the currency the bill was settled in.
     const fx = r.bills.fx_currency && r.fx_share_cents != null && r.bills.fx_total_cents != null;
     return {

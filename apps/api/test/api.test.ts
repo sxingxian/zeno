@@ -673,6 +673,48 @@ describe('ads', () => {
 });
 
 describe('reports', () => {
+  it('names the foreign key when joining bills (two links exist), and sorts oldest first', async () => {
+    let select = '';
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    routes['GET /rest/v1/entitlements'] = () => ({
+      tier: 'paid',
+      status: 'active',
+      source: 'stripe',
+      current_period_end: '2099-01-01T00:00:00Z',
+    });
+    const bill = (id: string, created: string) => ({
+      id: `p-${id}`,
+      share_cents: 500,
+      fx_share_cents: null,
+      bills: {
+        merchant: id,
+        category: null,
+        currency: 'SGD',
+        total_cents: 1000,
+        fx_currency: null,
+        fx_total_cents: null,
+        receipt_date: null,
+        created_at: created,
+        status: 'open',
+        payer_participant_id: null,
+      },
+    });
+    routes['GET /rest/v1/bill_participants'] = (url) => {
+      select = url.searchParams.get('select') ?? '';
+      return [bill('Later', '2026-10-20T10:00:00Z'), bill('Earlier', '2026-09-01T10:00:00Z')];
+    };
+    const res = await createApp().request(
+      '/v1/reports?from=2026-05-01&to=2026-10-24&format=json',
+      { headers: { Authorization: `Bearer ${await token()}` } },
+      env(),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    expect(select).toContain('bills!bill_participants_bill_id_fkey!inner(');
+    const body = (await res.json()) as { rows: { place: string }[] };
+    expect(body.rows.map((r) => r.place)).toEqual(['Earlier', 'Later']);
+  });
+
   it('neutralises spreadsheet formulas in CSV', () => {
     const csv = toCsv([
       {
