@@ -68,6 +68,10 @@
 html {
   -webkit-text-size-adjust: 100%;
   scroll-padding-top: 88px;
+  /* Nothing may widen the page: iOS Safari ignores overflow-x on body alone.
+     clip (not hidden) keeps the sticky header and Lenis working. */
+  overflow-x: hidden;
+  overflow-x: clip;
 }
 html.lenis,
 html.lenis body {
@@ -93,6 +97,7 @@ body {
   font-feature-settings: 'tnum';
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  overflow-x: clip;
 }
 body::before {
   content: '';
@@ -311,6 +316,9 @@ p {
 
 /* Hero */
 .hero {
+  /* The lamp's light cone and pool are wider than a phone: keep them inside
+     the hero sideways, while the cord can still hang down from above. */
+  overflow-x: clip;
   padding: clamp(28px, 5vw, 72px) 0 48px;
 }
 .hero-grid {
