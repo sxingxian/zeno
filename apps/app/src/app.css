@@ -3888,6 +3888,7 @@ html {
   gap: 8px;
 }
 .cat-tile {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3895,21 +3896,47 @@ html {
   gap: 6px;
   min-height: 72px;
   padding: 10px 4px;
-  border: 0;
+  border: 2px solid transparent;
   border-radius: 16px;
   background: var(--z-surface-2);
-  color: var(--z-ink);
+  /* Tints are the same pastel in light and dark, so the text stays dark on them. */
+  color: #1f1d1a;
   font: inherit;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition:
     transform 0.15s var(--z-ease),
-    background-color 0.2s ease;
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
+/* Selected: a clear border (and a tick), keeping the category's colour. */
 .cat-tile[aria-pressed='true'] {
-  background: var(--z-primary);
-  color: var(--z-on-primary);
+  /* Tiles are pastel in both themes, so the border and tick are always dark ink. */
+  border-color: #1f1d1a;
+  font-weight: 600;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--z-ink) 12%, transparent);
+}
+.cat-tile[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #1f1d1a
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2l2.3 2.3 4.7-4.9' fill='none' stroke='%23fffdf8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 16px no-repeat;
+}
+/* Dark theme: a light ring outside the dark border so the selection stands out on the dark card. */
+html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--z-ink);
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme='light']) .cat-tile[aria-pressed='true'] {
+    box-shadow: 0 0 0 2px var(--z-ink);
+  }
 }
 .cat-tile:active {
   transform: scale(0.96);
@@ -3917,10 +3944,6 @@ html {
 .cat-tile:focus-visible {
   outline: 2px solid var(--z-ink);
   outline-offset: 2px;
-}
-/* Tints are the same pastel in light and dark, so the text stays dark on them. */
-.cat-tile:not([aria-pressed='true']) {
-  color: #1f1d1a;
 }
 
 /* Split: How to split (large switch) */

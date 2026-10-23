@@ -251,7 +251,7 @@ export function Check() {
                     type="button"
                     className="cat-tile"
                     aria-pressed={on}
-                    style={on ? undefined : { background: st.tint }}
+                    style={{ background: st.tint }}
                     onClick={() => update((d) => ({ ...d, category: on ? null : c }))}
                   >
                     <Icon name={st.icon} size={22} />
