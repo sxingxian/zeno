@@ -80,8 +80,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const KOPI: BillInput = BillInput.parse({
-  merchant: 'Kopi & Co.',
+const CAFE: BillInput = BillInput.parse({
+  merchant: 'Midnight Poetry Cafe',
   date: '2026-10-23',
   totalCents: 12949,
   subtotalCents: 12000,
@@ -105,21 +105,21 @@ const KOPI: BillInput = BillInput.parse({
 
 describe('bill payload', () => {
   it('computes shares on the server', () => {
-    const p = buildBillPayload(KOPI);
+    const p = buildBillPayload(CAFE);
     expect(p.participants.map((x) => x.shareCents)).toEqual([5593, 3651, 3705]);
     expect(p.participants[0]!.paid).toBe(true);
     expect(p.allocations).toHaveLength(13);
   });
 
   it('rejects unassigned items', () => {
-    const bad = { ...KOPI, allocations: KOPI.allocations.map((a, i) => (i === 0 ? [] : a)) };
+    const bad = { ...CAFE, allocations: CAFE.allocations.map((a, i) => (i === 0 ? [] : a)) };
     expect(() => buildBillPayload(bad)).toThrow();
   });
 
   it('requires exactly one owner', () => {
     const r = BillInput.safeParse({
-      ...KOPI,
-      participants: KOPI.participants.map((p) => ({ ...p, isOwner: false })),
+      ...CAFE,
+      participants: CAFE.participants.map((p) => ({ ...p, isOwner: false })),
     });
     expect(r.success).toBe(false);
   });

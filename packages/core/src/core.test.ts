@@ -22,7 +22,7 @@ describe('money', () => {
 });
 
 const modelOutput = {
-  merchant: 'KOPI & CO.',
+  merchant: 'MIDNIGHT POETRY CAFE',
   date: '23/10/2026',
   time: '20:14',
   currency: 'SGD',

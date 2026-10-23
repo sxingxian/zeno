@@ -34,7 +34,7 @@ select pg_temp.ok((select count(*) from public.entitlements) = 3, 'entitlements 
 -- Alicia's bill with Ben (linked, pending) and Chen (name only). Bills are
 -- written by the API with the service role, so the fixture is inserted directly.
 insert into public.bills (id, owner_id, merchant, total_cents, subtotal_cents)
-values ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'Kopi & Co.', 12949, 12000);
+values ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'Midnight Poetry Cafe', 12949, 12000);
 insert into public.bill_items (id, bill_id, position, name, total_cents) values
   ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 0, 'Laksa', 1800),
   ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', 1, 'Chicken rice', 1400);

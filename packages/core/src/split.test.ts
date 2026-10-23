@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { largestRemainder, splitByItems, splitEvenly } from './split';
 
-// The sample bill used across the Zeno mockups: Kopi & Co., 23 Oct 2026.
-const kopi = {
+// The sample bill used across the Zeno mockups: Midnight Poetry Cafe, 23 Oct 2026.
+const cafe = {
   totalCents: 12949,
   participants: ['alicia', 'ben', 'chen'],
   payerId: 'alicia',
@@ -20,7 +20,7 @@ const kopi = {
 
 describe('splitByItems', () => {
   it('matches the mockup shares to the cent', () => {
-    const r = splitByItems(kopi);
+    const r = splitByItems(cafe);
     expect(r.complete).toBe(true);
     const by = Object.fromEntries(r.shares.map((s) => [s.participantId, s]));
     expect(by.alicia!.shareCents).toBe(5593);
@@ -30,7 +30,7 @@ describe('splitByItems', () => {
   });
 
   it('shows item portions and fee shares like the share image', () => {
-    const r = splitByItems(kopi);
+    const r = splitByItems(cafe);
     const by = Object.fromEntries(r.shares.map((s) => [s.participantId, s]));
     expect(by.alicia!.itemsCents).toBe(5183);
     expect(by.alicia!.adjustmentsCents).toBe(410);
@@ -43,8 +43,8 @@ describe('splitByItems', () => {
   });
 
   it('reports unassigned items and never charges others for them', () => {
-    const items = kopi.items.map((it, i) => (i === 7 ? { ...it, assignees: [] } : it));
-    const r = splitByItems({ ...kopi, items });
+    const items = cafe.items.map((it, i) => (i === 7 ? { ...it, assignees: [] } : it));
+    const r = splitByItems({ ...cafe, items });
     expect(r.complete).toBe(false);
     expect(r.unassignedItemIndexes).toEqual([7]);
     const sumShares = r.shares.reduce((s, x) => s + x.shareCents, 0);

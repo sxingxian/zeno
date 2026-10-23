@@ -4,7 +4,7 @@ import { firstName, shareText } from './share-image';
 import type { BillDetail } from './types';
 
 const receipt = {
-  merchant: 'Kopi & Co.',
+  merchant: 'Midnight Poetry Cafe',
   date: '2026-10-23',
   time: '20:14',
   currency: 'SGD',
@@ -27,7 +27,7 @@ const receipt = {
   totalCents: 12949,
 };
 
-function kopi(): Draft {
+function cafe(): Draft {
   const d = newDraft(receipt, undefined, 'Alicia');
   return {
     ...d,
@@ -47,20 +47,20 @@ describe('draft maths', () => {
     expect(computeShares(d).unassigned).toHaveLength(8);
   });
 
-  it('matches the Kopi & Co. example to the cent', () => {
-    const { shares, unassigned } = computeShares(kopi());
+  it('matches the Midnight Poetry Cafe example to the cent', () => {
+    const { shares, unassigned } = computeShares(cafe());
     expect(unassigned).toEqual([]);
     expect(shares.map((s) => s.shareCents)).toEqual([5593, 3651, 3705]);
     expect(shares.reduce((a, s) => a + s.shareCents, 0)).toBe(12949);
   });
 
   it('splits evenly with the leftover cent going to the payer', () => {
-    const d = { ...kopi(), mode: 'even' as const, payerIndex: 1 };
+    const d = { ...cafe(), mode: 'even' as const, payerIndex: 1 };
     expect(computeShares(d).shares.map((s) => s.shareCents)).toEqual([4316, 4317, 4316]);
   });
 
   it('builds a valid API body', () => {
-    const body = toBillInput(kopi());
+    const body = toBillInput(cafe());
     expect(body.participants.filter((p) => p.isOwner)).toHaveLength(1);
     expect(body.participants[0]).toMatchObject({ isPayer: true, paid: true });
     expect(body.allocations).toHaveLength(8);
@@ -71,7 +71,7 @@ describe('draft maths', () => {
       bill: {
         id: 'b1',
         owner_id: 'u1',
-        merchant: 'Kopi & Co.',
+        merchant: 'Midnight Poetry Cafe',
         receipt_date: '2026-10-23',
         receipt_time: '20:14:00',
         currency: 'SGD',
@@ -106,7 +106,7 @@ describe('draft maths', () => {
         isMe: i === 0,
         isLinked: i === 0,
       })),
-      allocations: kopi().allocations.flatMap((who, i) =>
+      allocations: cafe().allocations.flatMap((who, i) =>
         who.map((p) => ({ bill_item_id: `i${i}`, participant_id: `p${p}` })),
       ),
     };
@@ -123,11 +123,11 @@ describe('share image text', () => {
   it('uses first names only', () => {
     expect(firstName('Alicia Tan')).toBe('Alicia');
     const text = shareText({
-      merchant: 'Kopi & Co.',
+      merchant: 'Midnight Poetry Cafe',
       date: null,
       currency: 'SGD',
       totalCents: 12949,
-      shares: computeShares(kopi()).shares,
+      shares: computeShares(cafe()).shares,
       payerName: 'Alicia Tan',
       even: false,
     });

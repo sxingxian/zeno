@@ -15,7 +15,7 @@ set local role service_role;
 
 create temp table t (id uuid);
 insert into t select public.save_bill('00000000-0000-0000-0000-00000000000a', '{
-  "merchant": "Kopi & Co.", "receiptDate": "2026-10-23", "receiptTime": "20:14", "currency": "SGD",
+  "merchant": "Midnight Poetry Cafe", "receiptDate": "2026-10-23", "receiptTime": "20:14", "currency": "SGD",
   "subtotalCents": 12000, "totalCents": 12949, "adjustments": [], "splitMode": "items",
   "items": [
     {"position": 0, "name": "Laksa", "qty": 1, "totalCents": 1800},
@@ -44,7 +44,7 @@ select (select id from public.bill_participants where position = 0) as alicia,
 
 -- Edit: add Chen before Ben. Links follow participant ids, not positions.
 select public.save_bill('00000000-0000-0000-0000-00000000000a', jsonb_build_object(
-  'merchant', 'Kopi and Co', 'totalCents', 12949,
+  'merchant', 'Midnight Poetry Cafe, Bugis', 'totalCents', 12949,
   'items', '[{"position": 0, "name": "Laksa", "totalCents": 1800}, {"position": 1, "name": "Chicken rice", "totalCents": 1400}]'::jsonb,
   'participants', jsonb_build_array(
     jsonb_build_object('position', 0, 'id', (select alicia from pids), 'name', 'Alicia', 'isOwner', true, 'isPayer', true, 'shareCents', 5000, 'itemsCents', 1800, 'adjustmentsCents', 3200),
@@ -53,7 +53,7 @@ select public.save_bill('00000000-0000-0000-0000-00000000000a', jsonb_build_obje
   ),
   'allocations', '[{"item": 0, "participant": 0}, {"item": 1, "participant": 2}]'::jsonb
 ), (select id from t));
-select pg_temp.ok((select merchant from public.bills) = 'Kopi and Co', 'edit updates the bill');
+select pg_temp.ok((select merchant from public.bills) = 'Midnight Poetry Cafe, Bugis', 'edit updates the bill');
 select pg_temp.ok((select invite_status from public.bill_participants where display_name = 'Ben') = 'pending', 'edit keeps link status by id');
 select pg_temp.ok((select user_id from public.bill_participants where display_name = 'Chen') is null, 'new person at the old position is not linked');
 select pg_temp.ok((select id from public.bill_participants where display_name = 'Ben') = (select ben from pids), 'participant id kept');

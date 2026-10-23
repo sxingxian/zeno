@@ -997,8 +997,12 @@ p {
   border-radius: 18px;
   display: grid;
   place-items: center;
+  padding: 0 14px;
   font-family: var(--z-font-mono);
   font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+  text-align: center;
   color: var(--z-muted);
 }
 .snap-bar {
@@ -1070,7 +1074,10 @@ p {
 }
 .fair-card header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 16px;
   font-weight: 600;
 }
 .fair-person {
