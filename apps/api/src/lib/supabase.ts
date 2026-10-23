@@ -11,9 +11,9 @@ const noSession = {
  */
 export function supabaseOrigin(env: Env): string {
   try {
-    return new URL(env.SUPABASE_URL.trim()).origin;
+    return new URL((env.SUPABASE_URL ?? '').trim()).origin;
   } catch {
-    return env.SUPABASE_URL.trim().replace(/\/+$/, '');
+    return (env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
   }
 }
 
@@ -22,12 +22,12 @@ export function supabaseOrigin(env: Env): string {
  * authorised the caller, and only for the narrow operation that needs it.
  */
 export function serviceClient(env: Env): SupabaseClient {
-  return createClient(supabaseOrigin(env), env.SUPABASE_SERVICE_ROLE_KEY.trim(), noSession);
+  return createClient(supabaseOrigin(env), (env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim(), noSession);
 }
 
 /** Client acting as the signed-in user: every query goes through RLS. */
 export function userClient(env: Env, accessToken: string): SupabaseClient {
-  return createClient(supabaseOrigin(env), env.SUPABASE_PUBLISHABLE_KEY.trim(), {
+  return createClient(supabaseOrigin(env), (env.SUPABASE_PUBLISHABLE_KEY ?? '').trim(), {
     ...noSession,
     global: { headers: { Authorization: `Bearer ${accessToken}` } },
   });

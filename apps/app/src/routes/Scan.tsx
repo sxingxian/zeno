@@ -131,7 +131,9 @@ export function Scan() {
         else {
           // ocr_failed carries why the reader failed (AI limit, busy, timeout…).
           const detail = typeof e.body.detail === 'string' ? e.body.detail : null;
-          const code = detail ? `${e.code}:${detail}` : e.code;
+          const missing = Array.isArray(e.body.missing) ? ` missing ${e.body.missing.join(', ')}` : '';
+          const ref = typeof e.body.requestId === 'string' ? ` ref ${e.body.requestId.slice(0, 8)}` : '';
+          const code = `${detail ? `${e.code}:${detail}` : e.code}${missing}${ref}`;
           setError(errorMessage(detail && detail !== 'timeout' ? detail : e.code));
           setErrorCode(`${code} (${e.status})`);
         }

@@ -39,6 +39,9 @@ export const ERROR_COPY: Record<string, string> = {
   token_expired: 'Your session ended. Please try again.',
   database_error: 'Zeno’s server had a problem. Please try again shortly.',
   internal_error: 'Zeno’s server had a problem. Please try again shortly.',
+  server_not_configured: 'Zeno isn’t fully set up yet. Please try again later.',
+  quota_unavailable: 'Zeno couldn’t check your scans left. Please try again shortly.',
+  mfa_check_failed: 'Zeno couldn’t confirm your sign-in. Please sign out and in again.',
   ai_daily_limit:
     'Zeno has read all the receipts it can for today. Please try again tomorrow, or type it in.',
   ai_busy: 'Zeno’s reader is busy right now. Please try again in a minute.',

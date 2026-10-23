@@ -57,6 +57,19 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
     if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
   });
 
+  // A missing Worker setting gets a clear 503 naming it (names only, never values),
+  // instead of an unexplained crash further down.
+  app.use('/v1/*', async (c, next) => {
+    if (!c.req.path.startsWith('/v1/health')) {
+      const missing = missingSettings(c.env, c.req.path);
+      if (missing.length) {
+        console.error('server_not_configured', missing.join(','));
+        throw new ApiError(503, 'server_not_configured', undefined, { missing });
+      }
+    }
+    await next();
+  });
+
   app.get('/v1/health', (c) => c.json({ ok: true }));
 
   /**
@@ -83,7 +96,7 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
       }),
       check(async () => {
         const r = await fetch(`${origin}/auth/v1/settings`, {
-          headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY.trim() },
+          headers: { apikey: (env.SUPABASE_PUBLISHABLE_KEY ?? '').trim() },
         });
         if (!r.ok) return { ok: false, status: r.status } as const;
         const body = (await r.json()) as { external?: { anonymous_users?: boolean; email?: boolean } };
@@ -108,6 +121,7 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
       emailSignInsOn: settings?.ok ? settings.email : null,
       signingKeys: signingKeys.length ? signingKeys : 'none published (project uses the legacy JWT secret)',
       legacyJwtSecretSet: !!env.SUPABASE_JWT_SECRET,
+      missingSettings: missingSettings(env, '/v1/scans'),
       workersAiBound: !!env.AI,
       ocrModel: env.OCR_MODEL ?? null,
       tokenCheck:
@@ -210,11 +224,33 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
     if (err instanceof HTTPException) {
       return c.json({ error: 'http_error' }, err.status);
     }
-    console.error('unhandled', c.get('requestId'), (err as Error).name, (err as Error).message);
+    const e = err as Error;
+    console.error(
+      'unhandled',
+      c.req.method,
+      c.req.path,
+      c.get('requestId'),
+      e.name,
+      e.message,
+      e.stack?.split('\n')[1]?.trim(),
+    );
     return c.json({ error: 'internal_error', requestId: c.get('requestId') }, 500);
   });
 
   return app;
+}
+
+/** Worker settings a request needs. Scans also need Workers AI. */
+export function missingSettings(env: Env, path: string): string[] {
+  const has = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+  const missing = (['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY'] as const).filter(
+    (k) => !has(env[k]),
+  );
+  if (path === '/v1/scans' || path === '/v1/scans/') {
+    if (!env.AI) missing.push('AI (Workers AI binding)');
+    if (!has(env.OCR_MODEL)) missing.push('OCR_MODEL');
+  }
+  return missing;
 }
 
 const app = createApp();

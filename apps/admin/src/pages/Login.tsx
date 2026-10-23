@@ -304,6 +304,8 @@ function problemText(p: Problem): string {
       return `The API couldn’t verify your sign-in. ${CHECK}`;
     case 'staff_check_failed':
       return `The API couldn’t read the staff list. Check SUPABASE_SERVICE_ROLE_KEY on the zeno-api Worker is this project’s secret key. ${CHECK}`;
+    case 'server_not_configured':
+      return `A setting is missing on the zeno-api Worker. ${CHECK}`;
     case 'mfa_required':
       return 'Your authenticator code is needed. Sign out and sign in again.';
     default:

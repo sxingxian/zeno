@@ -272,6 +272,29 @@ describe('http layer', () => {
     expect(await wrongSecret.json()).toMatchObject({ error: 'jwt_secret_mismatch' });
   });
 
+  it('names a missing Worker setting instead of crashing', async () => {
+    const t = await token();
+    const res = await createApp().request(
+      '/v1/admin/status',
+      { headers: { Authorization: `Bearer ${t}` } },
+      env({ SUPABASE_SERVICE_ROLE_KEY: '' }),
+      ctx,
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({
+      error: 'server_not_configured',
+      missing: ['SUPABASE_SERVICE_ROLE_KEY'],
+    });
+    const scan = await createApp().request(
+      '/v1/scans',
+      { method: 'POST' },
+      env({ AI: undefined as unknown as Ai }),
+      ctx,
+    );
+    expect(await scan.json()).toMatchObject({ missing: ['AI (Workers AI binding)'] });
+    expect((await createApp().request('/v1/health', {}, env({ SUPABASE_URL: '' }), ctx)).status).toBe(200);
+  });
+
   it('reports settings in the self-check without revealing them', async () => {
     routes['GET /auth/v1/.well-known/jwks.json'] = () => ({ keys: [] });
     routes['GET /auth/v1/settings'] = () => ({ external: { anonymous_users: false, email: true } });
