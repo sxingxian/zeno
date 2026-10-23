@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Zeno icon, Z mark: a serif Z wearing the receipt towel">
+  <defs><clipPath id="zmark-c12"><rect width="200" height="200" rx="45"></rect></clipPath></defs>
+  <g clip-path="url(#zmark-c12)">
+    <rect width="200" height="200" fill="#16161B"></rect>
+    <path d="M0 28 H200 M0 56 H200 M0 84 H200 M0 112 H200 M0 140 H200 M0 168 H200 M0 196 H200" stroke="#A9C2EE" stroke-opacity="0.09" stroke-width="1.5"></path>
+    <rect x="54" y="140" width="96" height="22" rx="5" fill="#F0B7C2" opacity="0.5"></rect>
+    <path d="M64 66 H138 L66 154 H140" stroke="#F4EFE6" stroke-width="16" fill="none" stroke-linejoin="miter" stroke-linecap="square"></path>
+    <g transform="translate(2 4) rotate(-8 100 44)"><path d="M70 30 h60 v18 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 z" fill="#F4EFE6" stroke="#16161B" stroke-width="2"></path><path d="M78 38 H104 M112 38 H122" stroke="#B6B0A6" stroke-width="2.6" stroke-linecap="round"></path></g>
+    <circle cx="160" cy="154" r="6" fill="#F0A684"></circle>
+  </g>
+</svg>

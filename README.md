@@ -1,0 +1,35 @@
+# Zeno
+
+Scan a receipt, split it fairly item by item, and share one tidy picture with the group. A Midnight Poetry Studio app, built in Singapore.
+
+| App | Path | URL |
+|---|---|---|
+| Landing page (Astro, GSAP, Lenis, React Bits) | `apps/site` | https://zeno.midnightpoetry.studio |
+| Admin portal (React) | `apps/admin` | https://zeno.midnightpoetry.studio/admin |
+| Web app / PWA (React) | `apps/app` | https://zenoapp.midnightpoetry.studio |
+| API (Hono on Cloudflare Workers) | `apps/api` | https://zenoapi.midnightpoetry.studio |
+| Database, auth (Supabase, Singapore) | `supabase/` | — |
+
+Shared packages: `packages/core` (money, receipt schema, arithmetic checks, fair-split maths, scan-limit periods), `packages/tokens` (Paper & ink design tokens, self-hosted fonts), `packages/ui` (brand mascot, base styles, API and Supabase clients).
+
+## How it fits together
+
+- **OCR.** The PWA resizes the photo on the phone and strips its metadata, then the API reads it with Cloudflare Workers AI (vision model, then a structuring pass) and re-checks the arithmetic in code. The image only ever lives in memory: it is never stored. Native apps (phase 2) read receipts on the device (Apple RecognizeDocumentsRequest, ML Kit Text Recognition) and send only text to `POST /v1/scans/native`.
+- **Limits.** Scan allowances are set per platform (PWA, iOS, Android) and per tier (guest, free, Plus) in the admin portal, and enforced atomically in Postgres (`consume_scan`), with a refund when OCR fails. Guests also get a per-network daily ceiling and Turnstile.
+- **Accounts.** Guests are anonymous Supabase sessions; their bills stay on the phone (IndexedDB). Accounts sign in with a 6-digit email code and can add an authenticator app (TOTP). Staff must use an authenticator (AAL2) for every admin call.
+- **Shared bills.** An owner can add people by name, by Zeno friend, or by email invite. Linked people get a request, choose to accept, and then see that bill only (row-level security), counting only their share in their own spending.
+- **Money.** Integer cents everywhere. Shares are computed with exact rational maths and largest-remainder rounding, on the server, so they always add up to the receipt total.
+- **Payments.** Stripe Checkout and Billing Portal; entitlements also accept App Store and Google Play sources for the native apps.
+
+## Develop
+
+```bash
+pnpm install
+pnpm dev          # all apps
+pnpm check        # typecheck + lint + tests
+pnpm build
+```
+
+Database tests: `supabase start`, then `psql "$DB_URL" -f supabase/tests/rls_test.sql` (CI runs them on every change to `supabase/`).
+
+Deployment, secrets and one-time set-up: [docs/deployment.md](docs/deployment.md). Security model: [SECURITY.md](SECURITY.md).

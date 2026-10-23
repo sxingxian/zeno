@@ -1,0 +1,18 @@
+{
+  // Zeno admin portal · https://zeno.midnightpoetry.studio/admin
+  // Static assets only. A Worker route on the site's hostname takes precedence
+  // over the site's Custom Domain for /admin*.
+  // Recommended: put Cloudflare Access (Zero Trust) in front of /admin* too.
+  // Build variables: VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_API_URL
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "zeno-admin",
+  "compatibility_date": "2026-09-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "zeno.midnightpoetry.studio/admin*", "zone_name": "midnightpoetry.studio" }],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "html_handling": "auto-trailing-slash"
+  }
+}

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Zeno icon, Moon: monkey sitting in a crescent moon">
+  <defs>
+    <linearGradient id="moon-g4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2B2C3A"></stop><stop offset="1" stop-color="#4B4468"></stop></linearGradient>
+    <clipPath id="moon-c4"><rect width="200" height="200" rx="45"></rect></clipPath>
+    <mask id="moon-m4"><rect width="200" height="200" fill="#FFFFFF"></rect><circle cx="128" cy="84" r="50" fill="#000000"></circle></mask>
+  </defs>
+  <g clip-path="url(#moon-c4)">
+    <rect width="200" height="200" fill="url(#moon-g4)"></rect>
+    <g fill="#F3E6D3"><circle cx="40" cy="46" r="2.2"></circle><circle cx="66" cy="28" r="1.6" opacity="0.7"></circle><circle cx="164" cy="38" r="2"></circle><circle cx="178" cy="70" r="1.4" opacity="0.7"></circle><circle cx="28" cy="150" r="1.6" opacity="0.6"></circle><circle cx="172" cy="168" r="2"></circle><path d="M150 112 l3 7 l7 3 l-7 3 l-3 7 l-3 -7 l-7 -3 l7 -3 z"></path></g>
+    <circle cx="100" cy="104" r="62" fill="#F3E6D3" mask="url(#moon-m4)"></circle>
+    <path d="M136 134 C150 140 150 158 140 164 C134 168 128 160 134 157" stroke="#C7BCAD" stroke-width="4.5" fill="none" stroke-linecap="round"></path>
+    <ellipse cx="124" cy="130" rx="15" ry="10" fill="#DCD3C6"></ellipse>
+    <g transform="translate(94 81) scale(0.3)">
+      <circle cx="44" cy="104" r="17" fill="#C7BCAD"></circle><circle cx="156" cy="104" r="17" fill="#C7BCAD"></circle>
+      <path d="M100 40 C140 40 160 70 160 104 C160 142 134 166 100 166 C66 166 40 142 40 104 C40 70 60 40 100 40 Z" fill="#DCD3C6"></path>
+      <path d="M100 82 C88 68 62 72 64 98 C66 126 82 150 100 152 C118 150 134 126 136 98 C138 72 112 68 100 82 Z" fill="#F0C1B9"></path>
+      <path d="M78 104 Q87 111 96 104 M104 104 Q113 111 122 104" stroke="#2A2A30" stroke-width="6" fill="none" stroke-linecap="round"></path>
+      <g transform="rotate(-8 100 44)"><path d="M70 30 h60 v18 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 z" fill="#FBF9F5"></path></g>
+    </g>
+  </g>
+</svg>

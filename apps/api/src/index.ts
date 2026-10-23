@@ -1,0 +1,116 @@
+import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { cors } from 'hono/cors';
+import { HTTPException } from 'hono/http-exception';
+import { requestId } from 'hono/request-id';
+import { secureHeaders } from 'hono/secure-headers';
+import { ZodError } from 'zod';
+import type { AppEnv, Env } from './env';
+import { hmacHex } from './lib/crypto';
+import { ApiError } from './lib/http';
+import { burst, clientIp } from './lib/limits';
+import { serviceClient } from './lib/supabase';
+import { adminRoutes } from './routes/admin';
+import { billingRoutes, stripeWebhook } from './routes/billing';
+import { billRoutes, participantRoutes } from './routes/bills';
+import { meRoutes } from './routes/me';
+import { scanRoutes } from './routes/scans';
+import { reportRoutes, sendMonthlyReports } from './reports';
+
+const DEV_ORIGINS = ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:4321'];
+
+export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) {
+  const app = new Hono<AppEnv>();
+
+  app.use('*', requestId());
+  app.use(
+    '*',
+    secureHeaders({
+      contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+      strictTransportSecurity: 'max-age=63072000; includeSubDomains; preload',
+      referrerPolicy: 'no-referrer',
+      crossOriginResourcePolicy: 'same-site',
+      xFrameOptions: 'DENY',
+      permissionsPolicy: { camera: [], microphone: [], geolocation: [] },
+    }),
+  );
+  app.use('*', async (c, next) => {
+    const allowed = [c.env.APP_ORIGIN, c.env.ADMIN_ORIGIN, ...(c.env.ENVIRONMENT === 'production' ? [] : DEV_ORIGINS)];
+    return cors({
+      origin: (origin) => (allowed.includes(origin) ? origin : null),
+      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowHeaders: ['Authorization', 'Content-Type'],
+      exposeHeaders: ['X-Request-Id'],
+      maxAge: 600,
+      credentials: false,
+    })(c, next);
+  });
+  app.use('*', async (c, next) => {
+    const ip = clientIp(c) ?? 'unknown';
+    c.set('ipHash', (await hmacHex(c.env.IP_HASH_SECRET || 'dev-only', ip)).slice(0, 32));
+    await next();
+    if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
+  });
+
+  app.get('/v1/health', (c) => c.json({ ok: true }));
+
+  /** Public: the web app's scan allowances, so the landing page always matches the admin settings. */
+  app.get('/v1/public/limits', burst('API_BURST'), async (c) => {
+    const { data, error } = await serviceClient(c.env).from('scan_limits').select('tier, max_scans, period').eq('platform', 'pwa');
+    if (error) throw new ApiError(503, 'unavailable');
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.json({ pwa: Object.fromEntries((data ?? []).map((r) => [r.tier, { max: r.max_scans, period: r.period }])) });
+  });
+
+  app.use('/v1/scans', bodyLimit({ maxSize: 7 * 1024 * 1024, onError: () => { throw new ApiError(413, 'too_large'); } }));
+  app.use('/v1/scans/*', bodyLimit({ maxSize: 512 * 1024, onError: () => { throw new ApiError(413, 'too_large'); } }));
+  app.use('/v1/me/*', bodyLimit({ maxSize: 64 * 1024, onError: () => { throw new ApiError(413, 'too_large'); } }));
+  app.use('/v1/bills/*', bodyLimit({ maxSize: 256 * 1024, onError: () => { throw new ApiError(413, 'too_large'); } }));
+  app.use('/v1/admin/*', bodyLimit({ maxSize: 64 * 1024, onError: () => { throw new ApiError(413, 'too_large'); } }));
+
+  app.route('/v1/scans', deps.scans ?? scanRoutes());
+  app.route('/v1/me', meRoutes());
+  app.route('/v1/bills', billRoutes());
+  app.route('/v1', participantRoutes());
+  app.route('/v1/billing', billingRoutes());
+  app.route('/v1/webhooks/stripe', stripeWebhook());
+  app.route('/v1/reports', reportRoutes());
+  app.route('/v1/admin', adminRoutes());
+
+  app.notFound((c) => c.json({ error: 'not_found' }, 404));
+
+  app.onError((err, c) => {
+    if (err instanceof ApiError) {
+      return c.json({ error: err.code, message: err.message, ...(err.extra ?? {}) }, err.status);
+    }
+    if (err instanceof ZodError) {
+      return c.json({ error: 'invalid_request' }, 400);
+    }
+    if (err instanceof HTTPException) {
+      return c.json({ error: 'http_error' }, err.status);
+    }
+    console.error('unhandled', c.get('requestId'), (err as Error).name, (err as Error).message);
+    return c.json({ error: 'internal_error', requestId: c.get('requestId') }, 500);
+  });
+
+  return app;
+}
+
+const app = createApp();
+
+export default {
+  fetch: app.fetch,
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (controller.cron === '10 1 1 * *') {
+      ctx.waitUntil(sendMonthlyReports(env).then((n) => console.warn('reports_sent', n)));
+      return;
+    }
+    ctx.waitUntil(
+      (async () => {
+        const { data, error } = await serviceClient(env).rpc('purge_expired');
+        if (error) console.error('purge_failed', error.code);
+        else console.warn('purge', JSON.stringify(data));
+      })(),
+    );
+  },
+} satisfies ExportedHandler<Env>;

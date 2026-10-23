@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Zeno icon, Night peek: monkey peeking over a highlighted receipt at night">
+  <defs><clipPath id="nightPeek-c11"><rect width="200" height="200"></rect></clipPath></defs>
+  <g clip-path="url(#nightPeek-c11)">
+    <rect width="200" height="200" fill="#16161B"></rect>
+    <path d="M0 20 H200 M0 44 H200 M0 68 H200 M0 92 H200" stroke="#A9C2EE" stroke-opacity="0.1" stroke-width="1.5"></path>
+    <circle cx="100" cy="150" r="96" fill="#F0A684" opacity="0.10"></circle>
+    <g transform="translate(20 6) scale(0.8)">
+      <circle cx="44" cy="104" r="17" fill="#BDB2A3"></circle><circle cx="44" cy="104" r="9" fill="#D9A39C"></circle><circle cx="156" cy="104" r="17" fill="#BDB2A3"></circle><circle cx="156" cy="104" r="9" fill="#D9A39C"></circle>
+      <path d="M100 40 C140 40 160 70 160 104 C160 142 134 166 100 166 C66 166 40 142 40 104 C40 70 60 40 100 40 Z" fill="#CFC6B9"></path>
+      <path d="M100 82 C88 68 62 72 64 98 C66 126 82 150 100 152 C118 150 134 126 136 98 C138 72 112 68 100 82 Z" fill="#E6B3AB"></path>
+      <circle cx="86" cy="104" r="7" fill="#16161B"></circle><circle cx="114" cy="104" r="7" fill="#16161B"></circle><circle cx="88.5" cy="101.5" r="2.2" fill="#FFFFFF"></circle><circle cx="116.5" cy="101.5" r="2.2" fill="#FFFFFF"></circle>
+      <g transform="rotate(-8 100 44)"><path d="M70 30 h60 v18 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 z" fill="#F4EFE6" stroke="#F4EFE6" stroke-width="1.5"></path></g>
+    </g>
+    <rect x="30" y="104" width="140" height="110" rx="4" fill="#F4EFE6"></rect>
+    <rect x="44" y="124" width="84" height="18" rx="5" fill="#F0B7C2" opacity="0.9"></rect>
+    <path d="M52 133 H118 M136 133 H150 M52 156 H104 M136 156 H150" stroke="#7A7468" stroke-width="7" stroke-linecap="round"></path>
+    <path d="M52 182 H88 M122 182 H150" stroke="#F0A684" stroke-width="8" stroke-linecap="round"></path>
+    <ellipse cx="64" cy="105" rx="14" ry="9" fill="#D9A39C"></ellipse><ellipse cx="136" cy="105" rx="14" ry="9" fill="#D9A39C"></ellipse>
+  </g>
+</svg>

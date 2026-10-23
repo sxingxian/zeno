@@ -1,0 +1,176 @@
+import { personColour } from '@zeno/tokens';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router';
+import { Icon, type IconName } from './Icon';
+
+export function initialOf(name: string): string {
+  return (name.trim()[0] ?? '?').toUpperCase();
+}
+
+/** Coloured initial. Colour is never the only cue: the name is always shown nearby. */
+export function Avatar({ name, colourIndex, size = 34 }: { name: string; colourIndex: number; size?: number }) {
+  return (
+    <span
+      className="z-avatar"
+      aria-hidden="true"
+      style={{ width: size, height: size, fontSize: size * 0.53, background: `var(--z-p${(colourIndex % 6) + 1})` }}
+    >
+      {initialOf(name)}
+    </span>
+  );
+}
+
+export function tintVar(colourIndex: number): string {
+  return `var(--z-p${(colourIndex % 6) + 1}-tint)`;
+}
+
+export { personColour };
+
+const STEPS = ['Scan', 'Check', 'Split', 'Share'] as const;
+
+/** Top bar for the scan → check → split → share flow. */
+export function FlowHeader({
+  title,
+  step,
+  backTo,
+  action,
+}: {
+  title: string;
+  step?: number;
+  backTo?: string;
+  action?: ReactNode;
+}) {
+  const navigate = useNavigate();
+  return (
+    <header className="flow-header">
+      <div className="z-between">
+        <button type="button" className="z-icon-btn glass" aria-label="Back" onClick={() => (backTo ? navigate(backTo) : navigate(-1))}>
+          <Icon name="back" />
+        </button>
+        <h1 className="flow-title">{title}</h1>
+        {action ?? <span style={{ width: 44 }} />}
+      </div>
+      {step != null && (
+        <ol className="steps" aria-label="Progress">
+          {STEPS.map((s, i) => (
+            <li key={s} aria-current={i === step ? 'step' : undefined} data-done={i <= step}>
+              <span />
+              {s}
+            </li>
+          ))}
+        </ol>
+      )}
+    </header>
+  );
+}
+
+export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <header className="page-header z-between">
+      <h1 className="z-display page-title">{title}</h1>
+      {children}
+    </header>
+  );
+}
+
+/** Bottom sheet built on <dialog>: focus trap, Esc to close and inert background for free. */
+export function Sheet({
+  open,
+  onClose,
+  title,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      className="sheet"
+      aria-label={title}
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose();
+      }}
+    >
+      {open && (
+        <div className="sheet-body">
+          <div className="z-between sheet-head">
+            <h2 className="sheet-title">{title}</h2>
+            <button type="button" className="z-icon-btn" aria-label="Close" onClick={onClose}>
+              <Icon name="close" />
+            </button>
+          </div>
+          {children}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+export function TabBar() {
+  return (
+    <nav className="tabbar" aria-label="Main">
+      <TabLink to="/history" icon="history" label="History" />
+      <Link to="/scan" className="tab-scan" aria-label="Scan a receipt">
+        <Icon name="camera" size={24} />
+      </Link>
+      <TabLink to="/settings" icon="user" label="Account" />
+    </nav>
+  );
+}
+
+function TabLink({ to, icon, label }: { to: string; icon: IconName; label: string }) {
+  return (
+    <NavLink to={to} className="tab">
+      <Icon name={icon} size={22} />
+      <span>{label}</span>
+    </NavLink>
+  );
+}
+
+export function Spinner({ label = 'Loading' }: { label?: string }) {
+  return (
+    <div className="center-fill" role="status">
+      <span className="z-spinner" />
+      <span className="z-sr">{label}</span>
+    </div>
+  );
+}
+
+export function ErrorNote({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <p className="z-note z-note--warn" role="alert">
+      {message}
+    </p>
+  );
+}
+
+/** Six-digit code field (email or authenticator). */
+export function CodeInput({ value, onChange, label, id }: { value: string; onChange: (v: string) => void; label: string; id: string }) {
+  return (
+    <label className="z-field" htmlFor={id}>
+      {label}
+      <input
+        id={id}
+        className="z-input code-input"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        pattern="[0-9]*"
+        maxLength={6}
+        value={value}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
+      />
+    </label>
+  );
+}

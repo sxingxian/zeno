@@ -1,0 +1,511 @@
+import type { Adjustment, AdjustmentKind, ParsedReceipt, ReceiptItem } from '@zeno/core';
+import { checkArithmetic, formatMoney, LIMITS, sum } from '@zeno/core';
+import { useMemo, useState } from 'react';
+import { Navigate, useNavigate } from 'react-router';
+import { Icon } from '../components/Icon';
+import { MoneyInput } from '../components/MoneyInput';
+import { FlowHeader, Sheet } from '../components/ui';
+import { useDraft } from '../lib/draft';
+import { CATEGORIES } from '../lib/format';
+
+const KIND_LABEL: Record<AdjustmentKind, string> = {
+  discount: 'Discount',
+  service: 'Service charge',
+  tax: 'GST',
+  rounding: 'Rounding',
+  other: 'Other',
+};
+
+/** What a percentage applies to: discounts on items; service after discounts; GST after service. */
+function baseFor(kind: AdjustmentKind, r: ParsedReceipt, exclude: number): number {
+  const items = sum(r.items.map((i) => i.totalCents));
+  const of = (k: AdjustmentKind) => sum(r.adjustments.filter((a, i) => a.kind === k && i !== exclude).map((a) => a.amountCents));
+  if (kind === 'discount') return items;
+  if (kind === 'service') return items + of('discount');
+  if (kind === 'tax') return items + of('discount') + of('service');
+  return items;
+}
+
+export function Check() {
+  const { draft, update } = useDraft();
+  const navigate = useNavigate();
+  const [itemEdit, setItemEdit] = useState<number | null>(null);
+  const [adjEdit, setAdjEdit] = useState<number | null>(null);
+
+  const check = useMemo(() => (draft ? checkArithmetic(draft.receipt) : null), [draft]);
+  if (!draft || !check) return <Navigate to="/scan" replace />;
+
+  const r = draft.receipt;
+  const cur = r.currency;
+  const itemsTotal = sum(r.items.map((i) => i.totalCents));
+  const calcTotal = itemsTotal + sum(r.adjustments.map((a) => a.amountCents));
+  const flaggedCount = draft.flagged.length;
+  const invalidItems = r.items.filter((i) => !i.name.trim()).length;
+  const totalMismatch = calcTotal !== r.totalCents;
+
+  const setReceipt = (fn: (r: ParsedReceipt) => ParsedReceipt) => update((d) => ({ ...d, receipt: fn(d.receipt) }));
+
+  function addItem() {
+    if (r.items.length >= LIMITS.maxItems) return;
+    update((d) => ({
+      ...d,
+      receipt: { ...d.receipt, items: [...d.receipt.items, { name: '', qty: 1, totalCents: 0 }] },
+      allocations: [...d.allocations, []],
+    }));
+    setItemEdit(r.items.length);
+  }
+
+  function addAdjustment(kind: AdjustmentKind) {
+    if (r.adjustments.length >= LIMITS.maxAdjustments) return;
+    setReceipt((rc) => ({ ...rc, adjustments: [...rc.adjustments, { kind, label: KIND_LABEL[kind], ratePercent: null, amountCents: 0 }] }));
+    setAdjEdit(r.adjustments.length);
+  }
+
+  return (
+    <div className="screen">
+      <FlowHeader
+        title="Check the receipt"
+        step={1}
+        backTo="/scan"
+        action={
+          <button type="button" className="z-icon-btn glass" aria-label="Scan again" onClick={() => navigate('/scan')}>
+            <Icon name="camera" />
+          </button>
+        }
+      />
+      <main className="screen-main with-footer">
+        <section className="z-card z-stack" aria-label="Receipt details">
+          <label className="z-field small-label" htmlFor="merchant">
+            Merchant
+            <input
+              id="merchant"
+              className="z-input strong-input"
+              maxLength={120}
+              value={r.merchant ?? ''}
+              placeholder="Where was this?"
+              onChange={(e) => setReceipt((rc) => ({ ...rc, merchant: e.target.value || null }))}
+            />
+          </label>
+          <div className="two-col">
+            <label className="z-field small-label" htmlFor="date">
+              Receipt date
+              <input
+                id="date"
+                type="date"
+                className="z-input"
+                value={r.date ?? ''}
+                onChange={(e) => setReceipt((rc) => ({ ...rc, date: e.target.value || null }))}
+              />
+            </label>
+            <label className="z-field small-label" htmlFor="time">
+              Time
+              <input
+                id="time"
+                type="time"
+                className="z-input"
+                value={r.time ?? ''}
+                onChange={(e) => setReceipt((rc) => ({ ...rc, time: e.target.value || null }))}
+              />
+            </label>
+          </div>
+          <label className="z-field small-label" htmlFor="category">
+            Category
+            <select
+              id="category"
+              className="z-select"
+              value={draft.category ?? ''}
+              onChange={(e) => update((d) => ({ ...d, category: e.target.value || null }))}
+            >
+              <option value="">Not set</option>
+              {CATEGORIES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+        </section>
+
+        {flaggedCount > 0 && (
+          <p className="z-note z-note--warn note-icon" role="status">
+            <Icon name="info" size={18} />
+            <span>
+              <strong>
+                {flaggedCount} {flaggedCount === 1 ? 'thing' : 'things'} to check.
+              </strong>{' '}
+              The AI wasn’t sure about {flaggedCount === 1 ? 'this' : 'these'}. Tap to edit.
+            </span>
+          </p>
+        )}
+
+        <section className="z-card items-card" aria-labelledby="items-head">
+          <div className="z-between items-head">
+            <h2 id="items-head" className="card-title">
+              Items ({r.items.length})
+            </h2>
+            <span className="z-muted small">Qty · price</span>
+          </div>
+          <ul className="plain-list item-rows">
+            {r.items.map((it, i) => {
+              const flagged = draft.flagged.includes(i) || !it.name.trim();
+              return (
+                <li key={i} className={`item-row ${flagged ? 'is-flagged' : ''}`}>
+                  <span className="qty">{it.qty}×</span>
+                  <span className="item-name">
+                    {it.name || <em className="z-muted">Unnamed item</em>}
+                    {draft.flagged.includes(i) && <span className="flag-note">Please check this line</span>}
+                  </span>
+                  <span className="z-mono price">{formatMoney(it.totalCents, cur, { symbol: false })}</span>
+                  <button type="button" className="row-btn" aria-label={`Edit ${it.name || 'item'}`} onClick={() => setItemEdit(i)}>
+                    <Icon name="pencil" size={16} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <button type="button" className="dashed-btn" onClick={addItem}>
+            + Add an item
+          </button>
+        </section>
+
+        <section className="z-card z-stack" aria-labelledby="fees-head">
+          <h2 id="fees-head" className="card-title">
+            Discounts, service charge and tax
+          </h2>
+          {r.adjustments.length === 0 && <p className="z-muted small">None on this receipt.</p>}
+          <ul className="plain-list item-rows">
+            {r.adjustments.map((a, i) => (
+              <li key={i} className="item-row">
+                <span className="item-name">
+                  {a.label || KIND_LABEL[a.kind]}
+                  {a.ratePercent != null && <span className="z-muted small"> · {a.ratePercent}%</span>}
+                </span>
+                <span className={`z-mono price ${a.amountCents < 0 ? 'good-ink' : ''}`}>{formatMoney(a.amountCents, cur)}</span>
+                <button type="button" className="row-btn" aria-label={`Edit ${a.label}`} onClick={() => setAdjEdit(i)}>
+                  <Icon name="pencil" size={16} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="chip-row">
+            {(['discount', 'service', 'tax', 'rounding'] as const).map((k) => (
+              <button key={k} type="button" className="z-btn z-btn--sm z-btn--ghost" onClick={() => addAdjustment(k)}>
+                + {KIND_LABEL[k]}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="z-card" aria-label="Totals check">
+          <dl className="totals">
+            <dt>Items subtotal</dt>
+            <dd>{formatMoney(itemsTotal, cur)}</dd>
+            {r.adjustments.map((a, i) => (
+              <div key={i} className="contents">
+                <dt>{a.label}</dt>
+                <dd className={a.amountCents < 0 ? 'good-ink' : ''}>{formatMoney(a.amountCents, cur)}</dd>
+              </div>
+            ))}
+            <dt className="total-dt">
+              <label htmlFor="total">Total on receipt</label>
+            </dt>
+            <dd className="total-dd">
+              <MoneyInput
+                id="total"
+                cents={r.totalCents}
+                currency={cur}
+                className="z-input money-input total-input"
+                onChange={(c) => setReceipt((rc) => ({ ...rc, totalCents: c }))}
+              />
+            </dd>
+          </dl>
+          {!totalMismatch && check.ok ? (
+            <p className="match good-ink">
+              <Icon name="check" size={18} /> Matches the total printed on the receipt
+            </p>
+          ) : (
+            <div className="z-note z-note--warn mismatch">
+              <p>
+                Items and charges add up to <strong>{formatMoney(calcTotal, cur)}</strong>, but the total says{' '}
+                <strong>{formatMoney(r.totalCents, cur)}</strong>. Check the lines above, or use the calculated total.
+              </p>
+              <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={() => setReceipt((rc) => ({ ...rc, totalCents: calcTotal }))}>
+                Use {formatMoney(calcTotal, cur)}
+              </button>
+            </div>
+          )}
+        </section>
+      </main>
+
+      <div className="footer-cta">
+        {invalidItems > 0 && <p className="z-error center">Give every item a name to continue.</p>}
+        <button
+          type="button"
+          className="z-btn z-btn--block z-btn--lg"
+          disabled={invalidItems > 0 || r.totalCents <= 0}
+          onClick={() => {
+            update((d) => ({ ...d, flagged: [] }));
+            navigate('/split');
+          }}
+        >
+          Looks right · assign items
+        </button>
+      </div>
+
+      <ItemSheet
+        index={itemEdit}
+        item={itemEdit != null ? r.items[itemEdit] : undefined}
+        currency={cur}
+        onClose={() => setItemEdit(null)}
+        onSave={(item) => {
+          const i = itemEdit!;
+          update((d) => ({
+            ...d,
+            receipt: { ...d.receipt, items: d.receipt.items.map((x, j) => (j === i ? item : x)) },
+            flagged: d.flagged.filter((f) => f !== i),
+          }));
+          setItemEdit(null);
+        }}
+        onDelete={
+          r.items.length > 1
+            ? () => {
+                const i = itemEdit!;
+                update((d) => ({
+                  ...d,
+                  receipt: { ...d.receipt, items: d.receipt.items.filter((_, j) => j !== i) },
+                  allocations: d.allocations.filter((_, j) => j !== i),
+                  flagged: d.flagged.filter((f) => f !== i).map((f) => (f > i ? f - 1 : f)),
+                }));
+                setItemEdit(null);
+              }
+            : undefined
+        }
+      />
+
+      <AdjustmentSheet
+        index={adjEdit}
+        adj={adjEdit != null ? r.adjustments[adjEdit] : undefined}
+        base={(k) => baseFor(k, r, adjEdit ?? -1)}
+        currency={cur}
+        onClose={() => setAdjEdit(null)}
+        onSave={(a) => {
+          const i = adjEdit!;
+          setReceipt((rc) => ({ ...rc, adjustments: rc.adjustments.map((x, j) => (j === i ? a : x)) }));
+          setAdjEdit(null);
+        }}
+        onDelete={() => {
+          const i = adjEdit!;
+          setReceipt((rc) => ({ ...rc, adjustments: rc.adjustments.filter((_, j) => j !== i) }));
+          setAdjEdit(null);
+        }}
+      />
+    </div>
+  );
+}
+
+function ItemSheet({
+  index,
+  item,
+  currency,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  index: number | null;
+  item: ReceiptItem | undefined;
+  currency: string;
+  onClose: () => void;
+  onSave: (i: ReceiptItem) => void;
+  onDelete?: () => void;
+}) {
+  return (
+    <Sheet open={index != null && !!item} onClose={onClose} title={item?.name ? 'Edit item' : 'Add an item'}>
+      {item && <ItemForm key={index} item={item} currency={currency} onSave={onSave} onDelete={onDelete} />}
+    </Sheet>
+  );
+}
+
+function ItemForm({
+  item,
+  currency,
+  onSave,
+  onDelete,
+}: {
+  item: ReceiptItem;
+  currency: string;
+  onSave: (i: ReceiptItem) => void;
+  onDelete?: () => void;
+}) {
+  const [name, setName] = useState(item.name);
+  const [qty, setQty] = useState(item.qty);
+  const [total, setTotal] = useState(item.totalCents);
+  return (
+    <form
+      className="z-stack"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!name.trim()) return;
+        onSave({ name: name.trim().slice(0, LIMITS.maxNameLength), qty, totalCents: total, unitPriceCents: qty > 1 ? Math.round(total / qty) : null });
+      }}
+    >
+      <label className="z-field" htmlFor="item-name">
+        Name
+        <input id="item-name" className="z-input" maxLength={LIMITS.maxNameLength} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+      </label>
+      <div className="two-col">
+        <label className="z-field" htmlFor="item-qty">
+          Quantity
+          <input
+            id="item-qty"
+            className="z-input"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={LIMITS.maxQty}
+            value={qty}
+            onChange={(e) => setQty(Math.min(LIMITS.maxQty, Math.max(1, Number(e.target.value) || 1)))}
+          />
+        </label>
+        <label className="z-field" htmlFor="item-total">
+          Line total ({currency})
+          <MoneyInput id="item-total" cents={total} currency={currency} onChange={setTotal} allowNegative />
+        </label>
+      </div>
+      <p className="z-help">The line total is quantity × price, as printed on the receipt.</p>
+      <button className="z-btn z-btn--block" disabled={!name.trim()}>
+        Save item
+      </button>
+      {onDelete && (
+        <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={onDelete}>
+          <Icon name="trash" size={18} /> Remove item
+        </button>
+      )}
+    </form>
+  );
+}
+
+function AdjustmentSheet({
+  index,
+  adj,
+  base,
+  currency,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  index: number | null;
+  adj: Adjustment | undefined;
+  base: (k: AdjustmentKind) => number;
+  currency: string;
+  onClose: () => void;
+  onSave: (a: Adjustment) => void;
+  onDelete: () => void;
+}) {
+  return (
+    <Sheet open={!!adj} onClose={onClose} title={adj ? KIND_LABEL[adj.kind] : 'Charge'}>
+      {adj && <AdjustmentForm key={index ?? -1} adj={adj} base={base} currency={currency} onSave={onSave} onDelete={onDelete} />}
+    </Sheet>
+  );
+}
+
+function AdjustmentForm({
+  adj,
+  base,
+  currency,
+  onSave,
+  onDelete,
+}: {
+  adj: Adjustment;
+  base: (k: AdjustmentKind) => number;
+  currency: string;
+  onSave: (a: Adjustment) => void;
+  onDelete: () => void;
+}) {
+  const [kind, setKind] = useState<AdjustmentKind>(adj.kind);
+  const [label, setLabel] = useState(adj.label);
+  const [mode, setMode] = useState<'pct' | 'amt'>(adj.ratePercent != null || (adj.amountCents === 0 && (adj.kind === 'service' || adj.kind === 'tax' || adj.kind === 'discount')) ? 'pct' : 'amt');
+  const [rate, setRate] = useState(adj.ratePercent != null ? String(adj.ratePercent) : adj.kind === 'tax' ? '9' : adj.kind === 'service' ? '10' : '');
+  const [amount, setAmount] = useState(adj.amountCents);
+
+  const signed = kind === 'rounding' || kind === 'other';
+  const effectiveMode = signed ? 'amt' : mode;
+  const sign = kind === 'discount' ? -1 : 1;
+  const rateNum = Number(rate);
+  const baseCents = base(kind);
+  const pctAmount = Number.isFinite(rateNum) ? Math.round((baseCents * rateNum) / 100) : 0;
+  const finalCents = effectiveMode === 'pct' ? sign * Math.abs(pctAmount) : signed ? amount : sign * Math.abs(amount);
+  const valid = effectiveMode === 'amt' || (Number.isFinite(rateNum) && rateNum >= 0 && rateNum <= 100 && rate !== '');
+
+  return (
+    <form
+      className="z-stack"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!valid) return;
+        onSave({
+          kind,
+          label: (label.trim() || KIND_LABEL[kind]).slice(0, 60),
+          ratePercent: effectiveMode === 'pct' ? rateNum : null,
+          amountCents: finalCents,
+        });
+      }}
+    >
+      <label className="z-field" htmlFor="adj-kind">
+        Type
+        <select id="adj-kind" className="z-select" value={kind} onChange={(e) => setKind(e.target.value as AdjustmentKind)}>
+          {Object.entries(KIND_LABEL).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="z-field" htmlFor="adj-label">
+        Label
+        <input id="adj-label" className="z-input" maxLength={60} value={label} onChange={(e) => setLabel(e.target.value)} />
+      </label>
+      {!signed && (
+        <div className="z-seg" role="group" aria-label="Enter as">
+          <button type="button" aria-pressed={mode === 'pct'} onClick={() => setMode('pct')}>
+            Percent
+          </button>
+          <button type="button" aria-pressed={mode === 'amt'} onClick={() => setMode('amt')}>
+            Amount
+          </button>
+        </div>
+      )}
+      {effectiveMode === 'pct' ? (
+        <label className="z-field" htmlFor="adj-rate">
+          Rate (%)
+          <input
+            id="adj-rate"
+            className="z-input"
+            inputMode="decimal"
+            value={rate}
+            onChange={(e) => setRate(e.target.value.replace(/[^\d.]/g, '').slice(0, 6))}
+          />
+          <span className="z-help">
+            {rate !== '' && valid ? `${formatMoney(finalCents, currency)} on ${formatMoney(baseCents, currency)}` : 'Enter a rate between 0 and 100.'}
+          </span>
+        </label>
+      ) : (
+        <label className="z-field" htmlFor="adj-amount">
+          Amount ({currency})
+          <MoneyInput
+            id="adj-amount"
+            cents={signed ? amount : Math.abs(amount)}
+            currency={currency}
+            allowNegative={signed}
+            onChange={(c) => setAmount(signed ? c : Math.abs(c))}
+          />
+          {kind === 'discount' && <span className="z-help">Discounts are taken off the bill.</span>}
+          {signed && <span className="z-help">Use a minus sign to take money off, for example -0.02.</span>}
+        </label>
+      )}
+      <button className="z-btn z-btn--block" disabled={!valid}>
+        Save
+      </button>
+      <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={onDelete}>
+        <Icon name="trash" size={18} /> Remove
+      </button>
+    </form>
+  );
+}

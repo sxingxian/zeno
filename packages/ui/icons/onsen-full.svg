@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Zeno icon, Onsen: snow monkey soaking with a receipt on its head">
+  <defs>
+    <linearGradient id="onsen-g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#D3D7E4"></stop><stop offset="1" stop-color="#F2ECDF"></stop></linearGradient>
+    <linearGradient id="onsen-w1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A9BDDD"></stop><stop offset="1" stop-color="#8FA7CF"></stop></linearGradient>
+    <clipPath id="onsen-c1"><rect width="200" height="200"></rect></clipPath>
+  </defs>
+  <g clip-path="url(#onsen-c1)">
+    <rect width="200" height="200" fill="url(#onsen-g1)"></rect>
+    <path d="M40 72 c-9 -10 9 -18 0 -30 M160 72 c-9 -10 9 -18 0 -30" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"></path>
+    <g transform="translate(30 40) scale(0.7)">
+      <circle cx="44" cy="104" r="17" fill="#C7BCAD"></circle><circle cx="44" cy="104" r="9" fill="#EDB3AC"></circle><circle cx="156" cy="104" r="17" fill="#C7BCAD"></circle><circle cx="156" cy="104" r="9" fill="#EDB3AC"></circle>
+      <path d="M100 40 C140 40 160 70 160 104 C160 142 134 166 100 166 C66 166 40 142 40 104 C40 70 60 40 100 40 Z" fill="#DCD3C6"></path>
+      <path d="M100 82 C88 68 62 72 64 98 C66 126 82 150 100 152 C118 150 134 126 136 98 C138 72 112 68 100 82 Z" fill="#F0C1B9"></path>
+      <path d="M78 104 Q87 111 96 104 M104 104 Q113 111 122 104" stroke="#2A2A30" stroke-width="3.6" fill="none" stroke-linecap="round"></path>
+      <circle cx="96" cy="122" r="1.9" fill="#9A6660"></circle><circle cx="104" cy="122" r="1.9" fill="#9A6660"></circle>
+      <path d="M93 133 Q100 138 107 133" stroke="#9A6660" stroke-width="2.4" fill="none" stroke-linecap="round"></path>
+      <ellipse cx="76" cy="124" rx="7" ry="4" fill="#E79C98" opacity="0.45"></ellipse><ellipse cx="124" cy="124" rx="7" ry="4" fill="#E79C98" opacity="0.45"></ellipse>
+      <g transform="rotate(-8 100 44)"><path d="M70 30 h60 v18 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 z" fill="#FBF9F5" stroke="#E2DCD0" stroke-width="1.2"></path><path d="M78 38 H104 M112 38 H122" stroke="#B9BCC9" stroke-width="2.6" stroke-linecap="round"></path></g>
+    </g>
+    <path d="M0 146 C30 139 62 153 100 146 S170 139 200 146 V200 H0 Z" fill="url(#onsen-w1)"></path>
+    <path d="M36 170 q10 -5 20 0 M140 182 q10 -5 20 0" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="3.5" fill="none" stroke-linecap="round"></path>
+    <path d="M150 160 c10 -10 24 -8 30 -2 c-8 8 -22 10 -30 2 z" fill="#8BA48A"></path>
+  </g>
+</svg>

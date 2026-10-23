@@ -1,0 +1,69 @@
+import { useEffect, useState } from 'react';
+
+export function useMediaQuery(query: string): boolean {
+  const [match, setMatch] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatch(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return match;
+}
+
+/** Wide screen with a mouse: the Plus desktop app. */
+export const DESKTOP_QUERY = '(min-width: 1024px) and (pointer: fine)';
+
+function parseDay(iso: string): Date {
+  return iso.length === 10 ? new Date(`${iso}T00:00:00`) : new Date(iso);
+}
+
+export function formatDate(iso: string | null | undefined, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }): string {
+  if (!iso) return '';
+  const d = parseDay(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-SG', opts);
+}
+
+export function shortDay(iso: string | null | undefined): string {
+  return formatDate(iso, { day: 'numeric', month: 'short' });
+}
+
+export function monthKey(iso: string): string {
+  return iso.slice(0, 7);
+}
+
+export function monthLabel(key: string): string {
+  const d = new Date(`${key}-01T00:00:00`);
+  return d.toLocaleDateString('en-SG', { month: 'long', year: 'numeric' }).toUpperCase();
+}
+
+/** Today's date in Singapore as YYYY-MM-DD. */
+export function todaySg(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Singapore' }).format(new Date());
+}
+
+export function addMonths(iso: string, months: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d.toISOString().slice(0, 10);
+}
+
+export function maskEmail(email: string | null | undefined): string {
+  if (!email) return '';
+  const [user = '', domain = ''] = email.split('@');
+  return `${user.slice(0, 1)}•••••@${domain}`;
+}
+
+export function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+export const CATEGORIES = ['Dining', 'Groceries', 'Retail', 'Transport', 'Travel', 'Entertainment', 'Other'] as const;

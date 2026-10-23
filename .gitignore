@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.turbo/
+.astro/
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+coverage/
+supabase/.branches/
+supabase/.temp/
+dev-dist/

@@ -1,0 +1,240 @@
+import { formatMoney } from '@zeno/core';
+import { ApiRequestError, errorMessage } from '@zeno/ui';
+import { useEffect, useMemo, useState } from 'react';
+import { Navigate, useNavigate } from 'react-router';
+import { Icon } from '../components/Icon';
+import { Avatar, ErrorNote, FlowHeader } from '../components/ui';
+import { api } from '../lib/clients';
+import { computeShares, toBillInput, useDraft, type Draft } from '../lib/draft';
+import { downloadBlob } from '../lib/format';
+import { saveLocalBill } from '../lib/guest-store';
+import { useSession } from '../lib/session';
+import { renderShareImage, shareText, type ShareImageInput, type ShareSize } from '../lib/share-image';
+import type { BillDetail } from '../lib/types';
+
+function fileName(d: Draft): string {
+  const base = (d.receipt.merchant ?? 'bill').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  return `zeno-${base || 'bill'}.png`;
+}
+
+/** Saves the draft to the account (and sends link requests), or to this phone for guests. */
+export async function saveDraft(draft: Draft, signedIn: boolean): Promise<{ path: string; warnings: string[] }> {
+  if (!signedIn) {
+    const id = await saveLocalBill(draft);
+    return { path: `/local/${id}`, warnings: [] };
+  }
+  const body = toBillInput(draft);
+  const id =
+    draft.savedId && !draft.savedLocally
+      ? (await api.put<{ id: string }>(`/v1/bills/${draft.savedId}`, body)).id
+      : (await api.post<{ id: string }>('/v1/bills', body)).id;
+
+  const warnings: string[] = [];
+  const toLink = draft.people.map((p, i) => ({ p, i })).filter(({ p }) => !p.linked && (p.friendId || p.email));
+  if (toLink.length > 0) {
+    const detail = await api.get<BillDetail>(`/v1/bills/${id}`);
+    for (const { p, i } of toLink) {
+      const pid = detail.participants[i]?.id;
+      if (!pid) continue;
+      try {
+        await api.post(`/v1/bills/${id}/participants/${pid}/link`, p.friendId ? { friendId: p.friendId } : { email: p.email });
+      } catch (e) {
+        const code = e instanceof ApiRequestError ? e.code : 'network';
+        warnings.push(`${p.name}: ${errorMessage(code)}`);
+      }
+    }
+  }
+  return { path: `/bills/${id}`, warnings };
+}
+
+export function Share() {
+  const { draft, update, clear } = useDraft();
+  const { signedIn } = useSession();
+  const navigate = useNavigate();
+  const [size, setSize] = useState<ShareSize>('chat');
+  const [preview, setPreview] = useState<{ url: string; blob: Blob } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const input = useMemo<ShareImageInput | null>(() => {
+    if (!draft) return null;
+    const { shares } = computeShares(draft);
+    return {
+      merchant: draft.receipt.merchant,
+      date: draft.receipt.date,
+      currency: draft.receipt.currency,
+      totalCents: draft.receipt.totalCents,
+      shares,
+      payerName: draft.people[draft.payerIndex]?.name ?? null,
+      even: draft.mode === 'even',
+    };
+  }, [draft]);
+
+  useEffect(() => {
+    if (!input) return;
+    let alive = true;
+    let url: string | null = null;
+    const t = window.setTimeout(() => {
+      renderShareImage(input, size)
+        .then((blob) => {
+          if (!alive) return;
+          url = URL.createObjectURL(blob);
+          setPreview({ url, blob });
+        })
+        .catch(() => setPreview(null));
+    }, 120);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [input, size]);
+
+  if (!draft || !input) return <Navigate to="/history" replace />;
+  const d = draft;
+  const cur = d.receipt.currency;
+  const title = d.receipt.merchant ?? 'Your bill';
+
+  async function share() {
+    if (!preview || !input) return;
+    setError(null);
+    const file = new File([preview.blob], fileName(d), { type: 'image/png' });
+    try {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title, text: shareText(input) });
+      } else if (navigator.share) {
+        await navigator.share({ title, text: shareText(input) });
+      } else {
+        downloadBlob(preview.blob, fileName(d));
+      }
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') setError('Sharing didn’t work here. Save the image instead.');
+    }
+  }
+
+  async function copyText() {
+    if (!input) return;
+    try {
+      await navigator.clipboard.writeText(shareText(input));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError('Copying isn’t allowed here.');
+    }
+  }
+
+  async function done() {
+    setBusy(true);
+    setError(null);
+    try {
+      const { path, warnings } = await saveDraft(d, signedIn);
+      clear();
+      navigate(path, { replace: true, state: warnings.length ? { warnings } : undefined });
+    } catch (e) {
+      setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="screen">
+      <FlowHeader title="Share the bill" step={3} backTo="/split" />
+      <main className="screen-main share-main">
+        <figure className="share-figure">
+          <div className={`share-preview ${size}`}>
+            {preview ? (
+              <img src={preview.url} alt={`Share image: ${input.shares.map((s) => `${s.person.name} ${formatMoney(s.shareCents, cur)}`).join(', ')}`} />
+            ) : (
+              <span className="z-spinner" role="status" aria-label="Drawing the image" />
+            )}
+          </div>
+          <figcaption className="share-caption">
+            <span className="z-eyebrow">Share image</span>
+            <span className="z-display share-title">{title}</span>
+            <span className="z-muted small">Itemised, first names only. Looks the same in light or dark mode.</span>
+            <div className="z-seg" role="group" aria-label="Image size">
+              <button type="button" aria-pressed={size === 'chat'} onClick={() => setSize('chat')}>
+                Chat
+              </button>
+              <button type="button" aria-pressed={size === 'story'} onClick={() => setSize('story')}>
+                Story
+              </button>
+            </div>
+          </figcaption>
+        </figure>
+
+        <section className="z-card owes" aria-label="Who owes">
+          <ul className="plain-list">
+            {input.shares.map((s) => {
+              const isPayer = s.index === d.payerIndex;
+              const p = s.person;
+              const sub = isPayer
+                ? 'Paid the bill'
+                : p.linked
+                  ? 'On Zeno'
+                  : p.friendId
+                    ? 'Zeno friend · request sent when you save'
+                    : p.email
+                      ? `Invite to ${p.email} when you save`
+                      : signedIn
+                        ? 'Name only'
+                        : 'Name only · saved on this phone';
+              return (
+                <li key={s.index} className="owe-row">
+                  <Avatar name={p.name} colourIndex={p.colourIndex} size={30} />
+                  <span className="owe-text">
+                    <strong>
+                      {p.isOwner ? `${p.name} (you)` : p.name} <span className="z-mono">{formatMoney(s.shareCents, cur)}</span>
+                    </strong>
+                    <span className={p.friendId || p.linked ? 'good-ink small' : 'z-muted small'}>{sub}</span>
+                  </span>
+                  {!isPayer && (
+                    <button
+                      type="button"
+                      className={`paid-btn ${p.paid ? 'is-paid' : ''}`}
+                      aria-pressed={p.paid}
+                      aria-label={`${p.name} ${p.paid ? 'has paid' : 'has not paid yet'}`}
+                      onClick={() => update((dd) => ({ ...dd, people: dd.people.map((x, k) => (k === s.index ? { ...x, paid: !x.paid } : x)) }))}
+                    >
+                      {p.paid ? 'Paid' : 'Mark paid'}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <ul className="share-actions plain-list" aria-label="Share to">
+          <li>
+            <button type="button" onClick={share} disabled={!preview}>
+              <Icon name="share" size={22} />
+              Share
+            </button>
+          </li>
+          <li>
+            <button type="button" onClick={() => preview && downloadBlob(preview.blob, fileName(d))} disabled={!preview}>
+              <Icon name="download" size={22} />
+              Save
+            </button>
+          </li>
+          <li>
+            <button type="button" onClick={copyText}>
+              <Icon name="copy" size={22} />
+              {copied ? 'Copied' : 'Copy text'}
+            </button>
+          </li>
+        </ul>
+        <ErrorNote message={error} />
+        <p className="z-muted tiny center">No payment details are shared. People settle their own way, then you mark them paid.</p>
+      </main>
+      <div className="footer-cta">
+        <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={done} disabled={busy}>
+          {busy ? 'Saving…' : signedIn ? 'Save bill' : 'Save on this phone'}
+        </button>
+      </div>
+    </div>
+  );
+}

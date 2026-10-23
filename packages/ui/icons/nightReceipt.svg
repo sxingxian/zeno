@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Zeno icon, Night receipt: the receipt face glowing on night ink">
+  <defs>
+    <radialGradient id="nightReceipt-g10" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#F0A684" stop-opacity="0.42"></stop><stop offset="1" stop-color="#F0A684" stop-opacity="0"></stop></radialGradient>
+    <clipPath id="nightReceipt-c10"><rect width="200" height="200" rx="45"></rect></clipPath>
+  </defs>
+  <g clip-path="url(#nightReceipt-c10)">
+    <rect width="200" height="200" fill="#16161B"></rect>
+    <path d="M0 24 H200 M0 48 H200 M0 72 H200 M0 96 H200 M0 120 H200 M0 144 H200 M0 168 H200 M0 192 H200" stroke="#A9C2EE" stroke-opacity="0.09" stroke-width="1.5"></path>
+    <circle cx="100" cy="108" r="96" fill="url(#nightReceipt-g10)"></circle>
+    <circle cx="52" cy="80" r="17" fill="#F4EFE6"></circle><circle cx="52" cy="80" r="8" fill="#E6B3AB"></circle>
+    <circle cx="148" cy="80" r="17" fill="#F4EFE6"></circle><circle cx="148" cy="80" r="8" fill="#E6B3AB"></circle>
+    <path d="M50 58 a14 14 0 0 1 14 -14 h72 a14 14 0 0 1 14 14 v106 l-5 6 l-5 -6 l-5 6 l-5 -6 l-5 6 l-5 -6 l-5 6 l-5 -6 l-5 6 l-5 -6 l-5 6 l-5 -6 l-5 6 l-5 -6 l-5 6 l-5 -6 l-5 6 l-5 -6 l-5 6 l-5 -6 z" fill="#F4EFE6"></path>
+    <path d="M80 58 H120" stroke="#B6B0A6" stroke-width="4" stroke-linecap="round"></path>
+    <g transform="translate(20 18) scale(0.8)">
+      <path d="M100 82 C88 68 62 72 64 98 C66 126 82 150 100 152 C118 150 134 126 136 98 C138 72 112 68 100 82 Z" fill="#E6B3AB"></path>
+      <path d="M78 104 Q87 111 96 104 M104 104 Q113 111 122 104" stroke="#16161B" stroke-width="3.8" fill="none" stroke-linecap="round"></path>
+      <circle cx="96" cy="122" r="2" fill="#8E5E5A"></circle><circle cx="104" cy="122" r="2" fill="#8E5E5A"></circle>
+      <path d="M93 133 Q100 138 107 133" stroke="#8E5E5A" stroke-width="2.6" fill="none" stroke-linecap="round"></path>
+    </g>
+    <path d="M66 152 H134" stroke="#F0A684" stroke-width="2.5" stroke-dasharray="4 5"></path>
+  </g>
+</svg>

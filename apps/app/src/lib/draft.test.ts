@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+import { computeShares, fromBillDetail, newDraft, toBillInput, type Draft } from './draft';
+import { firstName, shareText } from './share-image';
+import type { BillDetail } from './types';
+
+const receipt = {
+  merchant: 'Kopi & Co.',
+  date: '2026-10-23',
+  time: '20:14',
+  currency: 'SGD',
+  items: [
+    { name: 'Laksa', qty: 1, totalCents: 1800 },
+    { name: 'Chicken rice', qty: 1, totalCents: 1400 },
+    { name: 'Satay platter', qty: 1, totalCents: 2800 },
+    { name: 'Nasi lemak', qty: 1, totalCents: 1600 },
+    { name: 'Teh tarik', qty: 3, totalCents: 1350 },
+    { name: 'Chendol', qty: 2, totalCents: 1200 },
+    { name: 'Kopi C', qty: 1, totalCents: 450 },
+    { name: 'Grilled fish', qty: 1, totalCents: 1400 },
+  ],
+  subtotalCents: 12000,
+  adjustments: [
+    { kind: 'discount' as const, label: 'Member 10%', ratePercent: 10, amountCents: -1200 },
+    { kind: 'service' as const, label: 'Service 10%', ratePercent: 10, amountCents: 1080 },
+    { kind: 'tax' as const, label: 'GST 9%', ratePercent: 9, amountCents: 1069 },
+  ],
+  totalCents: 12949,
+};
+
+function kopi(): Draft {
+  const d = newDraft(receipt, undefined, 'Alicia');
+  return {
+    ...d,
+    people: [
+      { name: 'Alicia', colourIndex: 0, isOwner: true, paid: true },
+      { name: 'Ben', colourIndex: 1, isOwner: false, paid: false },
+      { name: 'Chen', colourIndex: 2, isOwner: false, paid: false },
+    ],
+    allocations: [[0], [1], [0, 1, 2], [2], [0, 1, 2], [0, 1], [2], [0]],
+  };
+}
+
+describe('draft maths', () => {
+  it('starts with every item unassigned', () => {
+    const d = newDraft(receipt);
+    expect(d.allocations.every((a) => a.length === 0)).toBe(true);
+    expect(computeShares(d).unassigned).toHaveLength(8);
+  });
+
+  it('matches the Kopi & Co. example to the cent', () => {
+    const { shares, unassigned } = computeShares(kopi());
+    expect(unassigned).toEqual([]);
+    expect(shares.map((s) => s.shareCents)).toEqual([5593, 3651, 3705]);
+    expect(shares.reduce((a, s) => a + s.shareCents, 0)).toBe(12949);
+  });
+
+  it('splits evenly with the leftover cent going to the payer', () => {
+    const d = { ...kopi(), mode: 'even' as const, payerIndex: 1 };
+    expect(computeShares(d).shares.map((s) => s.shareCents)).toEqual([4316, 4317, 4316]);
+  });
+
+  it('builds a valid API body', () => {
+    const body = toBillInput(kopi());
+    expect(body.participants.filter((p) => p.isOwner)).toHaveLength(1);
+    expect(body.participants[0]).toMatchObject({ isPayer: true, paid: true });
+    expect(body.allocations).toHaveLength(8);
+  });
+
+  it('round-trips a saved bill, keeping participant ids', () => {
+    const detail: BillDetail = {
+      bill: {
+        id: 'b1',
+        owner_id: 'u1',
+        merchant: 'Kopi & Co.',
+        receipt_date: '2026-10-23',
+        receipt_time: '20:14:00',
+        currency: 'SGD',
+        subtotal_cents: 12000,
+        total_cents: 12949,
+        adjustments: receipt.adjustments,
+        category: 'Dining',
+        split_mode: 'items',
+        status: 'open',
+        payer_participant_id: 'p0',
+        created_at: '2026-10-23T12:00:00Z',
+      },
+      isOwner: true,
+      items: receipt.items.map((it, i) => ({ id: `i${i}`, position: i, name: it.name, qty: it.qty, total_cents: it.totalCents, unit_price_cents: null })),
+      participants: ['Alicia', 'Ben', 'Chen'].map((n, i) => ({
+        id: `p${i}`,
+        position: i,
+        display_name: n,
+        colour_index: i,
+        invite_status: i === 0 ? 'accepted' : 'none',
+        share_cents: 0,
+        items_cents: 0,
+        adjustments_cents: 0,
+        paid_at: null,
+        isMe: i === 0,
+        isLinked: i === 0,
+      })),
+      allocations: kopi().allocations.flatMap((who, i) => who.map((p) => ({ bill_item_id: `i${i}`, participant_id: `p${p}` }))),
+    };
+    const d = fromBillDetail(detail);
+    expect(d.receipt.time).toBe('20:14');
+    expect(d.people[0]?.isOwner).toBe(true);
+    expect(computeShares(d).shares.map((s) => s.shareCents)).toEqual([5593, 3651, 3705]);
+    const body = toBillInput(d);
+    expect(body.participants.map((p) => ('id' in p ? p.id : null))).toEqual(['p0', 'p1', 'p2']);
+  });
+});
+
+describe('share image text', () => {
+  it('uses first names only', () => {
+    expect(firstName('Alicia Tan')).toBe('Alicia');
+    const text = shareText({ merchant: 'Kopi & Co.', date: null, currency: 'SGD', totalCents: 12949, shares: computeShares(kopi()).shares, payerName: 'Alicia Tan', even: false });
+    expect(text).toContain('Ben: 36.51');
+    expect(text).not.toContain('Tan');
+  });
+});

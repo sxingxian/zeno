@@ -1,0 +1,380 @@
+---
+import QRCode from 'qrcode';
+import Base from '../layouts/Base.astro';
+import HeroTitle from '../components/HeroTitle';
+import Amount from '../components/Amount';
+import { APP_URL, PLUS_MONTHLY, PLUS_YEARLY } from '../data/site';
+
+const qr = await QRCode.toString(APP_URL, { type: 'svg', margin: 0, color: { dark: '#1F1D1A', light: '#FFFFFF' }, errorCorrectionLevel: 'M' });
+
+const lines = [
+  ['1 LAKSA', '18.00', ['a'], 't1'],
+  ['1 CHICKEN RICE', '14.00', ['b'], 't2'],
+  ['1 SATAY PLATTER', '28.00', ['a', 'b', 'c'], 'tshared'],
+  ['1 NASI LEMAK', '16.00', ['c'], 't3'],
+  ['3 TEH TARIK', '13.50', ['a', 'b', 'c'], 'tshared'],
+  ['2 CHENDOL', '12.00', ['a', 'b'], 'tshared'],
+  ['1 KOPI C', '4.50', ['c'], 't3'],
+  ['1 GRILLED FISH', '14.00', ['a'], 't1'],
+] as const;
+const dot = { a: ['A', 'p1'], b: ['B', 'p2'], c: ['C', 'p3'] } as const;
+
+const tape = [
+  ['LAKSA 18.00 → ALICIA', 'p1'],
+  ['CHICKEN RICE 14.00 → BEN', 'p2'],
+  ['SATAY PLATTER 28.00 ÷ 3', 'p5'],
+  ['NASI LEMAK 16.00 → CHEN', 'p3'],
+  ['TEH TARIK 13.50 ÷ 3', 'p5'],
+  ['CHENDOL 12.00 ÷ 2', 'p6'],
+  ['KOPI C 4.50 → CHEN', 'p3'],
+  ['GRILLED FISH 14.00 → ALICIA', 'p1'],
+  ['SERVICE CHARGE 10%', 'p4'],
+  ['GST 9%', 'p4'],
+];
+
+const steps = [
+  { num: '01', label: 'SNAP THE RECEIPT', end: 'SNAP', title: 'Snap the receipt', body: 'Point at any printed receipt. Zeno reads every line, then the photo is discarded.' },
+  { num: '02', label: 'CHECK EVERY LINE', end: 'CHECK', title: 'Check every line', body: 'Anything unclear glows amber. Fix it with a tap, and Zeno checks that the lines add up to the total.' },
+  { num: '03', label: 'TAP WHO HAD WHAT', end: 'TAP', title: 'Tap who had what', body: 'Tap friends onto dishes. Shared plates divide themselves, and the cents always add up.' },
+  { num: '04', label: 'SEND THE SPLIT', end: 'SEND', title: 'Send the split', body: 'One tidy, itemised picture for the group chat. Friends see what they owe without installing anything.' },
+];
+
+const people = [
+  { name: 'Alicia', initial: 'A', fair: 5593, even: 4317, cap: 'laksa, fish and her shares', cls: 'p1' },
+  { name: 'Ben', initial: 'B', fair: 3651, even: 4316, cap: 'chicken rice and his shares', cls: 'p2' },
+  { name: 'Chen', initial: 'C', fair: 3705, even: 4316, cap: 'nasi lemak, kopi C and his shares', cls: 'p3' },
+];
+const money = (c: number) => `S$${(c / 100).toFixed(2)}`;
+
+const faqs: { q: string; a: string; link?: boolean }[] = [
+  { q: 'Do I need an account?', a: 'No. Open Zeno on your phone and start as a guest. A free account keeps your history if you change phones.' },
+  { q: 'Do my friends need Zeno?', a: 'No. They get a picture of who owes what and why, and settle up with you however your group usually does.' },
+  {
+    q: 'What happens to my receipt photos?',
+    a: 'They are read by our AI and then discarded. We never store the image, only the items and amounts you confirm. Location data is removed on your phone before upload.',
+  },
+  {
+    q: 'Can I add friends who use Zeno?',
+    a: "Yes. With an account, add anyone by name, or add a friend's Zeno account. They choose whether to accept; then their share appears in their own history, and on their computer too if they're on Plus.",
+  },
+  {
+    q: 'How is my data protected?',
+    a: "Everything is encrypted in transit and at rest, and kept in Singapore. We follow Singapore's Personal Data Protection Act, and you can download or delete your account and history yourself at any time.",
+    link: true,
+  },
+  { q: 'How do I keep my account secure?', a: 'Each sign-in is confirmed with a code sent to your email. For extra protection, add an authenticator app in Account › Security.' },
+  { q: 'Do I pay my friends through Zeno?', a: 'No. Zeno never handles money or payment details. Everyone settles their own way, and you mark people as paid.' },
+  {
+    q: 'Why is the computer version only on Plus?',
+    a: 'Scanning and splitting happen best on your phone. On a computer, Zeno is built for looking back: your dashboard, insights and reports.',
+  },
+];
+---
+
+<Base>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow" data-reveal>Itemised, not averaged</p>
+        <div id="hero-title">
+          <HeroTitle client:load />
+        </div>
+        <p class="hero-copy" data-reveal>
+          Snap any receipt. Zeno reads every line, shares the GST, service charge and discounts by what each person ordered, and sends everyone their part.
+        </p>
+        <div class="hero-ctas" data-reveal>
+          <a class="btn btn--ink" href={`${APP_URL}/scan`}>Scan your first receipt</a>
+          <a class="btn btn--ghost" href="#how">How it works</a>
+        </div>
+        <p class="hero-note" data-reveal>No sign-up needed to start. Friends don't need the app.</p>
+      </div>
+
+      <div class="hero-visual" aria-label="A receipt from Kopi & Co. split between Alicia, Ben and Chen" role="img">
+        <div class="receipt" data-float>
+          <div class="r-head">
+            <strong>KOPI &amp; CO.</strong>
+            <span>23/10/2026 · 20:14 · TABLE 7</span>
+          </div>
+          <ul class="r-lines">
+            {
+              lines.map(([label, price, who, tint]) => (
+                <li class={tint}>
+                  <span>{label}</span>
+                  <span class="who">
+                    {who.map((w) => (
+                      <span class={`dot ${dot[w][1]}`}>{dot[w][0]}</span>
+                    ))}
+                  </span>
+                  <span>{price}</span>
+                </li>
+              ))
+            }
+          </ul>
+          <dl class="r-sub">
+            <dt>SUBTOTAL</dt><dd>120.00</dd>
+            <dt>MEMBER 10%</dt><dd>-12.00</dd>
+            <dt>SVC CHG 10%</dt><dd>10.80</dd>
+            <dt>GST 9%</dt><dd>10.69</dd>
+            <dt class="tot">TOTAL</dt><dd class="tot">129.49</dd>
+          </dl>
+        </div>
+        <div class="split-card" aria-hidden="true">
+          <header><strong>Kopi &amp; Co.</strong><span class="muted">3 people</span></header>
+          <div class="split-row"><span>Alicia</span><span class="track"><span class="bar p1"></span></span><span class="mono"><Amount value={55.93} client:visible /></span></div>
+          <div class="split-row"><span>Ben</span><span class="track"><span class="bar p2"></span></span><span class="mono"><Amount value={36.51} client:visible /></span></div>
+          <div class="split-row"><span>Chen</span><span class="track"><span class="bar p3"></span></span><span class="mono"><Amount value={37.05} client:visible /></span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="tape" aria-hidden="true">
+    <div class="tape-track">
+      {[...tape, ...tape].map(([t, c]) => <span><i class={c}></i>{t}</span>)}
+    </div>
+  </div>
+
+  <section class="section" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <div class="section-head" data-reveal>
+        <p class="eyebrow">How it works</p>
+        <h2 id="how-title" class="serif section-title">From receipt to <em>settled</em>, in four lines.</h2>
+      </div>
+      <div class="how-grid">
+        <div class="how-list" data-reveal>
+          <div class="r-head"><strong>ZENO · HOW IT WORKS</strong><span>TAP A LINE</span></div>
+          <ul class="how-tabs" role="tablist" aria-label="Steps">
+            {
+              steps.map((s, i) => (
+                <li role="presentation">
+                  <button type="button" class="how-tab" role="tab" id={`tab-${i}`} aria-controls={`panel-${i}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1} data-tab={i}>
+                    <span>{s.num}</span>
+                    <span>{s.label}</span>
+                    <span class="end">{s.end}</span>
+                  </button>
+                </li>
+              ))
+            }
+          </ul>
+          <div class="how-foot"><span>TOTAL TIME</span><span>ABOUT A MINUTE</span></div>
+        </div>
+        <div data-reveal>
+          {
+            steps.map((s, i) => (
+              <div class="how-panel" role="tabpanel" id={`panel-${i}`} aria-labelledby={`tab-${i}`} hidden={i !== 0} tabindex="0">
+                <p class="eyebrow">Step {s.num} of 04</p>
+                <h3 class="serif">{s.title}</h3>
+                <p>{s.body}</p>
+                {i === 0 && (
+                  <div class="demo snap" aria-hidden="true">
+                    <div class="snap-frame">KOPI &amp; CO.</div>
+                    <span class="snap-bar" />
+                  </div>
+                )}
+                {i === 1 && (
+                  <div class="demo" aria-hidden="true">
+                    <div class="demo-row"><span>1 LAKSA</span><span>18.00</span></div>
+                    <div class="demo-row flag"><span>1 CH?CKEN R1CE</span><span>Tap to fix</span></div>
+                    <div class="demo-row"><span>1 SATAY PLATTER</span><span>28.00</span></div>
+                    <div class="demo-row ok"><span>TOTAL MATCHES</span><span>129.49</span></div>
+                  </div>
+                )}
+                {i === 2 && (
+                  <div class="demo" aria-hidden="true">
+                    <div class="demo-row"><span>1 SATAY PLATTER</span><span>28.00</span></div>
+                    <div class="chips">
+                      <span class="chip p1">Alicia</span><span class="chip p2">Ben</span><span class="chip p3">Chen</span>
+                    </div>
+                    <p class="muted">Shared three ways, S$9.33 + S$9.33 + S$9.34</p>
+                  </div>
+                )}
+                {i === 3 && (
+                  <div class="demo" aria-hidden="true">
+                    <span class="bubble me">Ben, your share of Kopi &amp; Co. is S$36.51. Itemised breakdown attached.</span>
+                    <span class="bubble">Sent, thanks!</span>
+                  </div>
+                )}
+              </div>
+            ))
+          }
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="fair" aria-labelledby="fair-title">
+    <div class="wrap fair-grid">
+      <div data-reveal>
+        <p class="eyebrow">Fair splits</p>
+        <h2 id="fair-title" class="serif section-title">Even splits aren't <em>fair</em> splits.</h2>
+        <p class="section-copy">
+          Ben only had chicken rice. Why should he pay for the grilled fish? Zeno shares every item, the 10% discount, the service charge and the GST by what each
+          person actually ordered.
+        </p>
+        <div class="seg fair-seg" role="group" aria-label="Compare" data-fair-toggle>
+          <button type="button" aria-pressed="false" data-mode="even">Split evenly</button>
+          <button type="button" aria-pressed="true" data-mode="fair">Split by item</button>
+        </div>
+      </div>
+      <div class="fair-card" data-reveal aria-live="polite">
+        <header><span>Kopi &amp; Co.</span><span class="mono">TOTAL S$129.49</span></header>
+        {
+          people.map((p) => (
+            <div class="fair-person" data-person data-fair={p.fair} data-even={p.even} data-cap={p.cap}>
+              <span class={`avatar ${p.cls}`} aria-hidden="true">{p.initial}</span>
+              <span><strong>{p.name}</strong> <span class="muted small" data-caption>· {p.cap}</span></span>
+              <span class="amt" data-amount>{money(p.fair)}</span>
+              <span class="track"><span class={`bar ${p.cls}`} data-bar /></span>
+              <span class="diff good" data-diff>Matches what they ordered</span>
+            </div>
+          ))
+        }
+        <p class="verdict" data-verdict>Each person pays for what they ordered, to the cent.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section share" aria-labelledby="share-title">
+    <div class="wrap share-grid">
+      <div class="chat" data-reveal aria-hidden="true">
+        <div class="chat-head"><span>D</span><span>Dinner gang</span></div>
+        <span class="bubble">That was so good. What do I owe?</span>
+        <div class="chat-img">
+          <strong>KOPI &amp; CO.</strong>
+          <span class="band tint1"><span>Alicia</span><span>55.93</span></span>
+          <span class="band tint2"><span>Ben</span><span>36.51</span></span>
+          <span class="band tint3"><span>Chen</span><span>37.05</span></span>
+          <span class="band"><span>TOTAL</span><span>129.49</span></span>
+        </div>
+        <span class="bubble">Sent you S$37.05, thanks!</span>
+        <span class="bubble">Same, S$36.51 sent</span>
+        <span class="settled">All settled</span>
+      </div>
+      <div data-reveal>
+        <p class="eyebrow">Share</p>
+        <h2 id="share-title" class="serif section-title">One picture. <em>Everyone</em> knows.</h2>
+        <p class="section-copy">
+          Zeno makes a tidy, itemised picture for the group chat, so everyone sees what they owe and why. Friends on Zeno also get the bill in their own history.
+        </p>
+        <ul class="share-list" aria-label="Works with">
+          <li>WhatsApp</li><li>Telegram</li><li>iMessage</li><li>Save as image</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="plans" aria-labelledby="plans-title">
+    <div class="wrap">
+      <div class="plans-head" data-reveal>
+        <div class="section-head">
+          <p class="eyebrow">Plans</p>
+          <h2 id="plans-title" class="serif section-title">Start free. Go Plus for the <em>bigger picture.</em></h2>
+        </div>
+        {
+          PLUS_MONTHLY && PLUS_YEARLY && (
+            <div class="seg" role="group" aria-label="Billing" data-billing>
+              <button type="button" aria-pressed="true" data-bill="monthly">Monthly</button>
+              <button type="button" aria-pressed="false" data-bill="yearly">Yearly</button>
+            </div>
+          )
+        }
+      </div>
+      <div class="plans" data-reveal>
+        <article class="plan">
+          <span class="plan-name">GUEST</span>
+          <span class="plan-tag">Try it tonight, no account.</span>
+          <span class="plan-price">S$0</span>
+          <ul>
+            <li><span data-limit="guest">A few AI scans</span> on your phone</li>
+            <li>Fair splits, fees and discounts</li>
+            <li>Itemised share image</li>
+            <li>Bills stay on this phone</li>
+          </ul>
+          <a class="btn btn--ghost" href={`${APP_URL}/scan`}>Try it now</a>
+        </article>
+        <article class="plan">
+          <span class="plan-name">FREE</span>
+          <span class="plan-tag">Keep your history safe.</span>
+          <span class="plan-price">S$0</span>
+          <ul>
+            <li>Everything in Guest</li>
+            <li><span data-limit="free">More AI scans</span></li>
+            <li>History saved to your account</li>
+            <li>Add friends who use Zeno</li>
+          </ul>
+          <a class="btn btn--ghost" href={`${APP_URL}/signin`}>Create a free account</a>
+        </article>
+        <article class="plan plan--plus">
+          <span class="stamp">PLUS</span>
+          <span class="plan-name">PLUS</span>
+          <span class="plan-tag">Your spending, beautifully clear.</span>
+          {
+            PLUS_MONTHLY ? (
+              <span class="plan-price" data-price data-monthly={PLUS_MONTHLY} data-yearly={PLUS_YEARLY}>
+                {PLUS_MONTHLY} <small data-per>/ month</small>
+              </span>
+            ) : (
+              <span class="plan-tag">Monthly or yearly. See the price in the app.</span>
+            )
+          }
+          <ul>
+            <li>Everything in Free, with <span data-limit="paid">the most AI scans</span></li>
+            <li>Zeno on your computer too</li>
+            <li>Spending dashboard and insights</li>
+            <li>PDF and CSV reports, emailed monthly</li>
+            <li>History kept for years</li>
+          </ul>
+          <a class="btn btn--ink" href={`${APP_URL}/settings/plan`}>Get Plus</a>
+        </article>
+      </div>
+      <p class="plans-foot" data-reveal>
+        Already on Plus? Open Zeno on your computer at <a href={APP_URL}>zenoapp.midnightpoetry.studio</a>
+      </p>
+    </div>
+  </section>
+
+  <section class="section" id="faq" aria-labelledby="faq-title">
+    <div class="wrap faq-grid">
+      <div data-reveal>
+        <p class="eyebrow">FAQ</p>
+        <h2 id="faq-title" class="serif section-title">Questions, <em>answered.</em></h2>
+      </div>
+      <div class="faq" data-reveal>
+        {
+          faqs.map((f, i) => (
+            <details open={i === 2}>
+              <summary>{f.q}</summary>
+              <div class="answer">
+                <p>{f.a}</p>
+                {f.link && (
+                  <p class="more-link">
+                    <a href="/privacy">Read the privacy policy</a>
+                  </p>
+                )}
+              </div>
+            </details>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="cta" aria-labelledby="cta-title">
+    <div class="wrap">
+      <div class="cta-card" data-reveal>
+        <div>
+          <h2 id="cta-title" class="serif">Ready when the <em>bill</em> arrives.</h2>
+          <p>Open Zeno on your phone and add it to your Home Screen. Nothing to download, nothing to sign up for.</p>
+          <div class="hero-ctas">
+            <a class="btn btn--light" href={APP_URL}>Open Zeno</a>
+            <a class="btn btn--line" href={`${APP_URL}/signin`}>Plus log in</a>
+          </div>
+        </div>
+        <div class="qr">
+          <Fragment set:html={qr} />
+          <span>Scan with your phone</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>

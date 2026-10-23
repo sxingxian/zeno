@@ -1,0 +1,674 @@
+import { ApiRequestError, Monkey, errorMessage, mfaState, type ThemePreference } from '@zeno/ui';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
+import { Icon, type IconName } from '../components/Icon';
+import { Avatar, CodeInput, ErrorNote, FlowHeader, PageHeader, Sheet, TabBar } from '../components/ui';
+import { api, supabase } from '../lib/clients';
+import { config } from '../lib/config';
+import { downloadBlob, formatDate, maskEmail } from '../lib/format';
+import { useSession } from '../lib/session';
+
+function apiError(e: unknown): string {
+  return errorMessage(e instanceof ApiRequestError ? e.code : 'network');
+}
+
+/** Only ever send people to Stripe's own pages. */
+function safeStripeUrl(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && (u.hostname === 'checkout.stripe.com' || u.hostname === 'billing.stripe.com') ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function SettingsLink({ to, icon, title, sub }: { to: string; icon: IconName; title: string; sub?: string }) {
+  return (
+    <li>
+      <Link to={to} className="settings-row">
+        <span className="settings-icon">
+          <Icon name={icon} />
+        </span>
+        <span className="settings-text">
+          <strong>{title}</strong>
+          {sub && <span className="z-muted small">{sub}</span>}
+        </span>
+        <span className="chev" aria-hidden="true">
+          ›
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+export function SettingsHome() {
+  const { ready, session, signedIn, me, signOut } = useSession();
+  const navigate = useNavigate();
+  if (ready && !session) return <Navigate to="/" replace />;
+
+  const plan = me?.tier === 'paid' ? 'Plus' : me?.tier === 'free' ? 'Free' : 'Guest';
+  return (
+    <div className="screen with-tabbar">
+      <PageHeader title="Account" />
+      <main className="screen-main">
+        <section className="z-card account-card z-row">
+          {signedIn ? (
+            <>
+              <Avatar name={me?.profile?.display_name ?? me?.email ?? 'Z'} colourIndex={0} size={48} />
+              <span className="settings-text">
+                <strong>{me?.profile?.display_name ?? 'Your account'}</strong>
+                <span className="z-muted small">
+                  {maskEmail(me?.email)} · {plan}
+                </span>
+              </span>
+            </>
+          ) : (
+            <>
+              <Monkey width={48} height={48} />
+              <span className="settings-text">
+                <strong>You’re using Zeno as a guest</strong>
+                <span className="z-muted small">Bills stay on this phone.</span>
+              </span>
+            </>
+          )}
+        </section>
+        {!signedIn && (
+          <Link to="/signin?next=/settings" className="z-btn z-btn--block">
+            Create a free account
+          </Link>
+        )}
+        <ul className="plain-list settings-list">
+          {signedIn && <SettingsLink to="/settings/profile" icon="user" title="Your name" sub={me?.profile?.display_name ?? 'Shown to people you split with'} />}
+          <SettingsLink to="/settings/appearance" icon="sun" title="Appearance" sub="Light or dark, and app icon" />
+          {signedIn && <SettingsLink to="/settings/security" icon="shield" title="Security" sub="Sign-in codes and authenticator app" />}
+          {signedIn && <SettingsLink to="/settings/plan" icon="receipt" title="Plan" sub={plan === 'Plus' ? 'Plus · active' : 'Free · upgrade to Plus'} />}
+          {signedIn && <SettingsLink to="/settings/data" icon="key" title="Your data and privacy" sub="Download, requests, delete account" />}
+        </ul>
+        <ul className="plain-list settings-list">
+          <li>
+            <a href={`${config.siteUrl}/privacy`} className="settings-row" rel="noopener">
+              <span className="settings-text">
+                <strong>Privacy policy</strong>
+              </span>
+            </a>
+          </li>
+          <li>
+            <a href={`${config.siteUrl}/terms`} className="settings-row" rel="noopener">
+              <span className="settings-text">
+                <strong>Terms</strong>
+              </span>
+            </a>
+          </li>
+        </ul>
+        {session && (
+          <button
+            type="button"
+            className="z-btn z-btn--block z-btn--ghost"
+            onClick={async () => {
+              await signOut();
+              navigate('/', { replace: true });
+            }}
+          >
+            <Icon name="logout" /> {signedIn ? 'Sign out' : 'End guest session'}
+          </button>
+        )}
+        <p className="z-muted tiny center">Zeno · made in Singapore</p>
+      </main>
+      <TabBar />
+    </div>
+  );
+}
+
+export function ProfileSettings() {
+  const { me, refreshMe, signedIn } = useSession();
+  const [name, setName] = useState(me?.profile?.display_name ?? '');
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!signedIn) return <Navigate to="/settings" replace />;
+  return (
+    <div className="screen">
+      <FlowHeader title="Your name" backTo="/settings" />
+      <main className="screen-main narrow">
+        <form
+          className="z-stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            try {
+              await api.patch('/v1/me', { displayName: name.trim() });
+              await refreshMe();
+              setSaved(true);
+            } catch (err) {
+              setError(apiError(err));
+            }
+          }}
+        >
+          <label className="z-field" htmlFor="display-name">
+            Name
+            <input id="display-name" className="z-input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+            <span className="z-help">People you split with see this name on bills you add them to.</span>
+          </label>
+          <ErrorNote message={error} />
+          {saved && <p className="z-note z-note--good">Saved.</p>}
+          <button className="z-btn z-btn--block" disabled={!name.trim()}>
+            Save
+          </button>
+        </form>
+      </main>
+    </div>
+  );
+}
+
+const ICONS: { id: string; name: string; note?: string }[] = [
+  { id: 'peek', name: 'Peek', note: 'Default' },
+  { id: 'onsen', name: 'Onsen' },
+  { id: 'nightPeek', name: 'Night peek' },
+  { id: 'receipt', name: 'Receipt' },
+  { id: 'nightReceipt', name: 'Night receipt' },
+  { id: 'nap', name: 'Nap' },
+  { id: 'moon', name: 'Moon' },
+  { id: 'dusk', name: 'Dusk' },
+  { id: 'coin', name: 'Coin' },
+  { id: 'halves', name: 'Halves' },
+  { id: 'zmark', name: 'Z mark' },
+  { id: 'ztail', name: 'Z tail' },
+];
+
+export function AppearanceSettings() {
+  const { theme, setTheme, me, signedIn, refreshMe } = useSession();
+  const [icon, setIcon] = useState(me?.profile?.app_icon ?? readLocalIcon());
+  const [error, setError] = useState<string | null>(null);
+
+  async function chooseIcon(id: string) {
+    setIcon(id);
+    try {
+      localStorage.setItem('zeno-icon', id);
+    } catch {
+      /* ignore */
+    }
+    if (signedIn) {
+      try {
+        await api.patch('/v1/me', { appIcon: id });
+        await refreshMe();
+      } catch (e) {
+        setError(apiError(e));
+      }
+    }
+  }
+
+  const modes: { id: ThemePreference; label: string }[] = [
+    { id: 'system', label: 'System' },
+    { id: 'light', label: 'Light' },
+    { id: 'dark', label: 'Dark' },
+  ];
+
+  return (
+    <div className="screen">
+      <FlowHeader title="Appearance" backTo="/settings" />
+      <main className="screen-main">
+        <section className="z-stack">
+          <h2 className="z-eyebrow">Mode</h2>
+          <div className="z-seg" role="group" aria-label="Mode">
+            {modes.map((m) => (
+              <button key={m.id} type="button" aria-pressed={theme === m.id} onClick={() => setTheme(m.id)}>
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <p className="z-muted small">System follows your phone’s light or dark setting.</p>
+        </section>
+        <section className="z-stack">
+          <h2 className="z-eyebrow">App icon</h2>
+          <ul className="plain-list icon-grid" role="radiogroup" aria-label="App icon">
+            {ICONS.map((i) => (
+              <li key={i.id}>
+                <button type="button" role="radio" aria-checked={icon === i.id} className="icon-choice" onClick={() => chooseIcon(i.id)}>
+                  <img src={`/icons/app-${i.id}.png`} alt="" width={64} height={64} loading="lazy" />
+                  <span>{i.name}</span>
+                  {i.note && <span className="z-muted tiny">{i.note}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <ErrorNote message={error} />
+          <p className="z-note small">
+            Your phone sets the Home Screen icon when you add Zeno. To use a new icon there, remove Zeno and add it again. Bills in your account are kept;
+            guest bills on this phone are removed with it, so sign in first.
+          </p>
+        </section>
+      </main>
+    </div>
+  );
+}
+
+function readLocalIcon(): string {
+  try {
+    return localStorage.getItem('zeno-icon') ?? 'peek';
+  } catch {
+    return 'peek';
+  }
+}
+
+export function SecuritySettings() {
+  const { me, signedIn } = useSession();
+  const [state, setState] = useState<{ enrolled: boolean; factorId: string | null } | null>(null);
+  const [enroll, setEnroll] = useState<{ factorId: string; qr: string; secret: string } | null>(null);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [confirmOff, setConfirmOff] = useState(false);
+
+  async function refresh() {
+    const s = await mfaState(supabase);
+    setState({ enrolled: s.enrolled, factorId: s.factorId });
+  }
+  useEffect(() => {
+    refresh().catch(() => setState({ enrolled: false, factorId: null }));
+  }, []);
+
+  if (!signedIn) return <Navigate to="/settings" replace />;
+
+  async function start() {
+    setError(null);
+    setBusy(true);
+    try {
+      // Clear any half-finished setup first (unverified factors).
+      const { data: list } = await supabase.auth.mfa.listFactors();
+      for (const f of list?.all ?? []) {
+        if (f.status === 'unverified') await supabase.auth.mfa.unenroll({ factorId: f.id });
+      }
+      const { data, error: err } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Zeno ${new Date().toISOString().slice(0, 10)}`, issuer: 'Zeno' });
+      if (err || !data) throw err ?? new Error('enroll_failed');
+      setEnroll({ factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret });
+      setCode('');
+    } catch {
+      setError('Could not start setup. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verify(e: FormEvent) {
+    e.preventDefault();
+    if (!enroll || code.length !== 6) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: err } = await supabase.auth.mfa.challengeAndVerify({ factorId: enroll.factorId, code });
+      if (err) throw err;
+      setEnroll(null);
+      setDone('Authenticator app is on. Next time you sign in, Zeno asks for its code after your email code.');
+      await refresh();
+    } catch {
+      setError('That code didn’t work. Use the newest code in your app.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function turnOff() {
+    if (!state?.factorId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: err } = await supabase.auth.mfa.unenroll({ factorId: state.factorId });
+      if (err) throw err;
+      await supabase.auth.refreshSession();
+      setConfirmOff(false);
+      setDone('Authenticator app is off. Sign-in now uses an email code only.');
+      await refresh();
+    } catch {
+      setError('Could not turn it off. Sign in again with your authenticator code, then try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="screen">
+      <FlowHeader title="Security" backTo="/settings" />
+      <main className="screen-main narrow">
+        <section className="z-card z-stack">
+          <h2 className="card-title">Confirm new sign-ins with</h2>
+          <div className="option-row">
+            <Icon name="info" />
+            <span className="settings-text">
+              <strong>Email code</strong>
+              <span className="z-muted small">Always on · a code to {maskEmail(me?.email)}</span>
+            </span>
+          </div>
+          <div className="option-row">
+            <Icon name="key" />
+            <span className="settings-text">
+              <strong>Authenticator app {state?.enrolled && <span className="z-chip z-chip--good">On</span>}</strong>
+              <span className="z-muted small">A second step after the email code. Works offline. More secure.</span>
+            </span>
+          </div>
+        </section>
+
+        {done && <p className="z-note z-note--good">{done}</p>}
+        <ErrorNote message={error} />
+
+        {state === null ? (
+          <span className="z-spinner" role="status" aria-label="Loading" />
+        ) : enroll ? (
+          <form className="z-card z-stack" onSubmit={verify}>
+            <p className="strong">1 · Scan with your authenticator</p>
+            <img className="qr" src={enroll.qr} alt="QR code to add Zeno to your authenticator app" width={180} height={180} />
+            <p className="z-muted small">
+              Or enter the key: <code className="z-mono secret">{enroll.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
+            </p>
+            <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={() => navigator.clipboard?.writeText(enroll.secret).catch(() => undefined)}>
+              <Icon name="copy" size={16} /> Copy key
+            </button>
+            <p className="strong">2 · Enter the 6-digit code it shows</p>
+            <CodeInput id="enroll-code" label="Code from the app" value={code} onChange={setCode} />
+            <button className="z-btn z-btn--block" disabled={busy || code.length !== 6}>
+              Turn on authenticator
+            </button>
+            <p className="z-muted small">Tip: add Zeno to a second device too, in case you lose your phone.</p>
+          </form>
+        ) : state.enrolled ? (
+          <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={() => setConfirmOff(true)}>
+            Turn off authenticator app
+          </button>
+        ) : (
+          <button type="button" className="z-btn z-btn--block" onClick={start} disabled={busy}>
+            Set up an authenticator app
+          </button>
+        )}
+
+        <section className="z-card z-stack">
+          <h2 className="card-title">Sessions</h2>
+          <p className="z-muted small">Signed in somewhere you don’t recognise? Sign out on every device, including this one.</p>
+          <button
+            type="button"
+            className="z-btn z-btn--block z-btn--ghost"
+            onClick={async () => {
+              await supabase.auth.signOut({ scope: 'global' });
+              window.location.assign('/');
+            }}
+          >
+            Sign out everywhere
+          </button>
+        </section>
+      </main>
+      <Sheet open={confirmOff} onClose={() => setConfirmOff(false)} title="Turn off the authenticator?">
+        <div className="z-stack">
+          <p>Sign-in will use an email code only. You can turn it back on any time.</p>
+          <button type="button" className="z-btn z-btn--block z-btn--danger" onClick={turnOff} disabled={busy}>
+            Turn off
+          </button>
+          <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={() => setConfirmOff(false)}>
+            Keep it on
+          </button>
+        </div>
+      </Sheet>
+    </div>
+  );
+}
+
+export function PlanSettings() {
+  const { me, signedIn, refreshMe } = useSession();
+  const [params] = useSearchParams();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [promo, setPromo] = useState('');
+  const [note, setNote] = useState<string | null>(null);
+  const checkout = params.get('checkout');
+
+  useEffect(() => {
+    if (checkout !== 'success') return;
+    setNote('Thanks! Your payment went through. Plus turns on in a moment.');
+    let n = 0;
+    const t = window.setInterval(async () => {
+      n += 1;
+      const m = await refreshMe();
+      if (m?.tier === 'paid' || n >= 6) {
+        window.clearInterval(t);
+        if (m?.tier === 'paid') setNote('Welcome to Plus.');
+      }
+    }, 2500);
+    return () => window.clearInterval(t);
+  }, [checkout, refreshMe]);
+
+  if (!signedIn) return <Navigate to="/signin?next=/settings/plan" replace />;
+
+  async function go(path: string, body: unknown) {
+    setBusy(true);
+    setError(null);
+    try {
+      const { url } = await api.post<{ url: string }>(path, body);
+      const safe = safeStripeUrl(url);
+      if (!safe) throw new Error('bad_url');
+      window.location.assign(safe);
+    } catch (e) {
+      setError(apiError(e));
+      setBusy(false);
+    }
+  }
+
+  const paid = me?.tier === 'paid';
+  const ent = me?.entitlement;
+  const source = ent?.source;
+
+  return (
+    <div className="screen">
+      <FlowHeader title="Plan" backTo="/settings" />
+      <main className="screen-main narrow">
+        {note && <p className="z-note z-note--good">{note}</p>}
+        {checkout === 'cancelled' && <p className="z-note">Checkout was cancelled. You haven’t been charged.</p>}
+        <ErrorNote message={error} />
+
+        {paid ? (
+          <section className="z-card z-stack">
+            <div className="z-between">
+              <h2 className="z-display big-title">Plus</h2>
+              <span className="z-chip z-chip--good">{ent?.status === 'past_due' ? 'Payment due' : 'Active'}</span>
+            </div>
+            {ent?.currentPeriodEnd && <p className="z-muted">Renews or ends on {formatDate(ent.currentPeriodEnd)}.</p>}
+            {source === 'stripe' ? (
+              <button type="button" className="z-btn z-btn--block" onClick={() => go('/v1/billing/portal', {})} disabled={busy}>
+                Manage billing
+              </button>
+            ) : source === 'app_store' ? (
+              <p className="z-note small">Your Plus is billed through the App Store. Manage it in your iPhone’s Settings › Subscriptions.</p>
+            ) : source === 'play' ? (
+              <p className="z-note small">Your Plus is billed through Google Play. Manage it in the Play Store › Subscriptions.</p>
+            ) : (
+              <p className="z-note small">Your Plus came from a promo code. Nothing to manage.</p>
+            )}
+          </section>
+        ) : (
+          <section className="z-card z-stack plus-card">
+            <p className="z-eyebrow">Zeno Plus</p>
+            <h2 className="z-display big-title">More scans, the desktop app and reports</h2>
+            <ul className="tick-list">
+              <li>More scans every month</li>
+              <li>Desktop dashboard and spending insights</li>
+              <li>PDF and CSV reports, emailed monthly</li>
+              <li>History kept for longer</li>
+            </ul>
+            <div className="two-col">
+              <button type="button" className="z-btn" onClick={() => go('/v1/billing/checkout', { interval: 'monthly' })} disabled={busy}>
+                Monthly
+              </button>
+              <button type="button" className="z-btn z-btn--ghost" onClick={() => go('/v1/billing/checkout', { interval: 'yearly' })} disabled={busy}>
+                Yearly
+              </button>
+            </div>
+            <p className="z-muted tiny">Prices are shown on the secure Stripe checkout page before you pay. Cancel any time.</p>
+          </section>
+        )}
+
+        <form
+          className="z-card z-stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            try {
+              await api.post('/v1/me/promo', { code: promo.trim() });
+              setPromo('');
+              setNote('Promo code applied.');
+              await refreshMe();
+            } catch (err) {
+              setError(apiError(err));
+            }
+          }}
+        >
+          <label className="z-field" htmlFor="promo">
+            Have a promo code?
+            <input
+              id="promo"
+              className="z-input z-mono"
+              autoCapitalize="characters"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={40}
+              value={promo}
+              onChange={(e) => setPromo(e.target.value.toUpperCase())}
+            />
+          </label>
+          <button className="z-btn z-btn--block z-btn--quiet" disabled={promo.trim().length < 4}>
+            Redeem
+          </button>
+        </form>
+      </main>
+    </div>
+  );
+}
+
+export function DataSettings() {
+  const { me, signedIn, refreshMe, signOut } = useSession();
+  const navigate = useNavigate();
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [kind, setKind] = useState<'access' | 'correction' | 'deletion' | 'withdrawal'>('correction');
+  const [notes, setNotes] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  if (!signedIn) return <Navigate to="/settings" replace />;
+
+  return (
+    <div className="screen">
+      <FlowHeader title="Your data" backTo="/settings" />
+      <main className="screen-main narrow">
+        {note && <p className="z-note z-note--good">{note}</p>}
+        <ErrorNote message={error} />
+
+        {me?.tier === 'paid' && (
+          <section className="z-card z-row">
+            <span className="settings-text">
+              <strong>Monthly summary email</strong>
+              <span className="z-muted small">A PDF of last month’s spending on the 1st, to your account email.</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              className="z-switch"
+              aria-checked={!!me.profile?.report_opt_in}
+              aria-label="Monthly summary email"
+              onClick={async () => {
+                try {
+                  await api.patch('/v1/me', { reportOptIn: !me.profile?.report_opt_in });
+                  await refreshMe();
+                } catch (e) {
+                  setError(apiError(e));
+                }
+              }}
+            />
+          </section>
+        )}
+
+        <section className="z-card z-stack">
+          <h2 className="card-title">Download my data</h2>
+          <p className="z-muted small">A copy of everything Zeno holds about you, as a JSON file. Receipt photos are never stored, so none are included.</p>
+          <button
+            type="button"
+            className="z-btn z-btn--block z-btn--quiet"
+            onClick={async () => {
+              setError(null);
+              try {
+                downloadBlob(await api.download('/v1/me/export'), 'zeno-export.json');
+              } catch (e) {
+                setError(apiError(e));
+              }
+            }}
+          >
+            <Icon name="download" /> Download
+          </button>
+        </section>
+
+        <form
+          className="z-card z-stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            try {
+              await api.post('/v1/me/pdpa', { kind, notes: notes.trim() || undefined });
+              setNotes('');
+              setNote('Request sent. Our data protection officer replies by email within 30 days.');
+            } catch (err) {
+              setError(apiError(err));
+            }
+          }}
+        >
+          <h2 className="card-title">Ask us about your data</h2>
+          <label className="z-field" htmlFor="pdpa-kind">
+            Request
+            <select id="pdpa-kind" className="z-select" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+              <option value="correction">Correct my data</option>
+              <option value="access">Explain how my data is used</option>
+              <option value="withdrawal">Withdraw consent</option>
+              <option value="deletion">Delete my data</option>
+            </select>
+          </label>
+          <label className="z-field" htmlFor="pdpa-notes">
+            Details (optional)
+            <textarea id="pdpa-notes" className="z-textarea" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </label>
+          <button className="z-btn z-btn--block z-btn--quiet">Send request</button>
+        </form>
+
+        <section className="z-card z-stack">
+          <h2 className="card-title">Delete my account</h2>
+          <p className="z-muted small">
+            Deletes your account and the bills you own. Bills other people added you to stay with them, with you shown by name only. If you have Plus through
+            Stripe, cancel it first.
+          </p>
+          <button type="button" className="z-btn z-btn--block z-btn--danger" onClick={() => setDeleting(true)}>
+            Delete my account
+          </button>
+        </section>
+      </main>
+
+      <Sheet open={deleting} onClose={() => setDeleting(false)} title="Delete your account?">
+        <form
+          className="z-stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            try {
+              await api.del('/v1/me', { confirm: 'DELETE' });
+              await signOut();
+              navigate('/', { replace: true });
+            } catch (err) {
+              setDeleting(false);
+              setError(apiError(err));
+            }
+          }}
+        >
+          <p>This can’t be undone. Type DELETE to confirm.</p>
+          <input className="z-input z-mono" aria-label="Type DELETE to confirm" autoCapitalize="characters" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          <button className="z-btn z-btn--block z-btn--danger" disabled={confirm !== 'DELETE'}>
+            Delete forever
+          </button>
+          <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={() => setDeleting(false)}>
+            Keep my account
+          </button>
+        </form>
+      </Sheet>
+    </div>
+  );
+}

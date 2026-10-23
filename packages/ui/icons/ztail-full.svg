@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Zeno icon, Z-tail: a monkey tail forming the letter Z">
+  <defs><clipPath id="ztail-c5"><rect width="200" height="200"></rect></clipPath></defs>
+  <g clip-path="url(#ztail-c5)">
+    <rect width="200" height="200" fill="#F2ECDF"></rect>
+    <path d="M72 70 H142 L66 146 H126 C146 146 152 168 138 174 C127 178 119 167 128 160" stroke="#1D1D21" stroke-width="17" fill="none" stroke-linecap="round" stroke-linejoin="round"></path>
+    <g transform="translate(30 36) scale(0.36)">
+      <circle cx="44" cy="104" r="17" fill="#C7BCAD"></circle><circle cx="156" cy="104" r="17" fill="#C7BCAD"></circle>
+      <path d="M100 40 C140 40 160 70 160 104 C160 142 134 166 100 166 C66 166 40 142 40 104 C40 70 60 40 100 40 Z" fill="#DCD3C6"></path>
+      <path d="M100 82 C88 68 62 72 64 98 C66 126 82 150 100 152 C118 150 134 126 136 98 C138 72 112 68 100 82 Z" fill="#F0C1B9"></path>
+      <path d="M78 104 Q87 111 96 104 M104 104 Q113 111 122 104" stroke="#2A2A30" stroke-width="5" fill="none" stroke-linecap="round"></path>
+      <g transform="rotate(-8 100 44)"><path d="M70 30 h60 v18 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 z" fill="#FBF9F5" stroke="#E2DCD0" stroke-width="2"></path></g>
+    </g>
+    <circle cx="158" cy="56" r="7" fill="#8BA48A"></circle>
+  </g>
+</svg>

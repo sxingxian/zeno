@@ -1,0 +1,74 @@
+---
+import Base from '../layouts/Base.astro';
+import { CONTACT_EMAIL } from '../data/site';
+---
+
+<Base title="Privacy policy · Zeno" path="/privacy" description="How Zeno collects, uses and protects your personal data under Singapore's PDPA.">
+  <section class="legal">
+    <div class="wrap">
+      <article>
+        <h1>Privacy policy</h1>
+        <p class="updated">Last updated 23 October 2026</p>
+        <p>
+          Zeno is a bill-splitting app by Midnight Poetry Studio, based in Singapore. This policy explains what personal data we collect, why, and the choices you
+          have. We follow Singapore's Personal Data Protection Act 2012 (PDPA).
+        </p>
+
+        <h2>Receipt photos</h2>
+        <p>
+          When you scan a receipt in the web app, your phone first removes location and device details from the photo. The photo is then sent to our servers, read
+          by an AI model running on Cloudflare, and discarded straight away. We never store receipt images. We keep only the items and amounts you confirm.
+        </p>
+        <p>In our iPhone and Android apps, receipts are read on your phone, and only the text you confirm is sent to us.</p>
+
+        <h2>What we collect</h2>
+        <ul>
+          <li><strong>Account:</strong> your email address, the name you choose to show, and your settings.</li>
+          <li><strong>Bills:</strong> merchant, date, items, amounts, the names you give people on a bill, and who has paid.</li>
+          <li><strong>Friends on Zeno:</strong> when someone accepts a bill you added them to, we record that you are connected.</li>
+          <li><strong>Plan:</strong> your subscription status. Payments are handled by Stripe, Apple or Google; we never see your card number.</li>
+          <li><strong>Security and abuse prevention:</strong> sign-in events, a one-way hash of your network address, and scan counts.</li>
+        </ul>
+        <p>Guests' bills stay on their own phone and are not sent to us, except the receipt photo while it is being read.</p>
+
+        <h2>How we use it</h2>
+        <ul>
+          <li>To read receipts, calculate fair shares and show your history.</li>
+          <li>To send sign-in codes, bill requests you or a friend start, and the monthly report if you turn it on.</li>
+          <li>To keep the service secure, prevent abuse and enforce scan limits.</li>
+        </ul>
+        <p>We don't sell personal data, use it for advertising, or let our AI providers train on your receipts.</p>
+
+        <h2>Who we share it with</h2>
+        <p>
+          People on a bill see that bill only. Our service providers process data for us under contract: Supabase (database and sign-in, Singapore region),
+          Cloudflare (hosting and AI receipt reading), Resend (email), and Stripe (payments). Some providers may process data outside Singapore; when they do, we
+          make sure it is protected to a standard comparable to the PDPA.
+        </p>
+
+        <h2>How long we keep it</h2>
+        <p>
+          Free accounts keep bill history for 90 days, and Plus accounts for up to 5 years. Older bills are deleted automatically every night. When you delete
+          your account, we delete your data, except bills other people own, where you remain by name only.
+        </p>
+
+        <h2>Your choices and rights</h2>
+        <ul>
+          <li>Download a copy of your data at any time in Account › Your data.</li>
+          <li>Delete your account and history yourself in Account › Your data.</li>
+          <li>Ask us to correct your data, explain how it's used, or withdraw consent, from Account › Your data or by email.</li>
+        </ul>
+        <p>We reply to requests within 30 days.</p>
+
+        <h2>Security</h2>
+        <p>
+          Data is encrypted in transit and at rest. Every sign-in is confirmed with an email code, and you can add an authenticator app. Staff access is limited by
+          role, requires an authenticator, and every action is logged.
+        </p>
+
+        <h2 id="contact">Contact our Data Protection Officer</h2>
+        <p>Email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with "PDPA" in the subject.</p>
+      </article>
+    </div>
+  </section>
+</Base>

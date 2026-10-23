@@ -1,0 +1,110 @@
+import type { ArithmeticResult, ParsedReceipt, Platform } from '@zeno/core';
+
+export type Tier = 'guest' | 'free' | 'paid';
+
+export interface ScanLimitRow {
+  platform: Platform;
+  tier: Tier;
+  max_scans: number | null;
+  period: 'day' | 'week' | 'month';
+}
+
+export interface Me {
+  id: string;
+  guest: boolean;
+  email?: string | null;
+  aal?: 'aal1' | 'aal2';
+  tier: Tier;
+  entitlement?: { source: string | null; status: string; currentPeriodEnd: string | null } | null;
+  profile?: {
+    display_name: string | null;
+    friend_code: string;
+    currency: string;
+    theme: 'system' | 'light' | 'dark';
+    app_icon: string;
+    report_opt_in: boolean;
+  } | null;
+  limits: ScanLimitRow[];
+}
+
+export interface Quota {
+  used: number;
+  max: number | null;
+  remaining: number | null;
+  period: 'day' | 'week' | 'month';
+  resetsOn: string;
+}
+
+export interface ScanResponse {
+  receipt: ParsedReceipt;
+  check: ArithmeticResult;
+  quota: Quota;
+  tier: Tier;
+}
+
+export interface Person {
+  /** Saved participant id (editing a saved bill). */
+  participantId?: string;
+  name: string;
+  colourIndex: number;
+  isOwner: boolean;
+  paid: boolean;
+  /** Zeno friend's user id, to request linking after saving. */
+  friendId?: string;
+  /** Email to invite after saving. */
+  email?: string;
+  /** Already linked to (or invited as) a Zeno account on the saved bill. */
+  linked?: boolean;
+}
+
+export interface MyBill {
+  bill_id: string;
+  merchant: string | null;
+  receipt_date: string | null;
+  created_at: string;
+  currency: string;
+  total_cents: number;
+  status: 'open' | 'settled';
+  owner_id: string;
+  is_owner: boolean;
+  my_participant_id: string | null;
+  my_invite_status: 'none' | 'pending' | 'accepted' | 'declined' | 'left' | null;
+  my_share_cents: number | null;
+  my_paid_at: string | null;
+  people: number;
+}
+
+export interface BillDetail {
+  bill: {
+    id: string;
+    owner_id: string;
+    merchant: string | null;
+    receipt_date: string | null;
+    receipt_time: string | null;
+    currency: string;
+    subtotal_cents: number | null;
+    total_cents: number;
+    adjustments: { kind: string; label: string; ratePercent?: number | null; amountCents: number }[];
+    category: string | null;
+    split_mode: 'items' | 'even';
+    status: 'open' | 'settled';
+    payer_participant_id: string | null;
+    created_at: string;
+  };
+  isOwner: boolean;
+  items: { id: string; position: number; name: string; qty: number; total_cents: number; unit_price_cents: number | null }[];
+  participants: {
+    id: string;
+    position: number;
+    display_name: string;
+    colour_index: number;
+    invite_status: 'none' | 'pending' | 'accepted' | 'declined' | 'left';
+    share_cents: number;
+    items_cents: number;
+    adjustments_cents: number;
+    paid_at: string | null;
+    isMe: boolean;
+    isLinked: boolean;
+  }[];
+  allocations: { bill_item_id: string; participant_id: string }[];
+}

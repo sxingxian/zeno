@@ -1,0 +1,399 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { ScanLimitSchema } from '@zeno/core';
+import type { AppEnv, Env } from '../env';
+import { requireAdmin, requireUser } from '../lib/auth';
+import { promoCode, randomToken, sha256Hex } from '../lib/crypto';
+import { esc, layout, sendEmail } from '../lib/email';
+import { ApiError, badRequest, forbidden, notFound, parseJson, parseQuery } from '../lib/http';
+import { burst } from '../lib/limits';
+import { serviceClient } from '../lib/supabase';
+
+const Reason = z.string().trim().min(3).max(500);
+
+async function audit(
+  env: Env,
+  e: { actor_id: string; actor_role: string; action: string; target_type?: string; target_id?: string; reason?: string; ip_hash?: string },
+) {
+  const { error } = await serviceClient(env).from('audit_log').insert(e);
+  if (error) throw new ApiError(500, 'audit_failed'); // no audit, no change
+}
+
+function maskEmail(email: string | null | undefined): string | null {
+  if (!email) return null;
+  const [name, domain] = email.split('@');
+  if (!name || !domain) return '•••';
+  return `${name.slice(0, 1)}${'•'.repeat(Math.max(2, Math.min(6, name.length - 1)))}@${domain}`;
+}
+
+export function adminRoutes() {
+  const app = new Hono<AppEnv>();
+
+  /**
+   * Accept a staff invite. Runs before AAL2 is possible: the new admin signs
+   * in with the email code, claims the role here, then must enrol an
+   * authenticator (the admin portal forces it) before any admin endpoint works.
+   */
+  app.post('/invites/accept', requireUser(), burst('SENSITIVE_BURST'), async (c) => {
+    const user = c.get('user');
+    const { token } = await parseJson(c, z.object({ token: z.string().min(20).max(100) }));
+    const svc = serviceClient(c.env);
+    const { data: inv } = await svc
+      .from('admin_invites')
+      .select('id, email, role, expires_at, used_at')
+      .eq('token_hash', await sha256Hex(token))
+      .maybeSingle();
+    if (!inv || inv.used_at || Date.parse(inv.expires_at) < Date.now()) throw notFound('invite_invalid');
+    if (!user.email || user.email.toLowerCase() !== String(inv.email).toLowerCase()) throw forbidden('invite_email_mismatch');
+    const { error } = await svc.from('admin_roles').upsert({ user_id: user.id, role: inv.role, created_by: null });
+    if (error) throw new ApiError(500, 'database_error');
+    await svc.from('admin_invites').update({ used_at: new Date().toISOString() }).eq('id', inv.id);
+    await audit(c.env, { actor_id: user.id, actor_role: inv.role, action: 'admin.invite_accepted', target_type: 'admin', target_id: user.id, ip_hash: c.get('ipHash') });
+    return c.json({ role: inv.role, next: 'enrol_authenticator' });
+  });
+
+  /**
+   * Before AAL2: tells a signed-in person whether their account is staff, so
+   * the portal only asks staff to set up an authenticator. Reveals nothing
+   * about anyone else.
+   */
+  app.get('/status', requireUser(), burst('SENSITIVE_BURST'), async (c) => {
+    const user = c.get('user');
+    const { data } = await serviceClient(c.env).from('admin_roles').select('role').eq('user_id', user.id).maybeSingle();
+    return c.json({ staff: !!data, aal: user.aal });
+  });
+
+  /** Who am I (used by the portal after sign-in). */
+  app.get('/session', requireAdmin(['owner', 'support', 'compliance', 'viewer']), (c) =>
+    c.json({ role: c.get('adminRole'), email: c.get('user').email }),
+  );
+
+  app.get('/overview', requireAdmin(['owner', 'support', 'compliance', 'viewer']), async (c) => {
+    const { data, error } = await serviceClient(c.env).rpc('admin_overview');
+    if (error) throw new ApiError(500, 'database_error');
+    return c.json(data);
+  });
+
+  // ---- Scan limits: PWA (Workers AI) and native iOS/Android (on-device OCR) are set separately
+  app.get('/limits', requireAdmin(['owner', 'support', 'compliance', 'viewer']), async (c) => {
+    const { data, error } = await serviceClient(c.env)
+      .from('scan_limits')
+      .select('platform, tier, max_scans, period, updated_at')
+      .order('platform')
+      .order('tier');
+    if (error) throw new ApiError(500, 'database_error');
+    return c.json({ limits: data });
+  });
+
+  app.put('/limits', requireAdmin(['owner']), async (c) => {
+    const body = await parseJson(c, z.object({ limits: z.array(ScanLimitSchema).min(1).max(9), reason: Reason }));
+    const user = c.get('user');
+    const svc = serviceClient(c.env);
+    const rows = body.limits.map((l) => ({
+      platform: l.platform,
+      tier: l.tier,
+      max_scans: l.maxScans,
+      period: l.period,
+      updated_by: user.id,
+      updated_at: new Date().toISOString(),
+    }));
+    await audit(c.env, {
+      actor_id: user.id,
+      actor_role: c.get('adminRole'),
+      action: 'limits.update',
+      target_type: 'scan_limits',
+      target_id: body.limits.map((l) => `${l.platform}:${l.tier}=${l.maxScans ?? '∞'}/${l.period}`).join(',').slice(0, 80),
+      reason: body.reason,
+      ip_hash: c.get('ipHash'),
+    });
+    const { error } = await svc.from('scan_limits').upsert(rows, { onConflict: 'platform,tier' });
+    if (error) throw new ApiError(500, 'database_error');
+    return c.json({ ok: true });
+  });
+
+  app.put('/settings/:key', requireAdmin(['owner']), async (c) => {
+    const key = z.enum(['history_days_free', 'history_days_paid', 'guest_ip_daily_scans']).parse(c.req.param('key'));
+    const body = await parseJson(c, z.object({ value: z.number().int().min(1).max(36500), reason: Reason }));
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: 'settings.update',
+      target_type: 'app_settings',
+      target_id: `${key}=${body.value}`,
+      reason: body.reason,
+      ip_hash: c.get('ipHash'),
+    });
+    const { error } = await serviceClient(c.env)
+      .from('app_settings')
+      .upsert({ key, value: body.value, updated_by: c.get('user').id, updated_at: new Date().toISOString() });
+    if (error) throw new ApiError(500, 'database_error');
+    return c.json({ ok: true });
+  });
+
+  app.get('/settings', requireAdmin(['owner', 'support', 'compliance', 'viewer']), async (c) => {
+    const { data } = await serviceClient(c.env).from('app_settings').select('key, value, updated_at');
+    return c.json({ settings: data ?? [] });
+  });
+
+  // ---- Users (support never sees receipt contents; emails masked unless owner/compliance)
+  app.get('/users', requireAdmin(['owner', 'support', 'compliance']), async (c) => {
+    const q = parseQuery(c, z.object({ email: z.string().trim().email().optional(), page: z.coerce.number().int().min(1).max(500).default(1) }));
+    const svc = serviceClient(c.env);
+    const reveal = c.get('adminRole') !== 'support';
+    let users: { id: string; email?: string | null; created_at: string; last_sign_in_at?: string | null }[] = [];
+    if (q.email) {
+      const { data: id } = await svc.rpc('find_user_id_by_email', { p_email: q.email });
+      if (id) {
+        const { data } = await svc.auth.admin.getUserById(id as string);
+        if (data.user) users = [data.user];
+      }
+    } else {
+      const { data } = await svc.auth.admin.listUsers({ page: q.page, perPage: 50 });
+      users = (data?.users ?? []).filter((u) => !u.is_anonymous);
+    }
+    const ids = users.map((u) => u.id);
+    const { data: ents } = ids.length
+      ? await svc.from('entitlements').select('user_id, tier, source, status, current_period_end').in('user_id', ids)
+      : { data: [] };
+    const byId = new Map((ents ?? []).map((e) => [e.user_id, e]));
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: q.email ? 'users.lookup' : 'users.list',
+      target_type: 'user',
+      ip_hash: c.get('ipHash'),
+    });
+    return c.json({
+      users: users.map((u) => ({
+        id: u.id,
+        email: reveal ? u.email : maskEmail(u.email),
+        createdAt: u.created_at,
+        lastSignInAt: u.last_sign_in_at ?? null,
+        entitlement: byId.get(u.id) ?? null,
+      })),
+    });
+  });
+
+  /** Grant or remove Plus manually (support cases, partners). */
+  app.post('/users/:id/entitlement', requireAdmin(['owner']), async (c) => {
+    const id = z.string().uuid().parse(c.req.param('id'));
+    const body = await parseJson(
+      c,
+      z.object({ tier: z.enum(['free', 'paid']), months: z.number().int().min(1).max(36).optional(), reason: Reason }),
+    );
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: 'entitlement.set',
+      target_type: 'user',
+      target_id: id,
+      reason: `${body.tier}${body.months ? ` ${body.months}m` : ''}: ${body.reason}`,
+      ip_hash: c.get('ipHash'),
+    });
+    const end = body.tier === 'paid' && body.months ? new Date(Date.now() + body.months * 30 * 86400_000).toISOString() : null;
+    const { error } = await serviceClient(c.env)
+      .from('entitlements')
+      .upsert({ user_id: id, tier: body.tier, source: 'admin', status: 'active', current_period_end: end }, { onConflict: 'user_id' });
+    if (error) throw new ApiError(500, 'database_error');
+    return c.json({ ok: true });
+  });
+
+  /** Remove a person's authenticator after an identity check (lost phone). Owner only. */
+  app.post('/users/:id/reset-mfa', requireAdmin(['owner']), async (c) => {
+    const id = z.string().uuid().parse(c.req.param('id'));
+    const { reason } = await parseJson(c, z.object({ reason: Reason }));
+    if (id === c.get('user').id) throw badRequest('cannot_reset_self');
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: 'mfa.reset',
+      target_type: 'user',
+      target_id: id,
+      reason,
+      ip_hash: c.get('ipHash'),
+    });
+    const svc = serviceClient(c.env);
+    const { data, error } = await svc.auth.admin.mfa.listFactors({ userId: id });
+    if (error) throw new ApiError(500, 'mfa_reset_failed');
+    for (const f of data?.factors ?? []) {
+      const { error: delErr } = await svc.auth.admin.mfa.deleteFactor({ id: f.id, userId: id });
+      if (delErr) throw new ApiError(500, 'mfa_reset_failed');
+    }
+    return c.json({ ok: true, removed: data?.factors?.length ?? 0 });
+  });
+
+  // ---- Promo codes (the code is shown once; only its hash is stored)
+  app.get('/promos', requireAdmin(['owner', 'support', 'viewer']), async (c) => {
+    const { data } = await serviceClient(c.env)
+      .from('promo_codes')
+      .select('id, code_hint, label, kind, value, max_redemptions, redeemed_count, expires_at, active, created_at')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    return c.json({ promos: data ?? [] });
+  });
+
+  app.post('/promos', requireAdmin(['owner']), async (c) => {
+    const body = await parseJson(
+      c,
+      z.object({
+        label: z.string().trim().min(2).max(80),
+        kind: z.enum(['months_free', 'tier_upgrade', 'bonus_scans']),
+        value: z.number().int().min(1).max(36),
+        maxRedemptions: z.number().int().min(1).max(100000).nullable().default(null),
+        expiresAt: z.string().datetime().nullable().default(null),
+        reason: Reason,
+      }),
+    );
+    const code = promoCode();
+    const { data, error } = await serviceClient(c.env)
+      .from('promo_codes')
+      .insert({
+        code_hash: await sha256Hex(code),
+        code_hint: `${code.slice(0, 7)}…`,
+        label: body.label,
+        kind: body.kind,
+        value: body.value,
+        max_redemptions: body.maxRedemptions,
+        expires_at: body.expiresAt,
+        created_by: c.get('user').id,
+      })
+      .select('id')
+      .single();
+    if (error) throw new ApiError(500, 'database_error');
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: 'promo.create',
+      target_type: 'promo',
+      target_id: data.id,
+      reason: body.reason,
+      ip_hash: c.get('ipHash'),
+    });
+    return c.json({ id: data.id, code }, 201);
+  });
+
+  app.patch('/promos/:id', requireAdmin(['owner']), async (c) => {
+    const id = z.string().uuid().parse(c.req.param('id'));
+    const body = await parseJson(c, z.object({ active: z.boolean(), reason: Reason }));
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: body.active ? 'promo.activate' : 'promo.deactivate',
+      target_type: 'promo',
+      target_id: id,
+      reason: body.reason,
+      ip_hash: c.get('ipHash'),
+    });
+    await serviceClient(c.env).from('promo_codes').update({ active: body.active }).eq('id', id);
+    return c.json({ ok: true });
+  });
+
+  // ---- PDPA requests and audit log
+  app.get('/pdpa', requireAdmin(['owner', 'compliance']), async (c) => {
+    const { data } = await serviceClient(c.env)
+      .from('pdpa_requests')
+      .select('id, user_id, contact_email, kind, status, due_at, notes, created_at, closed_at')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    return c.json({ requests: data ?? [] });
+  });
+
+  app.patch('/pdpa/:id', requireAdmin(['owner', 'compliance']), async (c) => {
+    const id = z.string().uuid().parse(c.req.param('id'));
+    const body = await parseJson(
+      c,
+      z.object({ status: z.enum(['received', 'in_progress', 'done', 'rejected']), notes: z.string().trim().max(2000).optional(), reason: Reason }),
+    );
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: `pdpa.${body.status}`,
+      target_type: 'pdpa_request',
+      target_id: id,
+      reason: body.reason,
+      ip_hash: c.get('ipHash'),
+    });
+    const closed = body.status === 'done' || body.status === 'rejected' ? new Date().toISOString() : null;
+    await serviceClient(c.env)
+      .from('pdpa_requests')
+      .update({ status: body.status, notes: body.notes, closed_at: closed })
+      .eq('id', id);
+    return c.json({ ok: true });
+  });
+
+  app.get('/audit', requireAdmin(['owner', 'compliance']), async (c) => {
+    const q = parseQuery(c, z.object({ before: z.coerce.number().int().positive().optional() }));
+    let query = serviceClient(c.env)
+      .from('audit_log')
+      .select('id, actor_id, actor_role, action, target_type, target_id, reason, created_at')
+      .order('id', { ascending: false })
+      .limit(100);
+    if (q.before) query = query.lt('id', q.before);
+    const { data } = await query;
+    return c.json({ entries: data ?? [] });
+  });
+
+  // ---- Staff invites (owner only); first owner is created with SQL, see docs/deployment.md
+  app.post('/invites', requireAdmin(['owner']), async (c) => {
+    const body = await parseJson(
+      c,
+      z.object({ email: z.string().trim().email().max(254), role: z.enum(['owner', 'support', 'compliance', 'viewer']), reason: Reason }),
+    );
+    const token = randomToken(32);
+    const svc = serviceClient(c.env);
+    const { error } = await svc.from('admin_invites').insert({
+      email: body.email.toLowerCase(),
+      role: body.role,
+      token_hash: await sha256Hex(token),
+      created_by: c.get('user').id,
+    });
+    if (error) throw new ApiError(500, 'database_error');
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: 'admin.invite',
+      target_type: 'admin_invite',
+      target_id: body.role,
+      reason: body.reason,
+      ip_hash: c.get('ipHash'),
+    });
+    const link = `${c.env.ADMIN_ORIGIN}/admin/accept#${token}`;
+    const sent = await sendEmail(c.env, {
+      to: body.email,
+      subject: 'Your Zeno admin invite',
+      text: `You've been invited to the Zeno admin portal as ${body.role}. This link works once and expires in 24 hours: ${link}. You'll set up an authenticator app when you first sign in.`,
+      html: layout(
+        'Zeno admin invite',
+        `<p style="font-size:16px;line-height:1.5">You've been invited to the Zeno admin portal as <strong>${esc(body.role)}</strong>.</p>
+         <p><a href="${link}" style="display:inline-block;background:#1F1D1A;color:#FFFDF8;padding:12px 18px;border-radius:999px;text-decoration:none">Accept invite</a></p>
+         <p style="font-size:13px;color:#5A544A">The link works once and expires in 24 hours. You'll set up an authenticator app when you first sign in.</p>`,
+      ),
+    });
+    if (!sent) throw new ApiError(502, 'email_failed');
+    return c.json({ ok: true }, 201);
+  });
+
+  app.get('/staff', requireAdmin(['owner']), async (c) => {
+    const { data } = await serviceClient(c.env).from('admin_roles').select('user_id, role, created_at');
+    return c.json({ staff: data ?? [] });
+  });
+
+  app.delete('/staff/:id', requireAdmin(['owner']), async (c) => {
+    const id = z.string().uuid().parse(c.req.param('id'));
+    if (id === c.get('user').id) throw badRequest('cannot_remove_self');
+    const { reason } = await parseJson(c, z.object({ reason: Reason }));
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: 'admin.remove',
+      target_type: 'admin',
+      target_id: id,
+      reason,
+      ip_hash: c.get('ipHash'),
+    });
+    await serviceClient(c.env).from('admin_roles').delete().eq('user_id', id);
+    return c.body(null, 204);
+  });
+
+  return app;
+}

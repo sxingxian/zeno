@@ -1,0 +1,128 @@
+import { lazy, Suspense } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { UpdatePrompt } from './components/UpdatePrompt';
+import { Spinner } from './components/ui';
+import { DraftProvider } from './lib/draft';
+import { DESKTOP_QUERY, useMediaQuery } from './lib/format';
+import { SessionProvider, useSession } from './lib/session';
+import { BillDetail, LocalBillDetail } from './routes/BillDetail';
+import { Check } from './routes/Check';
+import { History } from './routes/History';
+import { Invite } from './routes/Invite';
+import { Scan } from './routes/Scan';
+import { AppearanceSettings, DataSettings, PlanSettings, ProfileSettings, SecuritySettings, SettingsHome } from './routes/Settings';
+import { Share } from './routes/Share';
+import { SignIn } from './routes/SignIn';
+import { Split } from './routes/Split';
+import { Welcome } from './routes/Welcome';
+
+const desk = () => import('./desktop/Desktop');
+const DesktopGate = lazy(() => desk().then((m) => ({ default: m.DesktopGate })));
+const DesktopLayout = lazy(() => desk().then((m) => ({ default: m.DesktopLayout })));
+const Overview = lazy(() => desk().then((m) => ({ default: m.Overview })));
+const Receipts = lazy(() => desk().then((m) => ({ default: m.Receipts })));
+const Reports = lazy(() => desk().then((m) => ({ default: m.Reports })));
+const Splits = lazy(() => desk().then((m) => ({ default: m.Splits })));
+
+function settingsRoutes() {
+  return (
+    <>
+      <Route path="/settings" element={<SettingsHome />} />
+      <Route path="/settings/profile" element={<ProfileSettings />} />
+      <Route path="/settings/appearance" element={<AppearanceSettings />} />
+      <Route path="/settings/security" element={<SecuritySettings />} />
+      <Route path="/settings/plan" element={<PlanSettings />} />
+      <Route path="/settings/data" element={<DataSettings />} />
+    </>
+  );
+}
+
+function flowRoutes() {
+  return (
+    <>
+      <Route path="/scan" element={<Scan />} />
+      <Route path="/check" element={<Check />} />
+      <Route path="/split" element={<Split />} />
+      <Route path="/share" element={<Share />} />
+    </>
+  );
+}
+
+function AppRoutes() {
+  const { ready, needsMfa, signedIn, me } = useSession();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+
+  if (!ready) return <Spinner label="Starting Zeno" />;
+
+  if (needsMfa) {
+    return (
+      <Routes>
+        <Route path="/signin" element={<SignIn />} />
+        <Route path="*" element={<Navigate to="/signin" replace />} />
+      </Routes>
+    );
+  }
+
+  if (desktop) {
+    if (signedIn && me?.tier === 'paid') {
+      return (
+        <Routes>
+          <Route path="/signin" element={<SignIn />} />
+          <Route path="/invite" element={<Invite />} />
+          <Route element={<DesktopLayout />}>
+            <Route path="/overview" element={<Overview />} />
+            <Route path="/receipts" element={<Receipts />} />
+            <Route path="/receipts/:id" element={<BillDetail desktop />} />
+            <Route path="/bills/:id" element={<BillDetail desktop />} />
+            <Route path="/splits" element={<Splits />} />
+            <Route path="/shared" element={<Splits />} />
+            <Route path="/reports" element={<Reports />} />
+            {settingsRoutes()}
+            {flowRoutes()}
+          </Route>
+          <Route path="*" element={<Navigate to="/overview" replace />} />
+        </Routes>
+      );
+    }
+    return (
+      <Routes>
+        <Route path="/signin" element={<SignIn />} />
+        <Route path="/invite" element={<Invite />} />
+        {signedIn && <Route path="/settings/plan" element={<PlanSettings />} />}
+        <Route path="*" element={<DesktopGate />} />
+      </Routes>
+    );
+  }
+
+  return (
+    <Routes>
+      <Route path="/" element={<Welcome />} />
+      <Route path="/signin" element={<SignIn />} />
+      <Route path="/invite" element={<Invite />} />
+      {flowRoutes()}
+      <Route path="/history" element={<History />} />
+      <Route path="/shared" element={<History sharedOnly />} />
+      <Route path="/bills/:id" element={<BillDetail />} />
+      <Route path="/receipts/:id" element={<BillDetail />} />
+      <Route path="/local/:id" element={<LocalBillDetail />} />
+      {settingsRoutes()}
+      <Route path="/overview" element={<Navigate to="/history" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export function App() {
+  return (
+    <SessionProvider>
+      <DraftProvider>
+        <BrowserRouter>
+          <Suspense fallback={<Spinner />}>
+            <AppRoutes />
+          </Suspense>
+          <UpdatePrompt />
+        </BrowserRouter>
+      </DraftProvider>
+    </SessionProvider>
+  );
+}

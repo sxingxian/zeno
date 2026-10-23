@@ -1,0 +1,92 @@
+-- Zeno database tests: save_bill, promo redemption, lookups (service role paths).
+begin;
+
+create or replace function pg_temp.ok(cond boolean, label text) returns void language plpgsql as $$
+begin
+  if cond is not true then raise exception 'FAILED: %', label; end if;
+  raise notice 'ok - %', label;
+end $$;
+
+insert into auth.users (id, email, is_anonymous) values
+  ('00000000-0000-0000-0000-00000000000a', 'Alicia@Example.com', false),
+  ('00000000-0000-0000-0000-00000000000b', 'ben@example.com', false);
+
+set local role service_role;
+
+create temp table t (id uuid);
+insert into t select public.save_bill('00000000-0000-0000-0000-00000000000a', '{
+  "merchant": "Kopi & Co.", "receiptDate": "2026-10-23", "receiptTime": "20:14", "currency": "SGD",
+  "subtotalCents": 12000, "totalCents": 12949, "adjustments": [], "splitMode": "items",
+  "items": [
+    {"position": 0, "name": "Laksa", "qty": 1, "totalCents": 1800},
+    {"position": 1, "name": "Chicken rice", "qty": 1, "totalCents": 1400}
+  ],
+  "participants": [
+    {"position": 0, "name": "Alicia", "isOwner": true, "isPayer": true, "shareCents": 7000, "itemsCents": 1800, "adjustmentsCents": 5200},
+    {"position": 1, "name": "Ben", "shareCents": 5949, "itemsCents": 1400, "adjustmentsCents": 4549}
+  ],
+  "allocations": [{"item": 0, "participant": 0}, {"item": 1, "participant": 1}]
+}'::jsonb);
+
+select pg_temp.ok((select count(*) from public.bill_items where bill_id = (select id from t)) = 2, 'save_bill inserts items');
+select pg_temp.ok((select count(*) from public.bill_allocations) = 2, 'save_bill inserts allocations');
+select pg_temp.ok((select p.display_name from public.bills b join public.bill_participants p on p.id = b.payer_participant_id where b.id = (select id from t)) = 'Alicia', 'payer recorded');
+select pg_temp.ok((select user_id from public.bill_participants where position = 0) = '00000000-0000-0000-0000-00000000000a', 'owner linked as participant');
+
+-- link Ben, add an email invite, then edit: link and invite survive
+update public.bill_participants set user_id = '00000000-0000-0000-0000-00000000000b', invite_status = 'pending' where position = 1;
+insert into public.bill_invites (participant_id, email, token_hash, created_by)
+select id, 'ben@example.com', 'hash1', '00000000-0000-0000-0000-00000000000a' from public.bill_participants where position = 1;
+
+create temp table pids as
+select (select id from public.bill_participants where position = 0) as alicia,
+       (select id from public.bill_participants where position = 1) as ben;
+
+-- Edit: add Chen before Ben. Links follow participant ids, not positions.
+select public.save_bill('00000000-0000-0000-0000-00000000000a', jsonb_build_object(
+  'merchant', 'Kopi and Co', 'totalCents', 12949,
+  'items', '[{"position": 0, "name": "Laksa", "totalCents": 1800}, {"position": 1, "name": "Chicken rice", "totalCents": 1400}]'::jsonb,
+  'participants', jsonb_build_array(
+    jsonb_build_object('position', 0, 'id', (select alicia from pids), 'name', 'Alicia', 'isOwner', true, 'isPayer', true, 'shareCents', 5000, 'itemsCents', 1800, 'adjustmentsCents', 3200),
+    jsonb_build_object('position', 1, 'name', 'Chen', 'shareCents', 2000, 'itemsCents', 0, 'adjustmentsCents', 2000),
+    jsonb_build_object('position', 2, 'id', (select ben from pids), 'name', 'Ben', 'shareCents', 5949, 'itemsCents', 1400, 'adjustmentsCents', 4549)
+  ),
+  'allocations', '[{"item": 0, "participant": 0}, {"item": 1, "participant": 2}]'::jsonb
+), (select id from t));
+select pg_temp.ok((select merchant from public.bills) = 'Kopi and Co', 'edit updates the bill');
+select pg_temp.ok((select invite_status from public.bill_participants where display_name = 'Ben') = 'pending', 'edit keeps link status by id');
+select pg_temp.ok((select user_id from public.bill_participants where display_name = 'Chen') is null, 'new person at the old position is not linked');
+select pg_temp.ok((select id from public.bill_participants where display_name = 'Ben') = (select ben from pids), 'participant id kept');
+select pg_temp.ok((select count(*) from public.bill_invites) = 1, 'edit keeps pending invite');
+
+-- A participant id from nowhere is ignored (no link copied)
+select public.save_bill('00000000-0000-0000-0000-00000000000a', jsonb_build_object(
+  'totalCents', 100,
+  'items', '[{"position": 0, "name": "Tea", "totalCents": 100}]'::jsonb,
+  'participants', jsonb_build_array(
+    jsonb_build_object('position', 0, 'id', (select alicia from pids), 'name', 'Alicia', 'isOwner', true, 'shareCents', 100, 'itemsCents', 100, 'adjustmentsCents', 0),
+    jsonb_build_object('position', 1, 'id', gen_random_uuid(), 'name', 'Mallory', 'shareCents', 0, 'itemsCents', 0, 'adjustmentsCents', 0)
+  ),
+  'allocations', '[{"item": 0, "participant": 0}]'::jsonb
+), (select id from t));
+select pg_temp.ok((select user_id from public.bill_participants where display_name = 'Mallory') is null, 'unknown participant id gets no link');
+select pg_temp.ok((select count(*) from public.bill_invites) = 0, 'removing a person drops their invite');
+
+do $$ begin
+  perform public.save_bill('00000000-0000-0000-0000-00000000000b', '{"totalCents": 1, "items": [], "participants": [], "allocations": []}'::jsonb, (select id from t));
+  raise exception 'FAILED: another user edited the bill';
+exception when sqlstate 'P0002' then raise notice 'ok - only the owner can save over a bill';
+end $$;
+
+select pg_temp.ok(public.find_user_id_by_email(' alicia@example.COM ') = '00000000-0000-0000-0000-00000000000a', 'email lookup is case-insensitive');
+
+insert into public.promo_codes (code_hash, code_hint, label, kind, value, max_redemptions)
+values ('h', 'ZEN…', 'Launch', 'months_free', 2, 1);
+select pg_temp.ok((public.redeem_promo('00000000-0000-0000-0000-00000000000b', 'h') ->> 'ok')::boolean, 'promo redeems');
+select pg_temp.ok((select tier from public.entitlements where user_id = '00000000-0000-0000-0000-00000000000b') = 'paid', 'promo grants paid');
+select pg_temp.ok(not (public.redeem_promo('00000000-0000-0000-0000-00000000000a', 'h') ->> 'ok')::boolean, 'promo max redemptions enforced');
+
+select pg_temp.ok((public.admin_overview() ->> 'users')::int = 2, 'admin overview counts users');
+select pg_temp.ok((public.purge_expired() ->> 'bills')::int = 0, 'purge keeps recent bills');
+
+rollback;

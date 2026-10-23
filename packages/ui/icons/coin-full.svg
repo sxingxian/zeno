@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Zeno icon, Coin: monkey face embossed on a coin">
+  <defs><clipPath id="coin-c6"><rect width="200" height="200"></rect></clipPath></defs>
+  <g clip-path="url(#coin-c6)">
+    <rect width="200" height="200" fill="#8BA48A"></rect>
+    <circle cx="100" cy="104" r="72" fill="#6F8A70" opacity="0.5"></circle>
+    <circle cx="100" cy="100" r="72" fill="#EED7B8" stroke="#D9B48C" stroke-width="6"></circle>
+    <circle cx="100" cy="100" r="60" fill="none" stroke="#DDBF98" stroke-width="2" stroke-dasharray="3 5"></circle>
+    <g transform="translate(46 44) scale(0.54)">
+      <circle cx="44" cy="104" r="17" fill="#DDBF98"></circle><circle cx="156" cy="104" r="17" fill="#DDBF98"></circle>
+      <path d="M100 40 C140 40 160 70 160 104 C160 142 134 166 100 166 C66 166 40 142 40 104 C40 70 60 40 100 40 Z" fill="#E6CAA4"></path>
+      <path d="M100 82 C88 68 62 72 64 98 C66 126 82 150 100 152 C118 150 134 126 136 98 C138 72 112 68 100 82 Z" fill="#F3DFC4"></path>
+      <path d="M78 104 Q87 111 96 104 M104 104 Q113 111 122 104 M93 133 Q100 138 107 133" stroke="#9C7A55" stroke-width="4" fill="none" stroke-linecap="round"></path>
+      <g transform="rotate(-8 100 44)"><path d="M70 30 h60 v18 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 z" fill="#F6E8D3" stroke="#DDBF98" stroke-width="2"></path></g>
+    </g>
+  </g>
+</svg>

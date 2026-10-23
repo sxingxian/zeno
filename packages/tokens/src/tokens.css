@@ -1,0 +1,144 @@
+/*
+ * Zeno design tokens — "Paper & ink" (chosen 23 Oct 2026).
+ * Light is the default. Dark ("Lamplight" on the landing page, "Night ledger"
+ * in the app) applies when the OS prefers dark and the user has not chosen
+ * light, or when [data-theme="dark"] is set on <html>.
+ * Every text pair below meets WCAG 2.1 AA (≥ 4.5:1).
+ */
+:root {
+  color-scheme: light;
+  --z-bg: #f6f1e7;
+  --z-surface: #fffdf8;
+  --z-surface-2: #f1ebdf;
+  --z-ink: #1f1d1a;
+  --z-ink-2: #3b3731;
+  --z-muted: #5a544a;
+  --z-line: rgba(31, 29, 26, 0.12);
+  --z-line-strong: rgba(31, 29, 26, 0.24);
+  --z-primary: #1f1d1a;
+  --z-on-primary: #fffdf8;
+  --z-accent: #a04a2a;
+  --z-good: #e4ebe0;
+  --z-good-ink: #3f5a43;
+  --z-warn: #f6e3d6;
+  --z-warn-ink: #8a4a2b;
+  --z-review: #d88e68;
+  --z-rule: rgba(157, 179, 214, 0.28);
+  --z-margin: rgba(231, 184, 191, 0.7);
+  --z-paper: #fffdf8;
+  --z-paper-ink: #1f1d1a;
+  --z-paper-muted: #5a544a;
+  --z-paper-dash: #cfc8ba;
+  --z-shadow: 0 24px 60px rgba(60, 45, 20, 0.14);
+  --z-glow: none;
+
+  /* People colours: always paired with a name or initial */
+  --z-p1: #e7b8bf;
+  --z-p2: #9db3d6;
+  --z-p3: #8ba48a;
+  --z-p4: #c9b37a;
+  --z-p5: #b8aed7;
+  --z-p6: #d88e68;
+  --z-p1-tint: #f7e3e6;
+  --z-p2-tint: #e3e9f3;
+  --z-p3-tint: #e6ece5;
+  --z-p4-tint: #f3ecd9;
+  --z-p5-tint: #ede8f4;
+  --z-p6-tint: #f6e3d6;
+  --z-shared-tint: #ede8f4;
+
+  --z-font-display: 'Instrument Serif', 'Times New Roman', serif;
+  --z-font-body: 'Inter Tight', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --z-font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  --z-radius-sm: 10px;
+  --z-radius: 16px;
+  --z-radius-lg: 24px;
+  --z-radius-pill: 999px;
+  --z-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --z-bg: #121216;
+    --z-surface: #1e1e25;
+    --z-surface-2: #26262e;
+    --z-ink: #f4efe6;
+    --z-ink-2: #ddd6ca;
+    --z-muted: #b6b0a6;
+    --z-line: rgba(244, 239, 230, 0.12);
+    --z-line-strong: rgba(244, 239, 230, 0.26);
+    --z-primary: #f4efe6;
+    --z-on-primary: #16161b;
+    --z-accent: #f0a684;
+    --z-good: #26332a;
+    --z-good-ink: #b8d0b5;
+    --z-warn: #3a2a24;
+    --z-warn-ink: #f2b898;
+    --z-rule: rgba(169, 194, 238, 0.05);
+    --z-margin: rgba(240, 183, 194, 0.16);
+    --z-paper: #f8f0e1;
+    --z-shadow: 0 0 0 1px rgba(255, 236, 210, 0.35), 0 0 110px rgba(255, 200, 150, 0.24), 0 36px 80px rgba(0, 0, 0, 0.55);
+    --z-glow: 0 0 120px rgba(255, 200, 150, 0.22);
+    --z-p1: #f0b7c2;
+    --z-p2: #a9c2ee;
+    --z-p3: #a8c8a3;
+    --z-p4: #e2cc8f;
+    --z-p5: #d6cff0;
+    --z-p6: #f2b898;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --z-bg: #121216;
+  --z-surface: #1e1e25;
+  --z-surface-2: #26262e;
+  --z-ink: #f4efe6;
+  --z-ink-2: #ddd6ca;
+  --z-muted: #b6b0a6;
+  --z-line: rgba(244, 239, 230, 0.12);
+  --z-line-strong: rgba(244, 239, 230, 0.26);
+  --z-primary: #f4efe6;
+  --z-on-primary: #16161b;
+  --z-accent: #f0a684;
+  --z-good: #26332a;
+  --z-good-ink: #b8d0b5;
+  --z-warn: #3a2a24;
+  --z-warn-ink: #f2b898;
+  --z-rule: rgba(169, 194, 238, 0.05);
+  --z-margin: rgba(240, 183, 194, 0.16);
+  --z-paper: #f8f0e1;
+  --z-shadow: 0 0 0 1px rgba(255, 236, 210, 0.35), 0 0 110px rgba(255, 200, 150, 0.24), 0 36px 80px rgba(0, 0, 0, 0.55);
+  --z-glow: 0 0 120px rgba(255, 200, 150, 0.22);
+  --z-p1: #f0b7c2;
+  --z-p2: #a9c2ee;
+  --z-p3: #a8c8a3;
+  --z-p4: #e2cc8f;
+  --z-p5: #d6cff0;
+  --z-p6: #f2b898;
+}
+
+/* Ruled-paper background used by every surface */
+.z-ruled {
+  background-color: var(--z-bg);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 31px,
+    var(--z-rule) 31px,
+    var(--z-rule) 32px
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,118 @@
+import { z } from 'zod';
+
+/** Upper bounds keep a malicious or garbled OCR result from creating absurd rows. */
+export const LIMITS = {
+  maxItems: 200,
+  maxAdjustments: 20,
+  maxNameLength: 120,
+  maxAmountCents: 100_000_000, // S$1,000,000
+  maxQty: 999,
+} as const;
+
+const amount = z
+  .number()
+  .int()
+  .min(-LIMITS.maxAmountCents)
+  .max(LIMITS.maxAmountCents);
+
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    // strip control characters that could break exports or logs
+    // eslint-disable-next-line no-control-regex
+    .transform((s) => s.replace(/[\u0000-\u001f\u007f]/g, ''));
+
+export const ReceiptItemSchema = z.object({
+  name: text(LIMITS.maxNameLength).pipe(z.string().min(1)),
+  qty: z.number().int().min(1).max(LIMITS.maxQty).default(1),
+  /** Line total in cents (qty × unit price, after any line-level discount). */
+  totalCents: amount,
+  unitPriceCents: amount.nullable().optional(),
+  /** OCR confidence 0–1 for this line, when the extractor provides one. */
+  confidence: z.number().min(0).max(1).optional(),
+});
+export type ReceiptItem = z.infer<typeof ReceiptItemSchema>;
+
+export const AdjustmentKind = z.enum(['discount', 'service', 'tax', 'rounding', 'other']);
+export type AdjustmentKind = z.infer<typeof AdjustmentKind>;
+
+export const AdjustmentSchema = z.object({
+  kind: AdjustmentKind,
+  label: text(60),
+  /** Percentage as printed (10 for 10%), when known. */
+  ratePercent: z.number().min(0).max(100).nullable().optional(),
+  /** Signed amount in cents; discounts are negative. */
+  amountCents: amount,
+});
+export type Adjustment = z.infer<typeof AdjustmentSchema>;
+
+export const ParsedReceiptSchema = z.object({
+  merchant: text(120).nullable(),
+  /** ISO date (YYYY-MM-DD) printed on the receipt, if readable. */
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable(),
+  time: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/)
+    .nullable()
+    .optional(),
+  currency: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .default('SGD'),
+  items: z.array(ReceiptItemSchema).min(1).max(LIMITS.maxItems),
+  subtotalCents: amount.nullable(),
+  adjustments: z.array(AdjustmentSchema).max(LIMITS.maxAdjustments).default([]),
+  totalCents: amount,
+});
+export type ParsedReceipt = z.infer<typeof ParsedReceiptSchema>;
+
+/**
+ * JSON Schema handed to the vision model. Amounts are requested as decimal
+ * strings because models are more reliable with printed text than with cents.
+ */
+export const RECEIPT_JSON_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    merchant: { type: ['string', 'null'] },
+    date: { type: ['string', 'null'], description: 'YYYY-MM-DD' },
+    time: { type: ['string', 'null'], description: 'HH:MM, 24-hour' },
+    currency: { type: 'string', description: 'ISO 4217 code, SGD if not printed' },
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string' },
+          qty: { type: 'integer' },
+          total: { type: 'string', description: 'line total as printed, e.g. "13.50"' },
+          unitPrice: { type: ['string', 'null'] },
+        },
+        required: ['name', 'qty', 'total'],
+      },
+    },
+    subtotal: { type: ['string', 'null'] },
+    adjustments: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          kind: { type: 'string', enum: ['discount', 'service', 'tax', 'rounding', 'other'] },
+          label: { type: 'string' },
+          ratePercent: { type: ['number', 'null'] },
+          amount: { type: 'string', description: 'signed; discounts negative' },
+        },
+        required: ['kind', 'label', 'amount'],
+      },
+    },
+    total: { type: 'string' },
+  },
+  required: ['merchant', 'items', 'total'],
+} as const;
