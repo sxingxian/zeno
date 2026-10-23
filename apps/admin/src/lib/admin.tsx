@@ -1,15 +1,29 @@
-import { mfaState } from '@zeno/ui';
+import { ApiRequestError, mfaState } from '@zeno/ui';
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, supabase, type Role } from './clients';
 
-export type Stage = 'loading' | 'signed-out' | 'not-staff' | 'enrol' | 'challenge' | 'ready';
+export type Stage = 'loading' | 'signed-out' | 'not-staff' | 'problem' | 'enrol' | 'challenge' | 'ready';
+
+/** Why the staff check couldn't finish (shown instead of a misleading "no access"). */
+export interface Problem {
+  code: string;
+  status: number | null;
+}
+
+function toProblem(e: unknown): Problem {
+  if (e instanceof ApiRequestError) return { code: e.code, status: e.status };
+  return { code: 'network', status: null };
+}
+const isNotStaff = (e: unknown) =>
+  e instanceof ApiRequestError && e.status === 403 && e.code === 'admin_only';
 
 interface AdminState {
   stage: Stage;
   session: Session | null;
   role: Role | null;
   email: string | null;
+  problem: Problem | null;
   refresh(): Promise<void>;
   signOut(): Promise<void>;
 }
@@ -25,6 +39,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [email, setEmail] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
 
   const refresh = useCallback(async () => {
     const { data } = await supabase.auth.getSession();
@@ -35,6 +50,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       return;
     }
     setEmail(data.session.user.email ?? null);
+    setProblem(null);
     const mfa = await mfaState(supabase);
     if (mfa.required) {
       setStage('challenge');
@@ -42,10 +58,12 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     }
     if (!mfa.enrolled) {
       try {
-        const s = await api.get<{ staff: boolean }>('/v1/admin/status');
+        const s = await api.get<{ staff: boolean; email: string | null }>('/v1/admin/status');
+        if (s.email) setEmail(s.email);
         setStage(s.staff ? 'enrol' : 'not-staff');
-      } catch {
-        setStage('not-staff');
+      } catch (e) {
+        setProblem(toProblem(e));
+        setStage('problem');
       }
       return;
     }
@@ -53,8 +71,12 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       const s = await api.get<{ role: Role; email: string }>('/v1/admin/session');
       setRole(s.role);
       setStage('ready');
-    } catch {
-      setStage('not-staff');
+    } catch (e) {
+      if (isNotStaff(e)) setStage('not-staff');
+      else {
+        setProblem(toProblem(e));
+        setStage('problem');
+      }
     }
   }, []);
 
@@ -92,12 +114,13 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       session,
       role,
       email,
+      problem,
       refresh,
       async signOut() {
         await supabase.auth.signOut();
       },
     }),
-    [stage, session, role, email, refresh],
+    [stage, session, role, email, problem, refresh],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

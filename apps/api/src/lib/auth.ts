@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from 'hono';
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
+import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify, type JWTPayload } from 'jose';
 import type { AppEnv, AuthUser, Env } from '../env';
-import { forbidden, unauthorized } from './http';
+import { ApiError, forbidden, unauthorized } from './http';
 import { serviceClient, userClient } from './supabase';
 
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
@@ -27,7 +27,13 @@ export async function verifyAccessToken(env: Env, token: string): Promise<AuthUs
   const options = { issuer: `${env.SUPABASE_URL}/auth/v1`, audience: 'authenticated' };
   let payload: SupabaseClaims;
   try {
-    if (env.SUPABASE_JWT_SECRET) {
+    // Pick the check by the token's own algorithm: projects on Supabase's signing keys
+    // issue ES256/RS256 tokens (verified with the public JWKS); only legacy projects
+    // issue HS256 tokens, which need SUPABASE_JWT_SECRET. A legacy secret left set on a
+    // new project therefore can't lock everyone out.
+    const { alg } = decodeProtectedHeader(token);
+    if (alg === 'HS256') {
+      if (!env.SUPABASE_JWT_SECRET) throw new Error('hs256_without_secret');
       ({ payload } = await jwtVerify<SupabaseClaims>(
         token,
         new TextEncoder().encode(env.SUPABASE_JWT_SECRET),
@@ -98,7 +104,9 @@ export function requireAdmin(roles: AppEnv['Variables']['adminRole'][]): Middlew
       .select('role')
       .eq('user_id', user.id)
       .maybeSingle();
-    if (error || !data) throw forbidden('admin_only');
+    // A failed lookup is a server problem, not "not staff": say so, so it can be fixed.
+    if (error) throw new ApiError(503, 'staff_check_failed');
+    if (!data) throw forbidden('admin_only');
     if (!roles.includes(data.role)) throw forbidden('role_not_allowed');
     c.set('user', user);
     c.set('adminRole', data.role);

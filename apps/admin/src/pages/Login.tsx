@@ -1,7 +1,7 @@
 import { AuthFlow, Monkey, mfaState } from '@zeno/ui';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, supabase, turnstileSiteKey } from '../lib/clients';
-import { useAdmin } from '../lib/admin';
+import { useAdmin, type Problem } from '../lib/admin';
 import { apiError } from '../lib/errors';
 
 function Card({ children }: { children: ReactNode }) {
@@ -174,7 +174,7 @@ function Enrol() {
 }
 
 export function Login() {
-  const { stage, refresh, signOut } = useAdmin();
+  const { stage, refresh, signOut, email, problem } = useAdmin();
   return (
     <Card>
       {stage === 'signed-out' && (
@@ -198,9 +198,32 @@ export function Login() {
         <div className="z-stack auth-form">
           <h1 className="z-display auth-title">No admin access</h1>
           <p className="z-muted">
-            This account isn’t on the staff list. If you were invited, open the link in your invite email.
+            You’re signed in as <strong>{email ?? 'this account'}</strong>, which isn’t on the staff list. If
+            you were invited, open the link in your invite email. Setting up the first owner? Check the email
+            in the SQL matches this one exactly, then try again.
           </p>
-          <button type="button" className="z-btn z-btn--block" onClick={signOut}>
+          <button type="button" className="z-btn z-btn--block" onClick={refresh}>
+            Try again
+          </button>
+          <button type="button" className="z-btn z-btn--block z-btn--quiet" onClick={signOut}>
+            Sign out and use another account
+          </button>
+        </div>
+      )}
+      {stage === 'problem' && problem && (
+        <div className="z-stack auth-form">
+          <h1 className="z-display auth-title">Couldn’t check your access</h1>
+          <p className="z-muted">
+            Signed in as <strong>{email ?? 'this account'}</strong>. {problemText(problem)}
+          </p>
+          <p className="z-muted small">
+            Error: <code>{problem.code}</code>
+            {problem.status != null && <> ({problem.status})</>}
+          </p>
+          <button type="button" className="z-btn z-btn--block" onClick={refresh}>
+            Try again
+          </button>
+          <button type="button" className="z-btn z-btn--block z-btn--quiet" onClick={signOut}>
             Sign out
           </button>
         </div>
@@ -257,4 +280,17 @@ export function Accept() {
       )}
     </Card>
   );
+}
+
+/** Plain-language cause for each failure the staff check can hit. */
+function problemText(p: Problem): string {
+  if (p.code === 'network')
+    return 'The Zeno API didn’t answer. Check that the zeno-api Worker is deployed at zenoapi.midnightpoetry.studio and that its ADMIN_ORIGIN is https://zeno.midnightpoetry.studio.';
+  if (p.code === 'invalid_token' || p.code === 'missing_token')
+    return 'The API couldn’t verify your sign-in. Check the API’s SUPABASE_URL matches this Supabase project, then sign out and in again.';
+  if (p.code === 'staff_check_failed')
+    return 'The API couldn’t read the staff list. Check the API’s SUPABASE_SERVICE_ROLE_KEY is this project’s secret key.';
+  if (p.code === 'rate_limited' || p.status === 429) return 'Too many tries. Wait a minute, then try again.';
+  if (p.code === 'mfa_required') return 'Your authenticator code is needed. Sign out and sign in again.';
+  return 'Something went wrong on the server. Try again in a moment.';
 }

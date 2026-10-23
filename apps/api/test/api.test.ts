@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SignJWT } from 'jose';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { createApp } from '../src/index';
 import type { Env } from '../src/env';
 import { buildBillPayload, BillInput } from '../src/routes/bills';
@@ -194,6 +194,53 @@ describe('http layer', () => {
       ctx,
     );
     expect(res.status).toBe(401);
+  });
+
+  it('verifies signing-key (ES256) tokens with JWKS even when a legacy secret is set', async () => {
+    const { publicKey, privateKey } = await generateKeyPair('ES256');
+    const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'ES256', use: 'sig' };
+    routes['GET /auth/v1/.well-known/jwks.json'] = () => ({ keys: [jwk] });
+    routes['GET /rest/v1/admin_roles'] = () => null;
+    const es = await new SignJWT({ role: 'authenticated', aal: 'aal1', email: 'owner@example.com' })
+      .setProtectedHeader({ alg: 'ES256', kid: 'k1' })
+      .setSubject('00000000-0000-0000-0000-0000000000aa')
+      .setIssuer(`${SUPABASE_URL}/auth/v1`)
+      .setAudience('authenticated')
+      .setExpirationTime('5m')
+      .sign(privateKey);
+    const res = await createApp().request(
+      '/v1/admin/status',
+      { headers: { Authorization: `Bearer ${es}` } },
+      env(),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ staff: false, email: 'owner@example.com' });
+  });
+
+  it('rejects HS256 tokens when no legacy secret is configured', async () => {
+    const t = await token();
+    const res = await createApp().request(
+      '/v1/admin/status',
+      { headers: { Authorization: `Bearer ${t}` } },
+      env({ SUPABASE_JWT_SECRET: undefined }),
+      ctx,
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it('staff check: staff, not staff, and a failed lookup (never reported as "not staff")', async () => {
+    const t = await token();
+    const ask = () =>
+      createApp().request('/v1/admin/status', { headers: { Authorization: `Bearer ${t}` } }, env(), ctx);
+    routes['GET /rest/v1/admin_roles'] = () => ({ role: 'owner' });
+    expect(await (await ask()).json()).toMatchObject({ staff: true });
+    routes['GET /rest/v1/admin_roles'] = () => null;
+    expect(await (await ask()).json()).toMatchObject({ staff: false });
+    delete routes['GET /rest/v1/admin_roles'];
+    const failed = await ask();
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({ error: 'staff_check_failed' });
   });
 
   it('keeps guests out of account-only routes', async () => {

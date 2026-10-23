@@ -2,11 +2,11 @@
 
 Zeno is set up the same way as Zyra: **Supabase** (database and sign-in) in Singapore, **Cloudflare Workers with static assets** for the web front ends, **GitHub Actions** for checks and database deploys, **Stripe** with live and test keys side by side, and **Resend** for email. Allow about an hour the first time.
 
-| Host | Serves | Cloudflare Worker | Build output |
-| --- | --- | --- | --- |
-| `zeno.midnightpoetry.studio` | Website, plus the admin portal at `/admin` | `zeno-site` | `apps/site/dist` (admin copied into `/admin`) |
-| `zenoapp.midnightpoetry.studio` | PWA | `zeno-app` | `apps/app/dist` |
-| `zenoapi.midnightpoetry.studio` | API (receipt reading with Workers AI, bills, billing, admin) | `zeno-api` | Worker code |
+| Host                            | Serves                                                       | Cloudflare Worker | Build output                                  |
+| ------------------------------- | ------------------------------------------------------------ | ----------------- | --------------------------------------------- |
+| `zeno.midnightpoetry.studio`    | Website, plus the admin portal at `/admin`                   | `zeno-site`       | `apps/site/dist` (admin copied into `/admin`) |
+| `zenoapp.midnightpoetry.studio` | PWA                                                          | `zeno-app`        | `apps/app/dist`                               |
+| `zenoapi.midnightpoetry.studio` | API (receipt reading with Workers AI, bills, billing, admin) | `zeno-api`        | Worker code                                   |
 
 **One difference from Zyra:** Zyra's server code runs as Supabase Edge Functions. Zeno's API is a Cloudflare Worker, because receipt reading uses Cloudflare Workers AI, which is only available to Workers. Everything else follows Zyra.
 
@@ -18,7 +18,7 @@ Zeno is set up the same way as Zyra: **Supabase** (database and sign-in) in Sing
    - variable `SUPABASE_PROJECT_REF` (the id in the project URL)
    - optional variable `AUTO_DEPLOY_SUPABASE` = `true` to apply migrations automatically after CI passes on `main`
    - Settings → Environments → New environment `production` (add yourself as a required reviewer if you want to approve each database change).
-3. Apply the migrations: GitHub app → Actions → **Deploy Supabase** → Run workflow (tick *dry run* first to see what would run). It refuses commits whose CI didn't pass. No database password is needed; if a `SUPABASE_DB_PASSWORD` secret exists it is used instead.
+3. Apply the migrations: GitHub app → Actions → **Deploy Supabase** → Run workflow (tick _dry run_ first to see what would run). It refuses commits whose CI didn't pass. No database password is needed; if a `SUPABASE_DB_PASSWORD` secret exists it is used instead.
 
    From a computer instead: `npx supabase link --project-ref <ref>` then `npx supabase db push`.
 
@@ -44,14 +44,15 @@ Copy these from `supabase/config.toml`. The CLI applies them locally only.
 - **Email (SMTP)**: Resend, see section 1b.
 - **Email templates**: paste the files in `supabase/templates/` (each must keep `{{ .Token }}`; Zeno uses 6-digit codes, not links):
 
-  | Template | Subject | File |
-  | --- | --- | --- |
-  | Magic link | Your Zeno sign-in code | `sign-in-code.html` |
-  | Confirm signup | Confirm your Zeno account | `confirm-email.html` |
-  | Reset password | Reset your Zeno password | `reset-password.html` |
+  | Template         | Subject                                 | File                  |
+  | ---------------- | --------------------------------------- | --------------------- |
+  | Magic link       | Your Zeno sign-in code                  | `sign-in-code.html`   |
+  | Confirm signup   | Confirm your Zeno account               | `confirm-email.html`  |
+  | Reset password   | Reset your Zeno password                | `reset-password.html` |
   | Reauthentication | Confirm the change to your Zeno account | `confirm-change.html` |
 
 How people sign in:
+
 - **Default:** email → 6-digit code by email.
 - **Fallback:** "Didn't get a code? Use your password." Everyone sets a password when they create an account (the confirmation code proves the email).
 - **Optional:** an authenticator app as a second step (Account → Security). **Staff always use one.**
@@ -65,9 +66,9 @@ How people sign in:
 
 Every Zeno address ends in `@app.midnightpoetry.studio`:
 
-| Address | Used for |
-| --- | --- |
-| `zeno-noreply@app.midnightpoetry.studio` | Sender of sign-in codes (Supabase SMTP), bill requests, staff invites and monthly reports (`EMAIL_FROM` in `apps/api/wrangler.jsonc`) |
+| Address                                  | Used for                                                                                                                                     |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `zeno-noreply@app.midnightpoetry.studio` | Sender of sign-in codes (Supabase SMTP), bill requests, staff invites and monthly reports (`EMAIL_FROM` in `apps/api/wrangler.jsonc`)        |
 | `zeno-support@app.midnightpoetry.studio` | Reply-to on every email (`EMAIL_REPLY_TO`), and the contact address on the website, privacy policy and terms. Set up a mailbox or forwarding |
 
 ## 1c. Stripe
@@ -80,21 +81,38 @@ Same model as Zyra: live and test keys are both set, and the admin portal choose
 4. Developers → API keys (in each mode): `sk_live_…` → `STRIPE_SECRET_KEY_LIVE`, `sk_test_…` → `STRIPE_SECRET_KEY_TEST`. A key is only ever used for its own mode (read from the key itself), so a test key can never take real money. Restricted keys work too: write access to Products, Prices, Customers, Checkout Sessions and Billing Portal; read access to Subscriptions.
 5. Put the four values in the `zeno-api` Worker's secrets (section 4.1).
 6. **Products and prices are created by Zeno, not by hand.** Admin portal → **Plus pricing**: enter the monthly and yearly prices in S$ (GST included) and save with a reason. Zeno creates the "Zeno Plus" product and the prices in every mode that has a key, archives replaced prices, and the website and app show the new price within five minutes. People already on Plus keep the price they signed up with. Press **Sync to Stripe** after adding a key later.
-7. **Stripe mode** (same page, owners): choose **Live** or **Test**, and for Test whether it applies to **Staff only** (rehearsals) or **Everyone**. A mode can only be chosen once its key, webhook secret and prices are in place; the change is recorded in the audit log. People on Test see a *Test mode* note on the Plan screen. Test purchases are tagged **Test** in Users and left out of the paid count.
+7. **Stripe mode** (same page, owners): choose **Live** or **Test**, and for Test whether it applies to **Staff only** (rehearsals) or **Everyone**. A mode can only be chosen once its key, webhook secret and prices are in place; the change is recorded in the audit log. People on Test see a _Test mode_ note on the Plan screen. Test purchases are tagged **Test** in Users and left out of the paid count.
 
 ## 2. First owner (admin)
 
 Staff join by invitation only. Create the first owner by hand:
 
 1. Create an account at `https://zenoapp.midnightpoetry.studio/signup` with the email you'll use for administration, and confirm it with the code.
-2. Supabase → SQL editor:
+2. Supabase → SQL editor (replace the email; it stops with an error if no account has that email):
 
    ```sql
-   insert into public.admin_roles (user_id, role)
-   select id, 'owner' from auth.users where email = 'you@example.com';
+   do $$
+   declare
+     v_email text := 'you@example.com';
+     v_id uuid;
+   begin
+     select id into v_id from auth.users where lower(email) = lower(trim(v_email));
+     if v_id is null then
+       raise exception 'No Zeno account with email %. Sign up at zenoapp.midnightpoetry.studio/signup first.', v_email;
+     end if;
+     insert into public.admin_roles (user_id, role) values (v_id, 'owner')
+     on conflict (user_id) do update set role = 'owner';
+     raise notice 'Owner access granted to % (%)', v_email, v_id;
+   end $$;
+
+   -- Check: should list your email with role "owner"
+   select u.email, r.role, r.created_at
+   from public.admin_roles r join auth.users u on u.id = r.user_id;
    ```
 
-3. Open `https://zeno.midnightpoetry.studio/admin`, sign in, and set up your authenticator app when asked.
+3. Open `https://zeno.midnightpoetry.studio/admin`, sign in **with that same email**, and set up your authenticator app when asked.
+
+If the portal says **No admin access**, it shows which email you're signed in with: sign out and use the owner's email, or check the SQL above listed it. If it says **Couldn't check your access**, the error code points at the API setting to fix (`network`: the API Worker or `ADMIN_ORIGIN`; `invalid_token`: `SUPABASE_URL`; `staff_check_failed`: `SUPABASE_SERVICE_ROLE_KEY`).
 
 From then on, invite staff from **Staff**. Invited staff get an email from `zeno-noreply@app.midnightpoetry.studio`, create their login (email code + password) at `/admin/accept`, and must enrol an authenticator before any admin action works.
 
@@ -152,16 +170,16 @@ Deploy `zeno-api` first.
 
 `zeno-api` → Settings → Variables and secrets (runtime). `keep_vars` stops deploys from wiping them. Never put these in the repository or a build variable.
 
-| Name | Type | Value |
-| --- | --- | --- |
-| `SUPABASE_URL` | Text | `https://<project-ref>.supabase.co` |
-| `SUPABASE_PUBLISHABLE_KEY` | Text | Settings → API keys → Publishable key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Secret | Settings → API keys → Secret key |
-| `STRIPE_SECRET_KEY_LIVE`, `STRIPE_WEBHOOK_SECRET_LIVE` | Secret | Section 1c |
-| `STRIPE_SECRET_KEY_TEST`, `STRIPE_WEBHOOK_SECRET_TEST` | Secret | Section 1c |
-| `RESEND_API_KEY` | Secret | Section 1b |
-| `IP_HASH_SECRET` | Secret | 32+ random characters (`openssl rand -base64 32`); changing it resets guest per-network limits |
-| `SUPABASE_JWT_SECRET` | Secret, optional | Only for projects still on the legacy HS256 secret. New projects use JWKS automatically |
+| Name                                                   | Type             | Value                                                                                          |
+| ------------------------------------------------------ | ---------------- | ---------------------------------------------------------------------------------------------- |
+| `SUPABASE_URL`                                         | Text             | `https://<project-ref>.supabase.co`                                                            |
+| `SUPABASE_PUBLISHABLE_KEY`                             | Text             | Settings → API keys → Publishable key                                                          |
+| `SUPABASE_SERVICE_ROLE_KEY`                            | Secret           | Settings → API keys → Secret key                                                               |
+| `STRIPE_SECRET_KEY_LIVE`, `STRIPE_WEBHOOK_SECRET_LIVE` | Secret           | Section 1c                                                                                     |
+| `STRIPE_SECRET_KEY_TEST`, `STRIPE_WEBHOOK_SECRET_TEST` | Secret           | Section 1c                                                                                     |
+| `RESEND_API_KEY`                                       | Secret           | Section 1b                                                                                     |
+| `IP_HASH_SECRET`                                       | Secret           | 32+ random characters (`openssl rand -base64 32`); changing it resets guest per-network limits |
+| `SUPABASE_JWT_SECRET`                                  | Secret, optional | Only for projects still on the legacy HS256 secret. New projects use JWKS automatically        |
 
 Workers AI and the Rate Limiting bindings come from `wrangler.jsonc`; nothing to set.
 
@@ -175,10 +193,10 @@ The admin portal shares `zeno.midnightpoetry.studio` with the public website. Pu
 
 ## 5. GitHub
 
-| Workflow | When | What |
-| --- | --- | --- |
-| **CI** | Every push and pull request | Database migrations and access-rule tests on PostgreSQL 16 (`supabase/tests/run.sh`), then type-check, lint, unit tests, build, Workers dry-run and a dependency audit |
-| **Deploy Supabase** | Manually, or after CI passes on `main` when `AUTO_DEPLOY_SUPABASE=true` | `supabase db push` of new migrations. Refuses commits whose CI didn't pass |
+| Workflow            | When                                                                    | What                                                                                                                                                                   |
+| ------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CI**              | Every push and pull request                                             | Database migrations and access-rule tests on PostgreSQL 16 (`supabase/tests/run.sh`), then type-check, lint, unit tests, build, Workers dry-run and a dependency audit |
+| **Deploy Supabase** | Manually, or after CI passes on `main` when `AUTO_DEPLOY_SUPABASE=true` | `supabase db push` of new migrations. Refuses commits whose CI didn't pass                                                                                             |
 
 Turn on branch protection for `main` (Settings → Branches) requiring **CI**. Cloudflare builds each Worker on every push to `main`.
 

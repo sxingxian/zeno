@@ -126,12 +126,14 @@ export function adminRoutes() {
    */
   app.get('/status', requireUser(), burst('SENSITIVE_BURST'), async (c) => {
     const user = c.get('user');
-    const { data } = await serviceClient(c.env)
+    const { data, error } = await serviceClient(c.env)
       .from('admin_roles')
       .select('role')
       .eq('user_id', user.id)
       .maybeSingle();
-    return c.json({ staff: !!data, aal: user.aal });
+    if (error) throw new ApiError(503, 'staff_check_failed');
+    // The signed-in account's own email, so the portal can show which account was checked.
+    return c.json({ staff: !!data, aal: user.aal, email: user.email });
   });
 
   /** Who am I (used by the portal after sign-in). */
