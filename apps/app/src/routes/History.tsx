@@ -11,6 +11,8 @@ import { usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
 import { CATEGORY_STYLE, OTHER_STYLE } from '../lib/categories';
 import { AdSlot, ConsentBanner } from '../lib/ads';
+import { rememberQuota } from '../lib/quota';
+import { AccountMenu } from '../components/AccountMenu';
 import type { MyBill, Quota } from '../lib/types';
 import { quotaText } from './Scan';
 import { useCountry } from '../lib/tax';
@@ -60,7 +62,10 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
     if (!session) return;
     api
       .get<Quota>('/v1/scans/quota?platform=pwa')
-      .then(setQuota)
+      .then((q) => {
+        rememberQuota(q);
+        setQuota(q);
+      })
       .catch(() => undefined);
     if (signedIn)
       load().catch((e) => setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network')));
@@ -154,14 +159,11 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
   const loading = (signedIn && bills === null) || local === null;
   const used = quota?.max != null ? Math.max(0, quota.max - (quota.remaining ?? 0)) : 0;
   const usedPct = quota?.max ? Math.min(100, Math.round((used / quota.max) * 100)) : 0;
-  const name = me?.profile?.display_name ?? me?.email ?? 'Guest';
 
   return (
     <div className="screen with-tabbar">
       <PageHeader title={sharedOnly ? 'Shared with you' : 'History'}>
-        <Link to="/settings" aria-label="Account">
-          <Avatar name={name} colourIndex={0} size={40} src={me?.profile?.avatar_url} />
-        </Link>
+        <AccountMenu />
       </PageHeader>
       <main className="screen-main history-main">
         {!sharedOnly && <InstallHint />}

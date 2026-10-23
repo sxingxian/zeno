@@ -45,7 +45,24 @@ function withRates(rc: ParsedReceipt): ParsedReceipt {
       }),
     };
   }
+  // A tip entered as a percentage follows the items too (on the subtotal after discounts).
+  out = {
+    ...out,
+    adjustments: out.adjustments.map((a) =>
+      isTip(a) && a.ratePercent != null
+        ? { ...a, amountCents: Math.round((tipBase(out) * a.ratePercent) / 100) }
+        : a,
+    ),
+  };
   return out;
+}
+
+/** Tips are worked out on the items after discounts, before service charge and tax. */
+function tipBase(r: ParsedReceipt): number {
+  return (
+    sum(r.items.map((i) => i.totalCents)) +
+    sum(r.adjustments.filter((a) => a.kind === 'discount').map((a) => a.amountCents))
+  );
 }
 
 export function Check() {
@@ -287,7 +304,7 @@ export function Check() {
 
         <FeesCard
           receipt={r}
-          onChange={(adjustments) => setReceipt((rc) => ({ ...rc, adjustments }))}
+          onChange={(adjustments) => setReceipt((rc) => withRates({ ...rc, adjustments }))}
           onEditOther={setAdjEdit}
           onAddOther={() => addAdjustment('other')}
         />
@@ -748,6 +765,27 @@ function FeesCard({
   }
 
   const disc = (idx.discount >= 0 ? r.adjustments[idx.discount] : null) ?? null;
+  const tip = (idx.tip >= 0 ? r.adjustments[idx.tip] : null) ?? null;
+  const [tipMode, setTipMode] = useState<'pct' | 'amt'>(tip && tip.ratePercent == null ? 'amt' : 'pct');
+  function setTipRate(text: string) {
+    const clean = text.replace(/[^\d.]/g, '').slice(0, 6);
+    if (clean === '' || Number(clean) === 0) return put(idx.tip, null);
+    const rate = Math.min(100, Number(clean));
+    if (!Number.isFinite(rate)) return;
+    put(idx.tip, {
+      kind: 'other',
+      label: `Tip ${rate}%`,
+      ratePercent: rate,
+      amountCents: Math.round((tipBase(r) * rate) / 100),
+    });
+  }
+  const tipRateText = (() => {
+    if (!tip) return '';
+    if (tip.ratePercent != null) return String(tip.ratePercent);
+    const base = tipBase(r);
+    if (!base || !tip.amountCents) return '';
+    return String(Math.round((tip.amountCents / base) * 10000) / 100);
+  })();
   const [discMode, setDiscMode] = useState<'pct' | 'amt'>(disc && disc.ratePercent == null ? 'amt' : 'pct');
   // A charge printed as an amount only still fills its field: the percentage is worked out from what it applies to.
   const rateText = (i: number) => {
@@ -835,18 +873,41 @@ function FeesCard({
           <span className="unit">%</span>
         </div>
 
-        <label htmlFor="fee-tip">Tip</label>
+        <label htmlFor="fee-tip">
+          Tip
+          <span>
+            {tipMode === 'pct'
+              ? tip
+                ? `${formatMoney(tip.amountCents, cur)} on ${formatMoney(tipBase(r), cur)}`
+                : 'On the items, after discounts'
+              : 'Shared like the items'}
+          </span>
+        </label>
         <div className="fee-input">
-          <span className="unit">{currencySymbol(cur)}</span>
-          <MoneyInput
-            id="fee-tip"
-            cents={idx.tip >= 0 ? r.adjustments[idx.tip]!.amountCents : 0}
-            currency={cur}
-            className="z-input fee-field"
-            onChange={(c) =>
-              put(idx.tip, c <= 0 ? null : { kind: 'other', label: 'Tip', ratePercent: null, amountCents: c })
-            }
-          />
+          <div className="mini-seg" role="group" aria-label="Tip as">
+            <button type="button" aria-pressed={tipMode === 'pct'} onClick={() => setTipMode('pct')}>
+              %
+            </button>
+            <button type="button" aria-pressed={tipMode === 'amt'} onClick={() => setTipMode('amt')}>
+              {currencySymbol(cur)}
+            </button>
+          </div>
+          {tipMode === 'pct' ? (
+            <RateInput id="fee-tip" value={tipRateText} onChange={setTipRate} />
+          ) : (
+            <MoneyInput
+              id="fee-tip"
+              cents={tip?.amountCents ?? 0}
+              currency={cur}
+              className="z-input fee-field"
+              onChange={(c) =>
+                put(
+                  idx.tip,
+                  c <= 0 ? null : { kind: 'other', label: 'Tip', ratePercent: null, amountCents: c },
+                )
+              }
+            />
+          )}
         </div>
       </div>
 

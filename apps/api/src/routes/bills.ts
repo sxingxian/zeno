@@ -464,8 +464,54 @@ export function participantRoutes() {
   const app = new Hono<AppEnv>();
   // Mounted at /v1, so scope the middleware to these paths only (a '*' here
   // would also run on /v1/webhooks, /v1/admin and everything else).
-  for (const path of ['/participants/*', '/invites/*', '/friends', '/people/*'])
+  for (const path of ['/participants/*', '/invites/*', '/friends', '/people/*', '/recent-people'])
     app.use(path, requireUser(), burst('API_BURST'));
+
+  /**
+   * People you added to your recent bills, newest first and one entry per
+   * name, so the next split can add them again in a tap. Only from bills you
+   * own; Zeno accounts come with their username (and photo).
+   */
+  app.get('/recent-people', async (c) => {
+    const user = c.get('user');
+    if (user.isAnonymous) return c.json({ people: [] });
+    await assertMfa(c.env, user);
+    const svc = serviceClient(c.env);
+    const { data: bills } = await svc
+      .from('bills')
+      .select('id, created_at')
+      .eq('owner_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(40);
+    const ids = (bills ?? []).map((b) => b.id as string);
+    if (ids.length === 0) return c.json({ people: [] });
+    const order = new Map(ids.map((id, i) => [id, i]));
+    const { data: rows } = await svc
+      .from('bill_participants')
+      .select('bill_id, display_name, user_id')
+      .in('bill_id', ids)
+      .limit(1000);
+    const seen = new Map<string, { name: string; userId: string | null; rank: number }>();
+    for (const r of rows ?? []) {
+      if (r.user_id === user.id) continue;
+      const name = String(r.display_name ?? '').trim();
+      if (!name) continue;
+      const key = r.user_id ? `u:${r.user_id}` : `n:${name.toLowerCase()}`;
+      const rank = order.get(r.bill_id as string) ?? 999;
+      const prev = seen.get(key);
+      if (!prev || rank < prev.rank) seen.set(key, { name, userId: (r.user_id as string) ?? null, rank });
+    }
+    const list = [...seen.values()].sort((a, b) => a.rank - b.rank).slice(0, 20);
+    const userIds = list.map((p) => p.userId).filter(Boolean) as string[];
+    const [names, avatars] = await Promise.all([usernamesFor(c.env, userIds), avatarsFor(c.env, userIds)]);
+    return c.json({
+      people: list.map((p) => ({
+        name: p.name,
+        username: p.userId ? (names.get(p.userId) ?? null) : null,
+        avatarUrl: p.userId ? (avatars.get(p.userId) ?? null) : null,
+      })),
+    });
+  });
 
   /**
    * Find someone by their exact username, to add them to a bill. Only the

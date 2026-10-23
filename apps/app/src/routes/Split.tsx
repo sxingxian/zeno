@@ -8,6 +8,7 @@ import { Avatar, ErrorNote, FlowHeader, Sheet, initialOf, tintVar } from '../com
 import { ApiRequestError } from '@zeno/ui';
 import { api } from '../lib/clients';
 import { titleCaseInput } from '../lib/format';
+import { listLocalBills } from '../lib/guest-store';
 import { computeShares, useDraft, type Draft } from '../lib/draft';
 import { useMyAvatar, useSession } from '../lib/session';
 import type { Friend, Person } from '../lib/types';
@@ -276,7 +277,8 @@ function AddPersonSheet({
   const { signedIn } = useSession();
   const [tab, setTab] = useState<'name' | 'username' | 'friend'>('name');
   const [name, setName] = useState('');
-  const [names, setNames] = useState<string[]>([]);
+  const [names, setNames] = useState<Recent[]>([]);
+  const recent = useRecentPeople(open);
   const [friends, setFriends] = useState<Friend[] | null>(null);
   const [query, setQuery] = useState('');
   const [email, setEmail] = useState('');
@@ -326,14 +328,31 @@ function AddPersonSheet({
 
   // Names tab: Enter (or +) turns the typed name into a chip, ready for the next one.
   const pending = name.trim().slice(0, 40);
-  const nameList = pending ? [...names, pending] : names;
+  const nameList: Recent[] = pending ? [...names, { name: pending }] : names;
+  // Previously added people not already on this bill or in the list.
+  const taken = new Set(
+    [...draft.people.map((p) => p.name), ...names.map((n) => n.name)].map((n) => n.toLowerCase()),
+  );
+  const takenUsers = new Set(
+    [...draft.people.map((p) => p.username), ...names.map((n) => n.username)].filter(Boolean),
+  );
+  const suggestions = (recent ?? []).filter((p) =>
+    p.username ? !takenUsers.has(p.username) : !taken.has(p.name.toLowerCase()),
+  );
+  function pick(p: Recent) {
+    if (names.length + draft.people.length >= MAX_PEOPLE) {
+      setError(`A bill can have up to ${MAX_PEOPLE} people.`);
+      return;
+    }
+    setNames((n) => [...n, p]);
+  }
   function pushName() {
     if (!pending) return;
     if (names.length + draft.people.length >= MAX_PEOPLE) {
       setError(`A bill can have up to ${MAX_PEOPLE} people.`);
       return;
     }
-    setNames((n) => [...n, pending]);
+    setNames((n) => [...n, { name: pending }]);
     setName('');
     nameInput.current?.focus();
   }
@@ -374,7 +393,12 @@ function AddPersonSheet({
             onSubmit={(e) => {
               e.preventDefault();
               if (nameList.length === 0) return;
-              addAll(nameList.map((n) => ({ name: n })));
+              addAll(
+                nameList.map((n) => ({
+                  name: n.name,
+                  ...(n.username ? { username: n.username, avatarUrl: n.avatarUrl ?? null } : {}),
+                })),
+              );
             }}
           >
             <label className="z-field" htmlFor="person-name">
@@ -412,13 +436,16 @@ function AddPersonSheet({
             {names.length > 0 && (
               <ul className="plain-list name-chips" aria-label="People to add">
                 {names.map((n, k) => (
-                  <li key={`${n}-${k}`} className="name-chip">
-                    <Avatar name={n} colourIndex={nextColour(draft) + k} size={26} />
-                    <span>{n}</span>
+                  <li key={`${n.name}-${k}`} className="name-chip">
+                    <Avatar name={n.name} colourIndex={nextColour(draft) + k} size={26} src={n.avatarUrl} />
+                    <span>
+                      {n.name}
+                      {n.username && <span className="z-muted"> @{n.username}</span>}
+                    </span>
                     <button
                       type="button"
                       className="name-chip-x"
-                      aria-label={`Remove ${n}`}
+                      aria-label={`Remove ${n.name}`}
                       onClick={() => setNames((cur) => cur.filter((_, i) => i !== k))}
                     >
                       <Icon name="close" size={14} />
@@ -426,6 +453,27 @@ function AddPersonSheet({
                   </li>
                 ))}
               </ul>
+            )}
+            {suggestions.length > 0 && (
+              <div className="recent-people">
+                <p className="z-eyebrow">Previously added</p>
+                <ul className="plain-list recent-chips" aria-label="Previously added people">
+                  {suggestions.slice(0, 12).map((p) => (
+                    <li key={p.username ?? p.name}>
+                      <button
+                        type="button"
+                        className="recent-chip"
+                        onClick={() => pick(p)}
+                        aria-label={`Add ${p.name}${p.username ? ` (@${p.username})` : ''}`}
+                      >
+                        <Avatar name={p.name} colourIndex={1} size={24} src={p.avatarUrl} />
+                        <span>{p.name}</span>
+                        <Icon name="plus" size={14} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             <ErrorNote message={error} />
             <p className="info-box">
@@ -436,7 +484,7 @@ function AddPersonSheet({
               {nameList.length === 0
                 ? 'Add people'
                 : nameList.length === 1
-                  ? `Add ${nameList[0]}`
+                  ? `Add ${nameList[0]!.name}`
                   : `Add ${nameList.length} people`}
             </button>
           </form>
@@ -800,4 +848,40 @@ function removePerson(d: Draft, i: number): Draft {
     allocations: d.allocations.map((who) => who.filter((p) => p !== i).map(fix)),
     payerIndex: d.payerIndex === i ? fix(Math.max(0, owner)) : fix(d.payerIndex),
   };
+}
+
+interface Recent {
+  name: string;
+  username?: string | null;
+  avatarUrl?: string | null;
+}
+
+/** People from your recent bills (account) or the bills on this phone (guest), newest first. */
+function useRecentPeople(open: boolean): Recent[] | null {
+  const { signedIn } = useSession();
+  const [list, setList] = useState<Recent[] | null>(null);
+  useEffect(() => {
+    if (!open || list) return;
+    let live = true;
+    const fromPhone = async () => {
+      const bills = await listLocalBills();
+      const seen = new Set<string>();
+      const out: Recent[] = [];
+      for (const b of bills)
+        for (const p of b.draft.people) {
+          const key = p.name.trim().toLowerCase();
+          if (p.isOwner || !key || seen.has(key)) continue;
+          seen.add(key);
+          out.push({ name: p.name.trim() });
+        }
+      return out.slice(0, 20);
+    };
+    (signedIn ? api.get<{ people: Recent[] }>('/v1/recent-people').then((r) => r.people) : fromPhone())
+      .then((p) => live && setList(p))
+      .catch(() => live && setList([]));
+    return () => {
+      live = false;
+    };
+  }, [open, signedIn, list]);
+  return list;
 }

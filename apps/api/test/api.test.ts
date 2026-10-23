@@ -567,6 +567,38 @@ describe('usernames', () => {
   });
 });
 
+describe('recent people', () => {
+  it('lists people from your recent bills once each, newest first, without you', async () => {
+    const ME = '00000000-0000-0000-0000-00000000000a';
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    routes['GET /rest/v1/bills'] = () => [
+      { id: 'b2', created_at: '2026-10-20T00:00:00Z' },
+      { id: 'b1', created_at: '2026-10-01T00:00:00Z' },
+    ];
+    routes['GET /rest/v1/bill_participants'] = () => [
+      { bill_id: 'b1', display_name: 'Raj', user_id: null },
+      { bill_id: 'b1', display_name: 'Alicia', user_id: ME },
+      { bill_id: 'b2', display_name: 'raj', user_id: null },
+      { bill_id: 'b2', display_name: 'Daniel', user_id: 'u-d' },
+      { bill_id: 'b1', display_name: 'Dan L', user_id: 'u-d' },
+    ];
+    routes['GET /rest/v1/profiles'] = () => [{ id: 'u-d', username: 'danlim88', avatar_path: null }];
+    const res = await createApp().request(
+      '/v1/recent-people',
+      { headers: { Authorization: `Bearer ${await token()}` } },
+      env(),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      people: [
+        { name: 'raj', username: null, avatarUrl: null },
+        { name: 'Daniel', username: 'danlim88', avatarUrl: null },
+      ],
+    });
+  });
+});
+
 describe('ads', () => {
   const settings = {
     enabled: true,

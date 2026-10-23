@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from './Icon';
 import { useDeskTop, useInDesk } from './desk';
+import { knownQuota, useManualEntry } from '../lib/quota';
 
 export function initialOf(name: string): string {
   return (name.trim()[0] ?? '?').toUpperCase();
@@ -247,6 +248,7 @@ export function Sheet({
 export function TabBar() {
   const { pathname } = useLocation();
   const desk = useInDesk();
+  const manualEntry = useManualEntry();
   // The glass lens under the current tab (iOS only; hidden elsewhere by CSS).
   const at = pathname.startsWith('/history') ? 0 : pathname.startsWith('/settings') ? 2 : -1;
   if (desk) return null; // the desktop sidebar is the navigation
@@ -259,7 +261,19 @@ export function TabBar() {
         style={{ '--i': Math.max(0, at) } as CSSProperties}
       />
       <TabLink to="/history" icon="bill" label="History" />
-      <Link to="/scan" className="tab-scan" aria-label="Scan a receipt">
+      <Link
+        to="/scan"
+        className="tab-scan"
+        aria-label="Scan a receipt"
+        onClick={(e) => {
+          // No scans left: open "type it in" directly, never the camera.
+          const q = knownQuota();
+          if (q?.remaining === 0) {
+            e.preventDefault();
+            manualEntry(q);
+          }
+        }}
+      >
         <Icon name="frame" size={26} stroke={1.9} />
       </Link>
       <TabLink to="/settings" icon="user" label="Account" />

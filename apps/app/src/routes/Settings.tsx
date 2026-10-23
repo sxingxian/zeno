@@ -29,6 +29,7 @@ import { priceLabel, usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
 import { prepareAvatar } from '../lib/image';
 import { AdChoices } from '../lib/ads';
+import { PlusBadge } from '../components/PlusBadge';
 import { cleanUsernameInput, UsernameHelp, useUsernameCheck } from './ChooseUsername';
 import { clearLocalBills, listLocalBills } from '../lib/guest-store';
 import { useInstall } from '../components/InstallHint';
@@ -90,9 +91,26 @@ export function SettingsHome() {
     navigate('/', { replace: true });
   }
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  // "End guest session" from the History menu lands here: same warning as the button below.
+  useEffect(() => {
+    if (params.get('end') !== '1' || signedIn || !session) return;
+    setParams({}, { replace: true });
+    listLocalBills()
+      .then((b) => (b.length > 0 ? setEndGuest(b.length) : endGuest()))
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, signedIn, session]);
   if (ready && !session) return <Navigate to="/" replace />;
 
-  const plan = me?.tier === 'paid' ? 'Plus' : me?.tier === 'free' ? 'Free' : 'Guest';
+  const plan =
+    me?.tier === 'paid'
+      ? me.entitlement?.lifetime
+        ? 'Lifetime Plus'
+        : 'Plus'
+      : me?.tier === 'free'
+        ? 'Free'
+        : 'Guest';
   return (
     <div className="screen with-tabbar">
       <PageHeader title="Account" />
@@ -112,6 +130,11 @@ export function SettingsHome() {
                   {maskEmail(me?.email)} · {plan}
                 </span>
               </span>
+              {me?.tier === 'paid' && (
+                <Link to="/settings/plan" className="account-badge" aria-label="Your plan">
+                  <PlusBadge size={48} lifetime={!!me.entitlement?.lifetime} />
+                </Link>
+              )}
             </>
           ) : (
             <>

@@ -8,6 +8,7 @@ import { emptyReceipt, newDraft, useDraft } from '../lib/draft';
 import { frameToReceiptImage, prepareReceiptImage } from '../lib/image';
 import { FrameEditor, cropToFrame, fitPlacement, type Placement } from '../components/FrameEditor';
 import { useSession } from '../lib/session';
+import { knownQuota, loadQuota, rememberQuota, useManualEntry } from '../lib/quota';
 import type { Quota, ScanResponse } from '../lib/types';
 
 export function quotaText(q: Quota | null, tier: string | undefined): string {
@@ -35,6 +36,7 @@ export function Scan() {
   const { ready, session, me, isGuest } = useSession();
   const { start } = useDraft();
   const navigate = useNavigate();
+  const manualEntry = useManualEntry();
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const nativeCamera = useRef<HTMLInputElement>(null);
@@ -43,7 +45,9 @@ export function Scan() {
   const [camReady, setCamReady] = useState(false);
   const [torch, setTorch] = useState<boolean | null>(null);
   const [longBill, setLongBill] = useState(false);
-  const [quota, setQuota] = useState<Quota | null>(null);
+  const [quota, setQuota] = useState<Quota | null>(() => knownQuota());
+  // The camera only starts once the allowance is known, so an empty one never flashes the camera.
+  const [quotaChecked, setQuotaChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -57,10 +61,10 @@ export function Scan() {
 
   useEffect(() => {
     if (!session) return;
-    api
-      .get<Quota>('/v1/scans/quota?platform=pwa')
-      .then(setQuota)
-      .catch(() => setQuota(null));
+    loadQuota().then((q) => {
+      if (q) setQuota(q);
+      setQuotaChecked(true);
+    });
   }, [session]);
 
   const stopCamera = useCallback(() => {
@@ -93,9 +97,10 @@ export function Scan() {
     }
   }, []);
 
-  // The camera runs only while this screen is visible.
+  // The camera runs only while this screen is visible, and only once there are scans left.
+  const mayScan = quotaChecked && quota?.remaining !== 0;
   useEffect(() => {
-    if (!session) return;
+    if (!session || !mayScan) return;
     void startCamera();
     const onVisibility = () => {
       if (document.hidden) stopCamera();
@@ -106,7 +111,7 @@ export function Scan() {
       document.removeEventListener('visibilitychange', onVisibility);
       stopCamera();
     };
-  }, [session, startCamera, stopCamera]);
+  }, [session, mayScan, startCamera, stopCamera]);
 
   // Free a picked photo when leaving the screen.
   const framingRef = useRef(framing);
@@ -132,9 +137,7 @@ export function Scan() {
   useEffect(() => {
     if (quota?.remaining !== 0 || busy) return;
     stopCamera();
-    const d = newDraft(emptyReceipt(), undefined, me?.profile?.display_name?.split(' ')[0] || 'You');
-    start({ ...d, scannedAt: undefined, outOfScans: { resetsOn: quota.resetsOn ?? null, guest: isGuest } });
-    navigate('/check', { replace: true });
+    manualEntry(quota, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quota]);
 
@@ -166,6 +169,7 @@ export function Scan() {
       form.append('image', image, 'receipt.jpg');
       const res = await api.upload<ScanResponse>('/v1/scans', form);
       setQuota(res.quota);
+      rememberQuota(res.quota);
       stopCamera();
       start(newDraft(res.receipt, res.check, ownerName));
       navigate('/check');
