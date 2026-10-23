@@ -412,6 +412,7 @@ export function adminRoutes() {
     const reveal = c.get('adminRole') !== 'support';
     let users: { id: string; email?: string | null; created_at: string; last_sign_in_at?: string | null }[] =
       [];
+    let hasMore = false;
     if (q.email) {
       const { data: id } = await svc.rpc('find_user_id_by_email', { p_email: q.email });
       if (id) {
@@ -420,6 +421,8 @@ export function adminRoutes() {
       }
     } else {
       const { data } = await svc.auth.admin.listUsers({ page: q.page, perPage: 50 });
+      // A full page means there may be more (guests are filtered out after counting).
+      hasMore = (data?.users ?? []).length === 50;
       users = (data?.users ?? []).filter((u) => !u.is_anonymous);
     }
     const ids = users.map((u) => u.id);
@@ -438,6 +441,7 @@ export function adminRoutes() {
       ip_hash: c.get('ipHash'),
     });
     return c.json({
+      hasMore,
       users: users.map((u) => ({
         id: u.id,
         email: reveal ? u.email : maskEmail(u.email),

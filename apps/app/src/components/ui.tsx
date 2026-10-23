@@ -1,7 +1,7 @@
 import { Monkey } from '@zeno/ui';
 import { personColour } from '@zeno/tokens';
-import { useEffect, useRef, type ReactNode } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from './Icon';
 
 export function initialOf(name: string): string {
@@ -181,8 +181,17 @@ export function Sheet({
 }
 
 export function TabBar() {
+  const { pathname } = useLocation();
+  // The glass lens under the current tab (iOS only; hidden elsewhere by CSS).
+  const at = pathname.startsWith('/history') ? 0 : pathname.startsWith('/settings') ? 2 : -1;
   return (
     <nav className="tabbar" aria-label="Main">
+      <span
+        className="tab-lens"
+        aria-hidden="true"
+        data-hidden={at < 0 ? '' : undefined}
+        style={{ '--i': Math.max(0, at) } as CSSProperties}
+      />
       <TabLink to="/history" icon="bill" label="History" />
       <Link to="/scan" className="tab-scan" aria-label="Scan a receipt">
         <Icon name="frame" size={26} stroke={1.9} />

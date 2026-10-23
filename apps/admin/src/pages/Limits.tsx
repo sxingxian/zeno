@@ -37,20 +37,24 @@ const TIERS: { id: Tier; label: string }[] = [
   { id: 'free', label: 'Free' },
   { id: 'paid', label: 'Plus' },
 ];
-const SETTINGS: { key: string; label: string; help: string; unit: string }[] = [
+/** `fallback`: what the system uses when the setting has never been saved. */
+const SETTINGS: { key: string; label: string; help: string; unit: string; fallback: number }[] = [
   {
+    fallback: 90,
     key: 'history_days_free',
     label: 'Free history kept for',
     help: 'Bills older than this are deleted nightly.',
     unit: 'days',
   },
   {
+    fallback: 1825,
     key: 'history_days_paid',
     label: 'Plus history kept for',
     help: 'Bills older than this are deleted nightly.',
     unit: 'days',
   },
   {
+    fallback: 20,
     key: 'guest_ip_daily_scans',
     label: 'Guest scans per network per day',
     help: 'Extra ceiling across all guest sessions on one network (hashed IP).',
@@ -79,9 +83,13 @@ export function LimitsPage() {
     ]);
     setSaved(l.limits);
     setDraft(Object.fromEntries(l.limits.map((r) => [key(r), { ...r }])));
-    const sv = Object.fromEntries(s.settings.map((x) => [x.key, Number(x.value)]));
+    const stored = Object.fromEntries(s.settings.map((x) => [x.key, Number(x.value)]));
+    // Settings never saved show the value the system is using, not an empty box.
+    const sv = Object.fromEntries(
+      SETTINGS.map((x) => [x.key, Number.isFinite(stored[x.key]) ? stored[x.key]! : x.fallback]),
+    );
     setSettings(sv);
-    setSettingDraft(Object.fromEntries(SETTINGS.map((x) => [x.key, String(sv[x.key] ?? '')])));
+    setSettingDraft(Object.fromEntries(SETTINGS.map((x) => [x.key, String(sv[x.key])])));
     setLoaded(true);
   }
   useEffect(() => {
@@ -96,9 +104,12 @@ export function LimitsPage() {
       }),
     [draft, saved],
   );
-  const changedSettings = SETTINGS.filter(
-    (s) => settingDraft[s.key] !== '' && Number(settingDraft[s.key]) !== settings[s.key],
-  );
+  // Nothing counts as changed until the saved values have loaded.
+  const changedSettings = loaded
+    ? SETTINGS.filter(
+        (s) => (settingDraft[s.key] ?? '') !== '' && Number(settingDraft[s.key]) !== settings[s.key],
+      )
+    : [];
   const invalid =
     Object.values(draft).some(
       (d) =>
@@ -227,39 +238,44 @@ export function LimitsPage() {
             </div>
           </section>
         ))}
-      <section className="z-card z-stack" aria-labelledby="h-settings">
-        <h2 id="h-settings" className="card-title">
-          Retention and abuse limits
-        </h2>
-        <div className="limit-grid">
-          {SETTINGS.map((s) => (
-            <div key={s.key} className="limit-cell">
-              <label htmlFor={s.key} className="strong">
-                {s.label}
-              </label>
-              <div className="z-row">
-                <input
-                  id={s.key}
-                  className="z-input num-input"
-                  inputMode="numeric"
-                  disabled={!editable}
-                  value={settingDraft[s.key] ?? ''}
-                  onChange={(e) =>
-                    setSettingDraft((d) => ({ ...d, [s.key]: e.target.value.replace(/\D/g, '').slice(0, 5) }))
-                  }
-                />
-                <span className="small z-muted">{s.unit}</span>
+      {loaded && (
+        <section className="z-card z-stack" aria-labelledby="h-settings">
+          <h2 id="h-settings" className="card-title">
+            Retention and abuse limits
+          </h2>
+          <div className="limit-grid">
+            {SETTINGS.map((s) => (
+              <div key={s.key} className="limit-cell">
+                <label htmlFor={s.key} className="strong">
+                  {s.label}
+                </label>
+                <div className="z-row">
+                  <input
+                    id={s.key}
+                    className="z-input num-input"
+                    inputMode="numeric"
+                    disabled={!editable}
+                    value={settingDraft[s.key] ?? ''}
+                    onChange={(e) =>
+                      setSettingDraft((d) => ({
+                        ...d,
+                        [s.key]: e.target.value.replace(/\D/g, '').slice(0, 5),
+                      }))
+                    }
+                  />
+                  <span className="small z-muted">{s.unit}</span>
+                </div>
+                <span className="tiny z-muted">{s.help}</span>
               </div>
-              <span className="tiny z-muted">{s.help}</span>
-            </div>
-          ))}
-        </div>
-        <p className="z-muted small">
-          Receipt images are never kept, whatever the setting. Weeks start on Monday; all periods use
-          Singapore time.
-        </p>
-      </section>
-      {editable && count > 0 && (
+            ))}
+          </div>
+          <p className="z-muted small">
+            Receipt images are never kept, whatever the setting. Weeks start on Monday; all periods use
+            Singapore time.
+          </p>
+        </section>
+      )}
+      {editable && loaded && count > 0 && (
         <div className="savebar">
           <p>
             {count} unsaved {count === 1 ? 'change' : 'changes'} · you’ll be asked for a reason, and the

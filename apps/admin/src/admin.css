@@ -1268,3 +1268,93 @@ ul.plain {
     transition: none;
   }
 }
+
+/* Phones: tables become stacked cards, one per record, each value with its column name. */
+@media (max-width: 640px) {
+  .page .z-scroll-x {
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  .page .z-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .page .z-table,
+  .page .z-table tbody,
+  .page .z-table tr,
+  .page .z-table td {
+    display: block;
+    width: 100%;
+  }
+  .page .z-table tr {
+    padding: 12px 0;
+    border-top: 1px solid var(--z-line);
+  }
+  .page .z-table tbody tr:first-child {
+    border-top: 0;
+    padding-top: 4px;
+  }
+  .page .z-table td {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 14px;
+    justify-items: end;
+    align-items: baseline;
+    padding: 3px 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .page .z-table td > * {
+    grid-column: 2;
+  }
+  .page .z-table td::before {
+    content: attr(data-label);
+    grid-row: 1 / span 3;
+    justify-self: start;
+    text-align: left;
+    font-size: 12.5px;
+    color: var(--z-muted);
+  }
+  /* The first column is the record's name: shown as its heading. */
+  .page .z-table td:first-child {
+    display: block;
+    text-align: left;
+    padding-bottom: 6px;
+    font-size: 15px;
+  }
+  .page .z-table td:first-child::before,
+  .page .z-table td[data-label='']::before,
+  .page .z-table td:not([data-label])::before {
+    display: none;
+  }
+  .page .z-table td[data-label=''] {
+    display: block;
+    text-align: left;
+    padding-top: 8px;
+  }
+  /* The empty "choose one" panel isn't needed on a phone. */
+  .detail:has(> .detail-empty) {
+    display: none;
+  }
+  .page .z-table td:empty {
+    display: none;
+  }
+  .page .z-table tr.is-selected {
+    margin: 4px 0;
+    padding: 12px;
+    border-radius: 14px;
+    background: var(--z-surface-2);
+  }
+  .page .z-table tr.is-selected td {
+    background: none;
+  }
+  .usage .bar {
+    width: 48px;
+  }
+}

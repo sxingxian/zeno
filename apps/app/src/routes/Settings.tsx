@@ -255,8 +255,13 @@ export function SettingsHome() {
 export function ProfileSettings() {
   const { me, refreshMe, signedIn } = useSession();
   const [name, setName] = useState(me?.profile?.display_name ?? '');
+  const [touched, setTouched] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Opened before the profile finished loading: fill the field once it arrives.
+  useEffect(() => {
+    if (!touched) setName(me?.profile?.display_name ?? '');
+  }, [me?.profile?.display_name, touched]);
   if (!signedIn) return <Navigate to="/settings" replace />;
   return (
     <div className="screen">
@@ -283,7 +288,10 @@ export function ProfileSettings() {
               className="z-input"
               maxLength={60}
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setTouched(true);
+                setName(e.target.value);
+              }}
               autoComplete="name"
             />
             <span className="z-help">People you split with see this name on bills you add them to.</span>

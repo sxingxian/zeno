@@ -3,7 +3,7 @@ import { checkArithmetic, currencySymbol, formatMoney, LIMITS, sum } from '@zeno
 import { DateField, TimeField, todayIso } from '@zeno/ui';
 import { useReceiptTax } from '../lib/tax';
 import { CurrencyCard } from '../components/CurrencyCard';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { MoneyInput } from '../components/MoneyInput';
@@ -54,10 +54,13 @@ export function Check() {
   const [adjEdit, setAdjEdit] = useState<number | null>(null);
   const KIND_LABEL = kindLabels(useReceiptTax(draft?.receipt.currency).label);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const leaving = useRef(false);
   const { clear } = useDraft();
 
   const check = useMemo(() => (draft ? checkArithmetic(draft.receipt) : null), [draft]);
-  if (!draft || !check) return <Navigate to="/scan" replace />;
+  // Router navigations run as transitions, so after clearing the draft on the way
+  // out this screen renders once more: stay blank instead of bouncing to /scan.
+  if (!draft || !check) return leaving.current ? null : <Navigate to="/scan" replace />;
 
   const r = draft.receipt;
   const cur = r.currency;
@@ -66,6 +69,7 @@ export function Check() {
   function leave() {
     setConfirmLeave(false);
     const to = editingBill!.returnTo;
+    leaving.current = true;
     clear();
     navigate(to, { replace: true });
   }

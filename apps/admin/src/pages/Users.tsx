@@ -54,6 +54,7 @@ export function UsersPage() {
   const { role } = useAdmin();
   const owner = can(role, 'owner');
   const [users, setUsers] = useState<User[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [email, setEmail] = useState('');
   const [searched, setSearched] = useState('');
   const [page, setPage] = useState(1);
@@ -67,8 +68,10 @@ export function UsersPage() {
     setError(null);
     try {
       const qs = q ? `email=${encodeURIComponent(q)}` : `page=${p}`;
-      const list = (await api.get<{ users: User[] }>(`/v1/admin/users?${qs}`)).users;
+      const res = await api.get<{ users: User[]; hasMore?: boolean }>(`/v1/admin/users?${qs}`);
+      const list = res.users;
       setUsers(list);
+      setHasMore(!!res.hasMore);
       setSelected((s) => (s && list.some((u) => u.id === s) ? s : (list[0]?.id ?? null)));
     } catch (e) {
       setError(apiError(e));
@@ -230,7 +233,8 @@ export function UsersPage() {
               </table>
             </div>
           )}
-          {!searched && users && (
+          {/* Paging only when there's more than one page. */}
+          {!searched && users && (page > 1 || hasMore) && (
             <div className="table-foot">
               <span>Page {page}</span>
               <span className="z-row">
@@ -248,7 +252,7 @@ export function UsersPage() {
                 <button
                   type="button"
                   className="z-btn z-btn--xs z-btn--quiet"
-                  disabled={users.length === 0}
+                  disabled={!hasMore}
                   onClick={() => {
                     setPage(page + 1);
                     load(page + 1, '');

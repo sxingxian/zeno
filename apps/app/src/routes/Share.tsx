@@ -1,6 +1,6 @@
 import { formatMoney } from '@zeno/core';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, FlowHeader } from '../components/ui';
@@ -76,6 +76,7 @@ export function Share() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const leaving = useRef(false);
   const tax = useReceiptTax(draft?.receipt.currency).name;
 
   const input = useMemo<ShareImageInput | null>(() => {
@@ -115,7 +116,8 @@ export function Share() {
     };
   }, [input, size]);
 
-  if (!draft || !input) return <Navigate to="/history" replace />;
+  // After Done or Back clears the draft, don't bounce to History while the router moves on.
+  if (!draft || !input) return leaving.current ? null : <Navigate to="/history" replace />;
   const d = draft;
   const cur = d.receipt.currency;
   const owed = (sh: (typeof input.shares)[number]) =>
@@ -175,6 +177,7 @@ export function Share() {
     setError(null);
     try {
       const { path, warnings } = await saveDraft(d, signedIn);
+      leaving.current = true;
       clear();
       navigate(path, { replace: true, state: warnings.length ? { warnings } : undefined });
     } catch (e) {
@@ -193,6 +196,7 @@ export function Share() {
           // Opened from a saved bill's "Share or mark paid": Back returns to that bill.
           if (d.editing?.entry === 'share') {
             const to = d.editing.returnTo;
+            leaving.current = true;
             if (!d.dirty) clear();
             navigate(to, { replace: true });
           } else navigate('/split');

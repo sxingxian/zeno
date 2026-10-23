@@ -6,6 +6,7 @@ import { ErrorNote, Steps } from '../components/ui';
 import { api } from '../lib/clients';
 import { emptyReceipt, newDraft, useDraft } from '../lib/draft';
 import { frameToReceiptImage, prepareReceiptImage } from '../lib/image';
+import { FrameEditor, cropToFrame, fitPlacement, type Placement } from '../components/FrameEditor';
 import { useSession } from '../lib/session';
 import type { Quota, ScanResponse } from '../lib/types';
 
@@ -47,6 +48,11 @@ export function Scan() {
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [still, setStill] = useState<{ url: string; fromCamera: boolean } | null>(null);
   const [stage, setStage] = useState<'sending' | 'reading' | 'long'>('sending');
+  // A picked photo being framed: moved and pinched until the receipt fills the frame.
+  const [framing, setFraming] = useState<{ bitmap: ImageBitmap; url: string } | null>(null);
+  const [placement, setPlacement] = useState<Placement>({ x: 0, y: 0, s: 1 });
+  const frameRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!session) return;
@@ -100,6 +106,20 @@ export function Scan() {
     };
   }, [session, startCamera, stopCamera]);
 
+  // Free a picked photo when leaving the screen.
+  const framingRef = useRef(framing);
+  framingRef.current = framing;
+  useEffect(
+    () => () => {
+      const f = framingRef.current;
+      if (f) {
+        f.bitmap.close();
+        URL.revokeObjectURL(f.url);
+      }
+    },
+    [],
+  );
+
   // Free the in-memory photo once it's no longer shown.
   useEffect(() => {
     if (!still) return;
@@ -123,7 +143,7 @@ export function Scan() {
   // Smaller photos upload and read faster; 1600 px still keeps receipt text sharp.
   const maxEdge = longBill ? 2400 : 1600;
 
-  async function upload(getImage: () => Promise<Blob>) {
+  async function upload(getImage: () => Promise<Blob>, showStill = true) {
     setError(null);
     setErrorCode(null);
     if (outOfScans) {
@@ -136,7 +156,7 @@ export function Scan() {
     try {
       const image = await getImage();
       // Keep the photo on screen while it's read (in memory only; never saved).
-      setStill({ url: URL.createObjectURL(image), fromCamera: cam === 'live' });
+      if (showStill) setStill({ url: URL.createObjectURL(image), fromCamera: cam === 'live' });
       video.current?.pause();
       timers.push(window.setTimeout(() => setStage('reading'), 900));
       timers.push(window.setTimeout(() => setStage('long'), 12_000));
@@ -184,12 +204,46 @@ export function Scan() {
 
   function shutter() {
     if (busy) return;
+    if (framing) return void sendFramed();
     if (cam === 'live' && video.current) void upload(() => frameToReceiptImage(video.current!, maxEdge));
     else nativeCamera.current?.click();
   }
 
-  function onFile(file: File | undefined) {
-    if (file) void upload(() => prepareReceiptImage(file, maxEdge));
+  async function onFile(file: File | undefined) {
+    if (nativeCamera.current) nativeCamera.current.value = '';
+    if (library.current) library.current.value = '';
+    if (!file) return;
+    setError(null);
+    setErrorCode(null);
+    if (outOfScans) return manual(quota);
+    if (!file.type.startsWith('image/')) return setError(errorMessage('unsupported_image'));
+    if (file.size > 25 * 1024 * 1024) return setError(errorMessage('image_too_large'));
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const f = frameRef.current?.getBoundingClientRect();
+      stopCamera();
+      setPlacement(f ? fitPlacement(bitmap, f) : { x: 0, y: 0, s: 1 });
+      setFraming({ bitmap, url: URL.createObjectURL(file) });
+    } catch {
+      // Formats the browser can't open here (e.g. some HEIC): send it as it is.
+      void upload(() => prepareReceiptImage(file, maxEdge));
+    }
+  }
+
+  function endFraming(restart: boolean) {
+    if (framing) {
+      framing.bitmap.close();
+      URL.revokeObjectURL(framing.url);
+    }
+    setFraming(null);
+    if (restart) void startCamera();
+  }
+
+  async function sendFramed() {
+    const f = frameRef.current?.getBoundingClientRect();
+    if (!framing || !f) return;
+    const { bitmap } = framing;
+    await upload(async () => cropToFrame(bitmap, f, placement, maxEdge), false);
   }
 
   async function toggleTorch() {
@@ -218,15 +272,30 @@ export function Scan() {
       : stage === 'reading'
         ? 'Zeno is reading the receipt…'
         : 'Still reading · long receipts take a little longer'
-    : cam === 'live'
-      ? 'Fit the receipt in the frame · hold steady'
-      : cam === 'starting'
-        ? 'Starting the camera…'
-        : 'Camera is off · tap the button to take a photo';
+    : framing
+      ? 'Drag and pinch so the receipt fills the frame'
+      : cam === 'live'
+        ? 'Fit the receipt in the frame · hold steady'
+        : cam === 'starting'
+          ? 'Starting the camera…'
+          : 'Camera is off · tap the button to take a photo';
 
   return (
-    <div className={`scan-cam${longBill ? ' is-long' : ''}${busy ? ' is-busy' : ''}`}>
-      <video ref={video} className="scan-video" playsInline muted aria-hidden="true" />
+    <div
+      ref={rootRef}
+      className={`scan-cam${longBill ? ' is-long' : ''}${busy ? ' is-busy' : ''}${framing ? ' is-framing' : ''}`}
+    >
+      <video ref={video} className="scan-video" playsInline muted aria-hidden="true" hidden={!!framing} />
+      {framing && (
+        <FrameEditor
+          bitmap={framing.bitmap}
+          url={framing.url}
+          frame={() => frameRef.current?.getBoundingClientRect() ?? null}
+          container={() => rootRef.current?.getBoundingClientRect() ?? null}
+          placement={placement}
+          onPlacement={busy ? () => undefined : setPlacement}
+        />
+      )}
       {still && (
         <img
           className={`scan-still${still.fromCamera ? '' : ' is-file'}`}
@@ -262,7 +331,7 @@ export function Scan() {
         <Steps step={0} onDark />
       </header>
 
-      <div className="scan-frame-cam" aria-hidden="true">
+      <div ref={frameRef} className="scan-frame-cam" aria-hidden="true">
         <svg className="scan-corners" viewBox="0 0 290 460" preserveAspectRatio="none">
           <path
             d="M2 40 V12 a10 10 0 0 1 10 -10 H40 M250 2 H278 a10 10 0 0 1 10 10 V40 M288 420 V448 a10 10 0 0 1 -10 10 H250 M40 458 H12 a10 10 0 0 1 -10 -10 V420"
@@ -273,8 +342,8 @@ export function Scan() {
             vectorEffect="non-scaling-stroke"
           />
         </svg>
-        {(cam === 'live' || busy) && <span className="scan-line" />}
-        {cam === 'off' && !busy && (
+        {((cam === 'live' && !framing) || busy) && <span className="scan-line" />}
+        {cam === 'off' && !busy && !framing && (
           <div className="scan-off">
             <Monkey eyes="open" width={72} height={72} />
             <p>Lay the receipt flat, in good light.</p>
@@ -290,35 +359,74 @@ export function Scan() {
       <div className="scan-bottom">
         <ErrorNote message={error} />
         {error && errorCode && <p className="cam-code">Error code: {errorCode}</p>}
-        <div className="cam-controls">
-          <button type="button" className="cam-side" onClick={() => library.current?.click()} disabled={busy}>
-            <span>
-              <Icon name="gallery" size={22} />
-            </span>
-            Photos
-          </button>
-          <button
-            type="button"
-            className="shutter"
-            aria-label="Take photo"
-            onClick={shutter}
-            disabled={busy || cam === 'starting'}
-          >
-            <span />
-          </button>
-          <button
-            type="button"
-            className="cam-side"
-            aria-pressed={longBill}
-            onClick={() => setLongBill((l) => !l)}
-            disabled={busy}
-          >
-            <span>
-              <Icon name="longbill" size={22} />
-            </span>
-            Long bill
-          </button>
-        </div>
+        {framing ? (
+          <div className="cam-controls">
+            <button
+              type="button"
+              className="cam-side"
+              onClick={() => {
+                endFraming(false);
+                library.current?.click();
+              }}
+              disabled={busy}
+            >
+              <span>
+                <Icon name="gallery" size={22} />
+              </span>
+              Another
+            </button>
+            <button
+              type="button"
+              className="shutter shutter--use"
+              aria-label="Use this part of the photo"
+              onClick={() => void sendFramed()}
+              disabled={busy}
+            >
+              <Icon name="check" size={28} stroke={2.4} />
+            </button>
+            <button type="button" className="cam-side" onClick={() => endFraming(true)} disabled={busy}>
+              <span>
+                <Icon name="close" size={22} />
+              </span>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <div className="cam-controls">
+            <button
+              type="button"
+              className="cam-side"
+              onClick={() => library.current?.click()}
+              disabled={busy}
+            >
+              <span>
+                <Icon name="gallery" size={22} />
+              </span>
+              Photos
+            </button>
+            <button
+              type="button"
+              className="shutter"
+              aria-label="Take photo"
+              onClick={shutter}
+              disabled={busy || cam === 'starting'}
+            >
+              <span />
+            </button>
+            <button
+              type="button"
+              className="cam-side"
+              aria-pressed={longBill}
+              onClick={() => setLongBill((l) => !l)}
+              disabled={busy}
+            >
+              <span>
+                <Icon name="longbill" size={22} />
+              </span>
+              Long bill
+            </button>
+          </div>
+        )}
         <p className="cam-note">
           {longBill
             ? 'Long bill: step back until the whole receipt fits, top to bottom.'

@@ -2853,3 +2853,220 @@ button.settings-row {
     transform: none;
   }
 }
+
+/*
+ * Bottom bar as liquid glass: iPhone and iPad only (html[data-platform='ios'], set
+ * in lib/platform.ts), like Zyra. Android and computers keep the plain bar.
+ * A frosted capsule: blur and saturation behind a pale warm panel, a bevelled rim,
+ * a sheen from above and a floating shadow. The current tab sits on a raised glass
+ * lens that glides between tabs. Solid for reduced transparency / more contrast.
+ */
+:root {
+  --zg-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --zg-bg: linear-gradient(180deg, rgb(255 253 248 / 0.66), rgb(241 235 223 / 0.46));
+  --zg-shadow:
+    0 18px 40px -14px rgb(31 29 26 / 0.3), 0 3px 10px rgb(31 29 26 / 0.06), 0 0 0 0.5px rgb(31 29 26 / 0.1),
+    inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 -1px 0 rgb(255 255 255 / 0.35);
+  --zg-rim: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.95),
+    rgb(255 255 255 / 0.15) 35%,
+    rgb(255 255 255 / 0) 55%,
+    rgb(255 255 255 / 0.55)
+  );
+  --zg-sheen: radial-gradient(120% 90% at 50% -30%, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0) 60%);
+  --zg-lens: linear-gradient(180deg, rgb(255 255 255 / 0.92), rgb(255 255 255 / 0.58));
+  --zg-lens-shadow:
+    inset 0 1px 0 #ffffff, inset 0 -1px 1px rgb(31 29 26 / 0.05), 0 6px 16px -6px rgb(31 29 26 / 0.28),
+    0 0 0 0.5px rgb(31 29 26 / 0.08);
+  --zg-ink: #6a6358;
+  --zg-ink-on: #1f1d1a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --zg-bg: linear-gradient(180deg, rgb(58 58 66 / 0.55), rgb(24 24 30 / 0.48));
+    --zg-shadow:
+      0 18px 40px -14px rgb(0 0 0 / 0.7), 0 0 0 0.5px rgb(255 255 255 / 0.1),
+      inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 -1px 0 rgb(255 255 255 / 0.05);
+    --zg-rim: linear-gradient(
+      135deg,
+      rgb(255 255 255 / 0.38),
+      rgb(255 255 255 / 0.06) 35%,
+      rgb(255 255 255 / 0) 55%,
+      rgb(255 255 255 / 0.18)
+    );
+    --zg-sheen: radial-gradient(120% 90% at 50% -30%, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0) 60%);
+    --zg-lens: linear-gradient(180deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.09));
+    --zg-lens-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.35), 0 6px 16px -6px rgb(0 0 0 / 0.6),
+      0 0 0 0.5px rgb(255 255 255 / 0.14);
+    --zg-ink: #a9a6a0;
+    --zg-ink-on: #f4efe6;
+  }
+}
+:root[data-theme='dark'] {
+  --zg-bg: linear-gradient(180deg, rgb(58 58 66 / 0.55), rgb(24 24 30 / 0.48));
+  --zg-shadow:
+    0 18px 40px -14px rgb(0 0 0 / 0.7), 0 0 0 0.5px rgb(255 255 255 / 0.1),
+    inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 -1px 0 rgb(255 255 255 / 0.05);
+  --zg-rim: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.38),
+    rgb(255 255 255 / 0.06) 35%,
+    rgb(255 255 255 / 0) 55%,
+    rgb(255 255 255 / 0.18)
+  );
+  --zg-sheen: radial-gradient(120% 90% at 50% -30%, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0) 60%);
+  --zg-lens: linear-gradient(180deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.09));
+  --zg-lens-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.35), 0 6px 16px -6px rgb(0 0 0 / 0.6),
+    0 0 0 0.5px rgb(255 255 255 / 0.14);
+  --zg-ink: #a9a6a0;
+  --zg-ink-on: #f4efe6;
+}
+.tab-lens {
+  display: none;
+}
+html[data-platform='ios'] .tabbar {
+  --pad: 6px;
+  isolation: isolate;
+  padding: var(--pad);
+  background: var(--zg-bg);
+  -webkit-backdrop-filter: blur(22px) saturate(170%) brightness(1.04);
+  backdrop-filter: blur(22px) saturate(170%) brightness(1.04);
+  box-shadow: var(--zg-shadow);
+}
+html[data-platform='ios'] .tabbar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  pointer-events: none;
+  background: var(--zg-rim);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+html[data-platform='ios'] .tabbar::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--zg-sheen);
+}
+html[data-platform='ios'] .tab-lens {
+  display: block;
+  position: absolute;
+  top: var(--pad);
+  bottom: var(--pad);
+  left: var(--pad);
+  width: calc((100% - 2 * var(--pad)) / 3);
+  border-radius: 999px;
+  pointer-events: none;
+  background: var(--zg-lens);
+  box-shadow: var(--zg-lens-shadow);
+  transform: translateX(calc(var(--i, 0) * 100%));
+  transition:
+    transform 420ms var(--zg-ease),
+    opacity 200ms ease;
+}
+html[data-platform='ios'] .tab-lens[data-hidden] {
+  opacity: 0;
+}
+html[data-platform='ios'] .tab {
+  position: relative;
+  z-index: 1;
+  color: var(--zg-ink);
+  transition:
+    transform 160ms ease,
+    color 200ms ease;
+}
+html[data-platform='ios'] .tab[aria-current='page'],
+html[data-platform='ios'] .tab.active {
+  color: var(--zg-ink-on);
+  font-weight: 700;
+}
+html[data-platform='ios'] .tab:active {
+  transform: scale(0.94);
+}
+html[data-platform='ios'] .tab-scan {
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 6px 16px -6px rgb(31 29 26 / 0.45);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  html[data-platform='ios'] .tabbar {
+    background: var(--z-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow:
+      var(--a-bar-shadow),
+      0 0 0 1px var(--z-line-strong);
+  }
+  html[data-platform='ios'] .tabbar::before,
+  html[data-platform='ios'] .tabbar::after {
+    display: none;
+  }
+  html[data-platform='ios'] .tab-lens {
+    background: var(--z-surface-2);
+    box-shadow: 0 0 0 1px var(--z-line-strong);
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-platform='ios'] .tabbar {
+    background: var(--z-surface);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-platform='ios'] .tab,
+  html[data-platform='ios'] .tab-lens {
+    transition: none;
+  }
+}
+
+/* Framing a picked photo */
+.frame-edit {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  touch-action: none;
+  cursor: grab;
+  overflow: hidden;
+}
+.frame-edit:active {
+  cursor: grabbing;
+}
+.frame-img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  will-change: transform;
+}
+/* Outside the frame is dimmed, so it's clear only the framed part is sent. */
+.scan-cam.is-framing .scan-frame-cam {
+  pointer-events: none;
+  border-radius: 12px;
+  box-shadow: 0 0 0 100vmax rgba(16, 16, 20, 0.55);
+}
+.shutter--use {
+  display: grid;
+  place-items: center;
+  color: #1f1d1a;
+  background: #fffdf8;
+}
+.shutter--use span {
+  display: none;
+}
+
+/* No page zoom: no double-tap zoom anywhere (pinch is blocked in lib/platform.ts). */
+html {
+  touch-action: manipulation;
+}

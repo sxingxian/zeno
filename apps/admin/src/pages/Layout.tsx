@@ -42,6 +42,28 @@ export function Layout() {
       .catch(() => setOpenPdpa(null));
   }, [seesPdpa, pathname]);
 
+  // On phones, tables turn into stacked cards; each cell needs its column name.
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    const label = () => {
+      main.querySelectorAll<HTMLTableElement>('table.z-table').forEach((table) => {
+        const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent?.trim() ?? '');
+        table.querySelectorAll('tbody tr').forEach((tr) => {
+          [...tr.children].forEach((td, i) => {
+            const l = heads[i] ?? '';
+            if ((td as HTMLElement).dataset.label !== l) (td as HTMLElement).dataset.label = l;
+          });
+        });
+      });
+    };
+    label();
+    const mo = new MutationObserver(label);
+    mo.observe(main, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, []);
+
   const links = [
     { to: '/', label: 'Overview', icon: 'overview', show: true },
     {
@@ -112,7 +134,7 @@ export function Layout() {
           </button>
         </div>
       </aside>
-      <main className="main">
+      <main className="main" ref={mainRef}>
         <Outlet />
       </main>
     </div>
