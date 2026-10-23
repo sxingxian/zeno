@@ -32,6 +32,8 @@ export interface Me {
     theme: 'system' | 'light' | 'dark';
     app_icon: string;
     report_opt_in: boolean;
+    /** Lower-case; chosen once after the first sign-in. */
+    username?: string | null;
     /** Short-lived signed link to the profile picture, if one is set. */
     avatar_url?: string | null;
   } | null;
@@ -62,6 +64,8 @@ export interface Person {
   paid: boolean;
   /** Zeno friend's user id, to request linking after saving. */
   friendId?: string;
+  /** Zeno username to send a request to after saving. */
+  username?: string;
   /** Email to invite after saving. */
   email?: string;
   /** Profile picture (Zeno friends and linked accounts). Display only, never saved. */
@@ -90,6 +94,8 @@ export interface MyBill {
   to_settle?: number;
   /** Who added you (their name on the bill). */
   owner_name?: string | null;
+  /** The sender's username (bills shared with you). */
+  owner_username?: string | null;
   /** Settled in another currency: the converted total and your converted share. */
   fx_currency?: string | null;
   fx_total_cents?: number | null;
@@ -150,5 +156,6 @@ export interface BillDetail {
 export interface Friend {
   id: string;
   name: string;
+  username?: string | null;
   avatarUrl?: string | null;
 }

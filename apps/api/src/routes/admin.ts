@@ -21,6 +21,7 @@ import {
 } from '../lib/pricing';
 import { serviceClient } from '../lib/supabase';
 import { stopRenewal } from './billing';
+import { loadAdSettings, PLACEMENTS } from './ads';
 
 const Reason = z.string().trim().min(3).max(500);
 
@@ -205,6 +206,79 @@ export function adminRoutes() {
       ip_hash: c.get('ipHash'),
     });
     const { error } = await svc.from('scan_limits').upsert(rows, { onConflict: 'platform,tier' });
+    if (error) throw new ApiError(500, 'database_error');
+    return c.json({ ok: true });
+  });
+
+  // ---- Ads for free and guest users (Zyra's model)
+  app.get('/ads', requireAdmin(['owner', 'support', 'compliance', 'viewer']), async (c) => {
+    const svc = serviceClient(c.env);
+    const since = new Date(Date.now() - 29 * 86_400_000).toISOString().slice(0, 10);
+    const [settings, impressions, consents] = await Promise.all([
+      loadAdSettings(c.env),
+      svc.from('ad_impressions_daily').select('day, placement, tier, count').gte('day', since),
+      svc
+        .from('ad_consents')
+        .select('personalised')
+        .gte('created_at', new Date(Date.now() - 30 * 86_400_000).toISOString())
+        .limit(50_000),
+    ]);
+    const rows = (consents.data ?? []) as { personalised: boolean }[];
+    return c.json({
+      settings,
+      impressions: impressions.data ?? [],
+      consent: { total: rows.length, personalised: rows.filter((r) => r.personalised).length },
+    });
+  });
+
+  app.put('/ads', requireAdmin(['owner']), async (c) => {
+    const body = await parseJson(
+      c,
+      z.object({
+        enabled: z.boolean(),
+        perSession: z.number().int().min(0).max(6),
+        placements: z.array(z.enum(PLACEMENTS)).max(PLACEMENTS.length),
+        network: z.boolean(),
+        client: z
+          .string()
+          .trim()
+          .regex(/^ca-pub-[0-9]{10,20}$/)
+          .nullable(),
+        slots: z.partialRecord(z.enum(PLACEMENTS), z.string().regex(/^[0-9]{6,20}$/)),
+        askAgain: z.boolean().default(false),
+        reason: Reason,
+      }),
+    );
+    if (body.network && !body.client) throw new ApiError(400, 'adsense_client_required');
+    const current = await loadAdSettings(c.env);
+    const user = c.get('user');
+    await audit(c.env, {
+      actor_id: user.id,
+      actor_role: c.get('adminRole'),
+      action: 'ads.update',
+      target_type: 'ad_settings',
+      target_id:
+        `on=${body.enabled},n=${body.perSession},net=${body.network}${body.askAgain ? ',ask' : ''}`.slice(
+          0,
+          80,
+        ),
+      reason: body.reason,
+      ip_hash: c.get('ipHash'),
+    });
+    const { error } = await serviceClient(c.env)
+      .from('ad_settings')
+      .update({
+        enabled: body.enabled,
+        impressions_per_session: body.perSession,
+        placements: [...new Set(body.placements)],
+        network_enabled: body.network,
+        adsense_client: body.client,
+        adsense_slots: body.slots,
+        consent_version: current.consent_version + (body.askAgain ? 1 : 0),
+        updated_by: user.id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', true);
     if (error) throw new ApiError(500, 'database_error');
     return c.json({ ok: true });
   });

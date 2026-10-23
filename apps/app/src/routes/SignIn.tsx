@@ -213,21 +213,23 @@ export function SignIn({ mode = 'signin', intro }: { mode?: 'signin' | 'signup';
           label="Welcome to your account"
           actions={
             <>
-              <button
-                type="button"
-                className="z-btn z-btn--block z-btn--lg"
-                onClick={importBills}
-                disabled={busy}
-              >
-                {busy ? 'Moving…' : 'Move to my account'}
-              </button>
-              <button
-                type="button"
-                className="z-btn z-btn--block z-btn--soft z-btn--lg"
-                onClick={() => navigate(next, { replace: true })}
-              >
-                Keep them on this phone
-              </button>
+              <div className="btn-pair">
+                <button
+                  type="button"
+                  className="z-btn z-btn--block z-btn--soft z-btn--lg"
+                  onClick={() => navigate(next, { replace: true })}
+                >
+                  Keep on phone
+                </button>
+                <button
+                  type="button"
+                  className="z-btn z-btn--block z-btn--lg"
+                  onClick={importBills}
+                  disabled={busy}
+                >
+                  {busy ? 'Moving…' : 'Move to account'}
+                </button>
+              </div>
             </>
           }
         >

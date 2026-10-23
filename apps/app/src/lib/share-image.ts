@@ -43,16 +43,13 @@ const SERIF = '"Instrument Serif", "Times New Roman", serif';
 const ACCENT = '#A04A2A';
 const GOOD = { bg: '#E4EBE0', ink: '#3F5A43' };
 
-const FRACTIONS: Record<number, string> = { 2: '½', 3: '⅓', 4: '¼', 5: '⅕', 6: '⅙', 8: '⅛' };
-
 export function firstName(name: string): string {
   return (name.trim().split(/\s+/)[0] ?? name).slice(0, 16);
 }
 
-function itemLabel(name: string, sharedBy: number): string {
-  const short = name.length > 26 ? `${name.slice(0, 25)}…` : name;
-  if (sharedBy <= 1) return short;
-  return `${short} ${FRACTIONS[sharedBy] ?? `1/${sharedBy}`}`;
+/** Item name as shown on the image (no share fraction: the amount already is this person's part). */
+function itemLabel(name: string): string {
+  return name.length > 26 ? `${name.slice(0, 25)}…` : name;
 }
 
 function longDate(iso: string | null): string {
@@ -327,7 +324,7 @@ function paper(
       ? [[`Equal share of ${formatAmount(input.totalCents, cur)}`, formatAmount(share.shareCents, cur)]]
       : [
           ...share.lines.map(
-            (l) => [itemLabel(l.name || 'Item', l.sharedBy), formatAmount(l.cents, cur)] as [string, string],
+            (l) => [itemLabel(l.name || 'Item'), formatAmount(l.cents, cur)] as [string, string],
           ),
           ...(share.adjustmentsCents !== 0
             ? [

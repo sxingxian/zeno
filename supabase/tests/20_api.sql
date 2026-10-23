@@ -139,4 +139,20 @@ do $$ begin
 exception when check_violation then raise notice 'ok - a conversion is all or nothing';
 end $$;
 
+-- usernames: lower-case letters and digits, 5 to 20, unique
+update public.profiles set username = 'alicia88' where id = '00000000-0000-0000-0000-00000000000a';
+do $$ begin
+  update public.profiles set username = 'alicia88' where id = '00000000-0000-0000-0000-00000000000b';
+  raise exception 'FAILED: duplicate username';
+exception when unique_violation then raise notice 'ok - usernames are unique';
+end $$;
+do $$ begin
+  update public.profiles set username = 'Ben_T' where id = '00000000-0000-0000-0000-00000000000b';
+  raise exception 'FAILED: symbol in username';
+exception when check_violation then raise notice 'ok - usernames have no symbols or capitals';
+end $$;
+select public.record_ad_impression('history', 'guest');
+select public.record_ad_impression('history', 'guest');
+select pg_temp.ok((select count from public.ad_impressions_daily where placement = 'history' and tier = 'guest') = 2, 'ad impressions are counted per day');
+
 rollback;

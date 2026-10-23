@@ -247,16 +247,18 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
 
         {bill.isOwner ? (
           <div className="z-stack">
-            <button type="button" className="z-btn z-btn--block" onClick={() => edit('/share')}>
-              <Icon name="share" /> Share again
-            </button>
-            <button
-              type="button"
-              className="z-btn z-btn--block z-btn--ghost"
-              onClick={() => setConfirmDelete(true)}
-            >
-              <Icon name="trash" /> Delete bill
-            </button>
+            <div className="btn-pair">
+              <button
+                type="button"
+                className="z-btn z-btn--block z-btn--ghost"
+                onClick={() => setConfirmDelete(true)}
+              >
+                Delete bill
+              </button>
+              <button type="button" className="z-btn z-btn--block" onClick={() => edit('/share')}>
+                <Icon name="share" /> Share again
+              </button>
+            </div>
           </div>
         ) : (
           me?.invite_status === 'accepted' && (
@@ -284,28 +286,30 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
       <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Delete this bill?">
         <div className="z-stack">
           <p>It’s removed for everyone on it, including people who accepted it. This can’t be undone.</p>
-          <button
-            type="button"
-            className="z-btn z-btn--block z-btn--danger"
-            onClick={async () => {
-              try {
-                await api.del(`/v1/bills/${b.id}`);
-                navigate(back, { replace: true });
-              } catch (e) {
-                setConfirmDelete(false);
-                setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
-              }
-            }}
-          >
-            Delete bill
-          </button>
-          <button
-            type="button"
-            className="z-btn z-btn--block z-btn--ghost"
-            onClick={() => setConfirmDelete(false)}
-          >
-            Keep it
-          </button>
+          <div className="btn-pair">
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--ghost"
+              onClick={() => setConfirmDelete(false)}
+            >
+              Keep it
+            </button>
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--danger"
+              onClick={async () => {
+                try {
+                  await api.del(`/v1/bills/${b.id}`);
+                  navigate(back, { replace: true });
+                } catch (e) {
+                  setConfirmDelete(false);
+                  setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
+                }
+              }}
+            >
+              Delete bill
+            </button>
+          </div>
         </div>
       </Sheet>
 
@@ -341,7 +345,7 @@ function LinkSheet({
       .catch(() => setFriends([]));
   }, [participantId]);
 
-  async function link(body: { friendId: string } | { email: string }) {
+  async function link(body: { friendId: string } | { email: string } | { username: string }) {
     setError(null);
     try {
       await api.post(`/v1/bills/${billId}/participants/${participantId}/link`, body);
@@ -370,7 +374,10 @@ function LinkSheet({
                   <li key={f.id}>
                     <button type="button" className="friend-row" onClick={() => link({ friendId: f.id })}>
                       <Avatar name={f.name} colourIndex={1} size={32} src={f.avatarUrl} />
-                      <span>{f.name}</span>
+                      <span>
+                        {f.name}
+                        {f.username && <span className="z-muted small"> @{f.username}</span>}
+                      </span>
                       <span className="push z-muted small">Send request</span>
                     </button>
                   </li>
@@ -381,18 +388,21 @@ function LinkSheet({
               className="z-stack"
               onSubmit={(e) => {
                 e.preventDefault();
-                const em = email.trim().toLowerCase();
-                if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) link({ email: em });
-                else setError('Enter a valid email.');
+                const v = email.trim().toLowerCase();
+                const handle = v.replace(/^@/, '');
+                if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) link({ email: v });
+                else if (/^[a-z0-9]{5,20}$/.test(handle)) link({ username: handle });
+                else setError('Enter a Zeno username or an email address.');
               }}
             >
               <label className="z-field" htmlFor="link-email">
-                Or invite by email
+                Or add by username or email
                 <input
                   id="link-email"
                   className="z-input"
-                  type="email"
+                  type="text"
                   inputMode="email"
+                  placeholder="@username or name@example.com"
                   autoCapitalize="none"
                   maxLength={254}
                   value={email}
@@ -400,7 +410,8 @@ function LinkSheet({
                 />
               </label>
               <p className="z-muted small">
-                We don’t say whether an email has an account. If it doesn’t, they get an invite to join.
+                A username sends them a request straight away. We don’t say whether an email has an account;
+                if it doesn’t, they get an invite to join.
               </p>
               <ErrorNote message={error} />
               <button className="z-btn z-btn--block">Send request</button>
@@ -536,19 +547,21 @@ export function LocalBillDetail() {
             ))}
           </ul>
         </section>
-        <button type="button" className="z-btn z-btn--block" onClick={() => open('/share')}>
-          <Icon name="share" /> Share or mark paid
-        </button>
-        <button
-          type="button"
-          className="z-btn z-btn--block z-btn--ghost"
-          onClick={async () => {
-            await deleteLocalBill(bill.id);
-            navigate('/history', { replace: true });
-          }}
-        >
-          <Icon name="trash" /> Delete from this phone
-        </button>
+        <div className="btn-pair">
+          <button
+            type="button"
+            className="z-btn z-btn--block z-btn--ghost"
+            onClick={async () => {
+              await deleteLocalBill(bill.id);
+              navigate('/history', { replace: true });
+            }}
+          >
+            Delete from phone
+          </button>
+          <button type="button" className="z-btn z-btn--block" onClick={() => open('/share')}>
+            <Icon name="share" /> Share
+          </button>
+        </div>
       </main>
     </div>
   );

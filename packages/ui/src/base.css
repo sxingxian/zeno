@@ -73,8 +73,10 @@ h3 {
 a {
   color: inherit;
 }
-a:hover {
-  color: var(--z-accent);
+@media (hover: hover) {
+  a:hover {
+    color: var(--z-accent);
+  }
 }
 
 :focus-visible {
@@ -115,9 +117,11 @@ a:hover {
     transform 150ms var(--z-ease),
     opacity 150ms;
 }
-.z-btn:hover {
-  color: var(--z-on-primary);
-  opacity: 0.92;
+@media (hover: hover) {
+  .z-btn:hover {
+    color: var(--z-on-primary);
+    opacity: 0.92;
+  }
 }
 .z-btn:active {
   transform: scale(0.98);
@@ -136,15 +140,19 @@ a:hover {
   color: var(--z-ink);
   border: 1.5px solid var(--z-line-strong);
 }
-.z-btn--ghost:hover {
-  color: var(--z-ink);
+@media (hover: hover) {
+  .z-btn--ghost:hover {
+    color: var(--z-ink);
+  }
 }
 .z-btn--quiet {
   background: var(--z-surface);
   color: var(--z-ink);
 }
-.z-btn--quiet:hover {
-  color: var(--z-ink);
+@media (hover: hover) {
+  .z-btn--quiet:hover {
+    color: var(--z-ink);
+  }
 }
 .z-btn--danger {
   background: var(--z-warn-ink);
@@ -451,8 +459,10 @@ a:hover {
   text-underline-offset: 2px;
   cursor: pointer;
 }
-.z-link:hover {
-  color: var(--z-accent);
+@media (hover: hover) {
+  .z-link:hover {
+    color: var(--z-accent);
+  }
 }
 .z-code {
   font-family: var(--z-font-mono);
@@ -678,8 +688,10 @@ a:hover {
     border-color 0.15s var(--z-ease),
     box-shadow 0.15s var(--z-ease);
 }
-.z-dt-trigger:hover:not(:disabled) {
-  border-color: var(--z-ink-2);
+@media (hover: hover) {
+  .z-dt-trigger:hover:not(:disabled) {
+    border-color: var(--z-ink-2);
+  }
 }
 .z-dt-trigger[aria-expanded='true'] {
   border-color: var(--z-ink);
@@ -812,8 +824,10 @@ a:hover {
   color: var(--z-ink);
   cursor: pointer;
 }
-.z-cal-nav:hover:not(:disabled) {
-  background: var(--z-line);
+@media (hover: hover) {
+  .z-cal-nav:hover:not(:disabled) {
+    background: var(--z-line);
+  }
 }
 .z-cal-nav:disabled {
   opacity: 0.35;
@@ -853,8 +867,10 @@ a:hover {
   width: 44px;
   height: 44px;
 }
-.z-cal-day:hover:not(:disabled):not(.is-selected) {
-  background: var(--z-surface-2);
+@media (hover: hover) {
+  .z-cal-day:hover:not(:disabled):not(.is-selected) {
+    background: var(--z-surface-2);
+  }
 }
 .z-cal-day.is-outside {
   color: var(--z-muted);
@@ -937,8 +953,10 @@ a:hover {
   border-radius: 10px;
   margin: 0 5px;
 }
-.z-time-opt:hover {
-  color: var(--z-ink);
+@media (hover: hover) {
+  .z-time-opt:hover {
+    color: var(--z-ink);
+  }
 }
 .z-time-opt.is-selected {
   background: var(--z-primary);
@@ -1019,8 +1037,10 @@ a:hover {
   font: 600 13.5px var(--z-font-body);
   cursor: pointer;
 }
-.z-dt-chip:hover {
-  background: var(--z-line);
+@media (hover: hover) {
+  .z-dt-chip:hover {
+    background: var(--z-line);
+  }
 }
 .z-dt-chip--quiet {
   background: transparent;
@@ -1065,4 +1085,34 @@ a:hover {
   border: 2px solid currentColor;
   border-right-color: transparent;
   animation: z-spin 0.8s linear infinite;
+}
+
+/* A main action with a second choice: side by side, main action on the right. */
+.btn-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+}
+.btn-pair > .z-btn {
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* No grey flash on tap (mobile browsers); hover looks only apply to real pointers (see @media (hover: hover)). */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+a,
+label,
+summary,
+[role='button'],
+[role='tab'],
+[role='radio'],
+[role='checkbox'] {
+  -webkit-tap-highlight-color: transparent;
 }

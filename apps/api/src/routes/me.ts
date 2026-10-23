@@ -8,6 +8,7 @@ import { burst } from '../lib/limits';
 import { modeForUser } from '../lib/pricing';
 import { AVATAR_BUCKET, AVATAR_MAX_BYTES, newAvatarPath, removeAvatars, signAvatars } from '../lib/avatars';
 import { sniffImage } from '../ocr/workers-ai';
+import { findByUsername, isReserved, normaliseUsername } from '../lib/usernames';
 import { serviceClient, userClient } from '../lib/supabase';
 import { effectiveTier, loadEntitlement } from '../lib/tier';
 import { cancelForDeletion, stopRenewal } from './billing';
@@ -27,7 +28,7 @@ export function meRoutes() {
     const [profile, entitlement] = await Promise.all([
       userClient(c.env, user.token)
         .from('profiles')
-        .select('display_name, friend_code, currency, theme, app_icon, report_opt_in, avatar_path')
+        .select('display_name, friend_code, currency, theme, app_icon, report_opt_in, avatar_path, username')
         .eq('id', user.id)
         .maybeSingle(),
       loadEntitlement(c.env, user.id),
@@ -71,6 +72,7 @@ export function meRoutes() {
           theme: z.enum(['system', 'light', 'dark']),
           appIcon: z.string().regex(/^[a-zA-Z]{2,20}$/),
           reportOptIn: z.boolean(),
+          username: z.string().max(40),
         })
         .partial(),
     );
@@ -80,9 +82,35 @@ export function meRoutes() {
     if (body.theme !== undefined) patch.theme = body.theme;
     if (body.appIcon !== undefined) patch.app_icon = body.appIcon;
     if (body.reportOptIn !== undefined) patch.report_opt_in = body.reportOptIn;
-    const { error } = await userClient(c.env, user.token).from('profiles').update(patch).eq('id', user.id);
-    if (error) throw new ApiError(500, 'database_error');
+    if (Object.keys(patch).length) {
+      const { error } = await userClient(c.env, user.token).from('profiles').update(patch).eq('id', user.id);
+      if (error) throw new ApiError(500, 'database_error');
+    }
+    if (body.username !== undefined) {
+      // Not in the users' column grant: checked and written here.
+      const username = normaliseUsername(body.username);
+      if (!username) throw new ApiError(400, 'username_invalid');
+      if (isReserved(username)) throw new ApiError(409, 'username_taken');
+      const { error } = await serviceClient(c.env).from('profiles').update({ username }).eq('id', user.id);
+      if (error) {
+        if (error.code === '23505') throw new ApiError(409, 'username_taken');
+        throw new ApiError(500, 'database_error');
+      }
+    }
     return c.json({ ok: true });
+  });
+
+  /** Is this username free? (while choosing your own) */
+  app.get('/username/:u', requireUser(), burst('API_BURST'), async (c) => {
+    const user = c.get('user');
+    const username = normaliseUsername(c.req.param('u'));
+    if (!username) return c.json({ available: false, reason: 'invalid' });
+    if (isReserved(username)) return c.json({ available: false, reason: 'taken' });
+    const found = await findByUsername(c.env, username);
+    return c.json({
+      available: !found || found.id === user.id,
+      reason: found && found.id !== user.id ? 'taken' : null,
+    });
   });
 
   /** PDPA access request, self-service: a JSON copy of everything Zeno holds about you. */

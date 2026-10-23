@@ -1,6 +1,6 @@
 {
   // Zeno PWA · https://zenoapp.midnightpoetry.studio
-  // Static assets only. Deployed by Cloudflare Workers Builds from the repository root:
+  // Static assets plus a small Worker for page headers and /ads.txt. Deployed by Cloudflare Workers Builds from the repository root:
   //   build:  pnpm install --frozen-lockfile && pnpm turbo run build --filter=@zeno/app
   //   deploy: pnpm --filter @zeno/app exec wrangler deploy
   // Build variables (dashboard > Settings > Build > Variables):
@@ -13,9 +13,24 @@
   "keep_vars": true,
   "observability": { "enabled": true },
   "routes": [{ "pattern": "zenoapp.midnightpoetry.studio", "custom_domain": true }],
+  // Pages (not files) go through worker/index.ts for their security policy and /ads.txt.
+  "main": "./worker/index.ts",
+  "vars": { "API_URL": "https://zenoapi.midnightpoetry.studio" },
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "html_handling": "auto-trailing-slash"
-  }
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": [
+      "/*",
+      "!/assets/*",
+      "!/icons/*",
+      "!/*.png",
+      "!/*.svg",
+      "!/*.ico",
+      "!/*.webmanifest",
+      "!/sw.js",
+      "!/workbox-*",
+    ],
+  },
 }

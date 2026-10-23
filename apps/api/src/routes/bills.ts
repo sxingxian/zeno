@@ -18,6 +18,7 @@ import { ApiError, badRequest, notFound, parseJson, parseQuery } from '../lib/ht
 import { burst } from '../lib/limits';
 import { serviceClient, userClient } from '../lib/supabase';
 import { avatarsFor } from '../lib/avatars';
+import { findByUsername, normaliseUsername, usernamesFor } from '../lib/usernames';
 
 const ParticipantInput = z.object({
   /** Existing participant id when editing a saved bill (keeps links and invites). */
@@ -244,7 +245,14 @@ export function billRoutes() {
     if (q.before) query = query.lt('created_at', q.before);
     const { data, error } = await query;
     if (error) rpcError(error);
-    return c.json({ bills: data });
+    // Requests show who sent them by username too.
+    const others = (data ?? []).filter((b) => !b.is_owner).map((b) => b.owner_id as string);
+    const names = await usernamesFor(c.env, others);
+    return c.json({
+      bills: (data ?? []).map((b) =>
+        b.is_owner ? b : { ...b, owner_username: names.get(b.owner_id) ?? null },
+      ),
+    });
   });
 
   app.post('/', async (c) => {
@@ -342,6 +350,7 @@ export function billRoutes() {
       c,
       z.union([
         z.object({ friendId: z.string().uuid() }),
+        z.object({ username: z.string().trim().max(40) }),
         z.object({ email: z.string().trim().email().max(254) }),
       ]),
     );
@@ -365,20 +374,30 @@ export function billRoutes() {
         : formatMoney(Number(participant.share_cents), bill.currency);
     const place = bill.merchant || 'a bill';
 
-    if ('friendId' in body) {
-      // Friends already know each other's accounts, so link straight away (still pending their accept).
-      if (body.friendId === user.id) throw badRequest('cannot_link_self');
-      const [a, b] = [user.id, body.friendId].sort();
-      const { data: f } = await svc
-        .from('friendships')
-        .select('user_a')
-        .eq('user_a', a!)
-        .eq('user_b', b!)
-        .maybeSingle();
-      if (!f) throw notFound('not_a_friend');
+    if ('friendId' in body || 'username' in body) {
+      // Friends and usernames point at a known account, so link straight away (still pending their accept).
+      let target: string;
+      if ('friendId' in body) {
+        target = body.friendId;
+        if (target === user.id) throw badRequest('cannot_link_self');
+        const [a, b] = [user.id, target].sort();
+        const { data: f } = await svc
+          .from('friendships')
+          .select('user_a')
+          .eq('user_a', a!)
+          .eq('user_b', b!)
+          .maybeSingle();
+        if (!f) throw notFound('not_a_friend');
+      } else {
+        const username = normaliseUsername(body.username);
+        const found = username ? await findByUsername(c.env, username) : null;
+        if (!found) throw notFound('username_not_found');
+        target = found.id;
+        if (target === user.id) throw badRequest('cannot_link_self');
+      }
       const { error } = await svc
         .from('bill_participants')
-        .update({ user_id: body.friendId, invite_status: 'pending' })
+        .update({ user_id: target, invite_status: 'pending' })
         .eq('id', pid)
         .is('user_id', null);
       if (error) {
@@ -386,7 +405,7 @@ export function billRoutes() {
         if (error.code === '23505') throw new ApiError(409, 'already_on_bill');
         throw new ApiError(500, 'database_error');
       }
-      const { data: u } = await svc.auth.admin.getUserById(body.friendId);
+      const { data: u } = await svc.auth.admin.getUserById(target);
       const email = u.user?.email ?? null;
       if (email) {
         c.executionCtx.waitUntil(
@@ -445,8 +464,23 @@ export function participantRoutes() {
   const app = new Hono<AppEnv>();
   // Mounted at /v1, so scope the middleware to these paths only (a '*' here
   // would also run on /v1/webhooks, /v1/admin and everything else).
-  for (const path of ['/participants/*', '/invites/*', '/friends'])
+  for (const path of ['/participants/*', '/invites/*', '/friends', '/people/*'])
     app.use(path, requireUser(), burst('API_BURST'));
+
+  /**
+   * Find someone by their exact username, to add them to a bill. Only the
+   * display name comes back (no id, email or photo), so the person can be
+   * confirmed without revealing more.
+   */
+  app.get('/people/:username', async (c) => {
+    const user = c.get('user');
+    if (user.isAnonymous) throw new ApiError(403, 'account_required');
+    await assertMfa(c.env, user);
+    const username = normaliseUsername(c.req.param('username'));
+    const found = username ? await findByUsername(c.env, username) : null;
+    if (!found || found.id === user.id) throw notFound(found ? 'cannot_link_self' : 'username_not_found');
+    return c.json({ username: found.username, name: found.display_name ?? found.username });
+  });
 
   app.post('/participants/:pid/respond', async (c) => {
     const pid = z.string().uuid().parse(c.req.param('pid'));
@@ -511,13 +545,14 @@ export function participantRoutes() {
     const ids = (rows ?? []).map((r) => (r.user_a === user.id ? r.user_b : r.user_a));
     if (ids.length === 0) return c.json({ friends: [] });
     const [{ data: profiles }, avatars] = await Promise.all([
-      serviceClient(c.env).from('profiles').select('id, display_name').in('id', ids),
+      serviceClient(c.env).from('profiles').select('id, display_name, username').in('id', ids),
       avatarsFor(c.env, ids),
     ]);
     return c.json({
       friends: (profiles ?? []).map((p) => ({
         id: p.id,
         name: p.display_name ?? 'Zeno friend',
+        username: p.username ?? null,
         avatarUrl: avatars.get(p.id) ?? null,
       })),
     });

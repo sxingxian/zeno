@@ -511,6 +511,167 @@ describe('profile photos', () => {
   });
 });
 
+describe('usernames', () => {
+  const ME = '00000000-0000-0000-0000-00000000000a';
+  async function req(path: string, init: RequestInit = {}, claims: Record<string, unknown> = {}) {
+    return createApp().request(
+      path,
+      {
+        ...init,
+        headers: { Authorization: `Bearer ${await token(claims)}`, 'Content-Type': 'application/json' },
+      },
+      env(),
+      ctx,
+    );
+  }
+  it('checks and saves a username, refusing symbols, reserved and taken names', async () => {
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    routes['GET /rest/v1/profiles'] = (url) =>
+      url.searchParams.get('username') === 'eq.bentan88'
+        ? { id: 'other', display_name: 'Ben', username: 'bentan88' }
+        : null;
+    expect(await (await req('/v1/me/username/bentan88')).json()).toMatchObject({ available: false });
+    expect(await (await req('/v1/me/username/alicia88')).json()).toMatchObject({ available: true });
+    expect(await (await req('/v1/me/username/zenoadmin')).json()).toMatchObject({ available: false });
+    expect(await (await req('/v1/me/username/ab_cd!')).json()).toMatchObject({ available: false });
+
+    let saved: unknown = null;
+    routes['PATCH /rest/v1/profiles'] = (_u, init) => {
+      saved = JSON.parse(String(init.body));
+      return null;
+    };
+    const ok = await req('/v1/me', { method: 'PATCH', body: JSON.stringify({ username: '@Alicia88' }) });
+    expect(ok.status).toBe(200);
+    expect(saved).toEqual({ username: 'alicia88' });
+    const bad = await req('/v1/me', { method: 'PATCH', body: JSON.stringify({ username: 'al' }) });
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toMatchObject({ error: 'username_invalid' });
+    const reserved = await req('/v1/me', { method: 'PATCH', body: JSON.stringify({ username: 'support' }) });
+    expect(reserved.status).toBe(409);
+  });
+
+  it('finds people by exact username, showing only their name', async () => {
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    routes['GET /rest/v1/profiles'] = (url) =>
+      url.searchParams.get('username') === 'eq.danlim88'
+        ? { id: 'd', display_name: 'Daniel Lim', username: 'danlim88' }
+        : url.searchParams.get('username') === 'eq.alicia88'
+          ? { id: ME, display_name: 'Alicia', username: 'alicia88' }
+          : null;
+    const found = await req('/v1/people/DanLim88');
+    expect(found.status).toBe(200);
+    expect(await found.json()).toEqual({ username: 'danlim88', name: 'Daniel Lim' });
+    expect((await req('/v1/people/nobody99')).status).toBe(404);
+    expect((await req('/v1/people/alicia88')).status).toBe(404);
+    expect((await req('/v1/people/danlim88', {}, { is_anonymous: true })).status).toBe(403);
+  });
+});
+
+describe('ads', () => {
+  const settings = {
+    enabled: true,
+    impressions_per_session: 2,
+    placements: ['history', 'share'],
+    network_enabled: false,
+    adsense_client: 'ca-pub-1234567890123456',
+    adsense_slots: { history: '1234567890' },
+    consent_version: 3,
+  };
+  it('publishes the config without the publisher ID while the network is off', async () => {
+    routes['GET /rest/v1/ad_settings'] = () => settings;
+    const res = await createApp().request('/v1/ads/config', {}, env(), ctx);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      enabled: true,
+      perSession: 2,
+      placements: ['history', 'share'],
+      network: false,
+      client: null,
+      slots: {},
+      consentVersion: 3,
+    });
+    routes['GET /rest/v1/ad_settings'] = () => ({ ...settings, network_enabled: true });
+    const on = (await (await createApp().request('/v1/ads/config', {}, env(), ctx)).json()) as {
+      client: string;
+    };
+    expect(on.client).toBe('ca-pub-1234567890123456');
+  });
+
+  it('counts impressions for free and guest users only', async () => {
+    const counted: string[] = [];
+    routes['POST /rest/v1/rpc/record_ad_impression'] = (_u, init) => {
+      counted.push(String(init.body));
+      return null;
+    };
+    routes['GET /rest/v1/entitlements'] = () => ({
+      tier: 'free',
+      status: 'active',
+      source: null,
+      current_period_end: null,
+    });
+    const post = async (claims: Record<string, unknown>) =>
+      createApp().request(
+        '/v1/ads/impression',
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${await token(claims)}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ placement: 'history' }),
+        },
+        env(),
+        ctx,
+      );
+    expect((await post({ is_anonymous: true })).status).toBe(204);
+    expect((await post({})).status).toBe(204);
+    routes['GET /rest/v1/entitlements'] = () => ({
+      tier: 'paid',
+      status: 'active',
+      source: 'stripe',
+      current_period_end: '2099-01-01T00:00:00Z',
+    });
+    expect((await post({})).status).toBe(204);
+    expect(counted.map((b) => JSON.parse(b).p_tier)).toEqual(['guest', 'free']);
+  });
+
+  it('lets only owners change ad settings, with a reason, and needs a publisher ID for AdSense', async () => {
+    routes['GET /rest/v1/admin_roles'] = () => ({ role: 'owner' });
+    routes['POST /rest/v1/audit_log'] = () => null;
+    routes['GET /rest/v1/ad_settings'] = () => settings;
+    let saved: Record<string, unknown> | null = null;
+    routes['PATCH /rest/v1/ad_settings'] = (_u, init) => {
+      saved = JSON.parse(String(init.body));
+      return null;
+    };
+    const put = async (body: Record<string, unknown>) =>
+      createApp().request(
+        '/v1/admin/ads',
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${await token({ sub: '00000000-0000-0000-0000-0000000000ff', aal: 'aal2' })}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        },
+        env(),
+        ctx,
+      );
+    const base = {
+      enabled: true,
+      perSession: 1,
+      placements: ['history'],
+      network: false,
+      client: null,
+      slots: {},
+      reason: 'Launch ads',
+    };
+    expect((await put({ ...base, network: true })).status).toBe(400);
+    const ok = await put({ ...base, askAgain: true });
+    expect(ok.status).toBe(200);
+    expect(saved).toMatchObject({ enabled: true, impressions_per_session: 1, consent_version: 4 });
+    expect((await put({ ...base, reason: '' })).status).toBe(400);
+  });
+});
+
 describe('reports', () => {
   it('neutralises spreadsheet formulas in CSV', () => {
     const csv = toCsv([

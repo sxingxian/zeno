@@ -20,6 +20,7 @@ import {
 } from './routes/Settings';
 import { Share } from './routes/Share';
 import { EmailConfirmed, SignIn } from './routes/SignIn';
+import { ChooseUsername } from './routes/ChooseUsername';
 import { Split } from './routes/Split';
 import { Welcome } from './routes/Welcome';
 
@@ -79,6 +80,9 @@ function AppRoutes() {
       </Routes>
     );
   }
+
+  // Every account picks a username once (new accounts after their first sign-in, existing ones on their next visit).
+  if (signedIn && me && !me.guest && me.profile && !me.profile.username) return <ChooseUsername />;
 
   if (desktop) {
     if (signedIn && me?.tier === 'paid') {

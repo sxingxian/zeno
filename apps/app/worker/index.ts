@@ -1,0 +1,135 @@
+/**
+ * Zeno PWA Worker (zenoapp.midnightpoetry.studio), in front of the static app.
+ *
+ * Pages get their Content-Security-Policy here, per request: the strict
+ * first-party policy normally, and Google's nonce-based policy for AdSense
+ * only while the ad network is switched on in the admin portal (a fresh nonce
+ * is added to every <script>). It also serves /ads.txt while the network is on.
+ * Everything else is the static build, with headers from public/_headers.
+ */
+interface Env {
+  ASSETS: Fetcher;
+  /** The Zeno API, e.g. https://zenoapi.midnightpoetry.studio */
+  API_URL: string;
+}
+
+interface AdState {
+  network: boolean;
+  client: string | null;
+}
+
+const TURNSTILE = 'https://challenges.cloudflare.com';
+
+/** The ad network switch, from the API's public config (edge-cached for 5 minutes). */
+async function adState(env: Env): Promise<AdState> {
+  try {
+    const res = await fetch(`${env.API_URL.replace(/\/$/, '')}/v1/ads/config`, {
+      headers: { Accept: 'application/json' },
+      cf: { cacheTtl: 300, cacheEverything: true },
+    } as RequestInit);
+    if (!res.ok) return { network: false, client: null };
+    const body = (await res.json()) as { network?: boolean; client?: string | null };
+    const client =
+      typeof body.client === 'string' && /^ca-pub-[0-9]{10,20}$/.test(body.client) ? body.client : null;
+    return { network: !!body.network && !!client, client };
+  } catch {
+    return { network: false, client: null };
+  }
+}
+
+export function csp(env: Env, ads: AdState, nonce: string): string {
+  const api = env.API_URL.replace(/\/$/, '');
+  const base = [
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "media-src 'self' blob:",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    'upgrade-insecure-requests',
+  ];
+  if (!ads.network) {
+    return [
+      "default-src 'self'",
+      `script-src 'self' ${TURNSTILE}`,
+      "style-src 'self'",
+      "img-src 'self' data: blob: https://*.supabase.co",
+      "font-src 'self'",
+      `connect-src 'self' ${api} https://*.supabase.co wss://*.supabase.co ${TURNSTILE}`,
+      `frame-src ${TURNSTILE}`,
+      ...base,
+    ].join('; ');
+  }
+  // Google's strict CSP for AdSense (support.google.com/adsense/answer/16283098). 'unsafe-inline' and https:
+  // are ignored by modern browsers when a nonce and 'strict-dynamic' are present; they only help very old ones.
+  return [
+    "default-src 'self'",
+    `script-src 'nonce-${nonce}' 'strict-dynamic' 'unsafe-eval' 'unsafe-inline' https:`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' https:",
+    `connect-src 'self' ${api} https://*.supabase.co wss://*.supabase.co https:`,
+    'frame-src https:',
+    ...base,
+  ].join('; ');
+}
+
+function nonce(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  return btoa(String.fromCharCode(...b));
+}
+
+class NonceScripts {
+  constructor(private readonly n: string) {}
+  element(el: Element) {
+    el.setAttribute('nonce', this.n);
+  }
+}
+
+const PAGE_HEADERS: Record<string, string> = {
+  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cache-Control': 'no-cache',
+};
+
+export default {
+  async fetch(request, env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === '/ads.txt') {
+      const ads = await adState(env);
+      if (!ads.network || !ads.client) return new Response('Not found', { status: 404 });
+      return new Response(`google.com, ${ads.client.replace(/^ca-/, '')}, DIRECT, f08c47fec0942fa0\n`, {
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+      });
+    }
+
+    let res = await env.ASSETS.fetch(request);
+    // App routes (/history, /bills/…) are handled in the browser: serve the app shell.
+    if (
+      res.status === 404 &&
+      request.method === 'GET' &&
+      (request.headers.get('Accept') ?? '').includes('text/html')
+    ) {
+      res = await env.ASSETS.fetch(new Request(new URL('/', url), request));
+    }
+    if (!(res.headers.get('Content-Type') ?? '').includes('text/html')) return res;
+
+    const ads = await adState(env);
+    const n = nonce();
+    const out = ads.network
+      ? new HTMLRewriter()
+          .on('script', new NonceScripts(n))
+          .on('link[rel="modulepreload"]', new NonceScripts(n))
+          .transform(res)
+      : res;
+    const headers = new Headers(out.headers);
+    for (const [k, v] of Object.entries(PAGE_HEADERS)) headers.set(k, v);
+    headers.set('Content-Security-Policy', csp(env, ads, n));
+    return new Response(out.body, { status: out.status, statusText: out.statusText, headers });
+  },
+} satisfies ExportedHandler<Env>;

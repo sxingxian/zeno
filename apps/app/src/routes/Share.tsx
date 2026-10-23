@@ -10,6 +10,7 @@ import { config } from '../lib/config';
 import { downloadBlob } from '../lib/format';
 import { saveLocalBill } from '../lib/guest-store';
 import { useMyAvatar, useSession } from '../lib/session';
+import { AdSlot, ConsentBanner } from '../lib/ads';
 import {
   renderShareImage,
   shareCaption,
@@ -47,7 +48,7 @@ export async function saveDraft(
   const warnings: string[] = [];
   const toLink = draft.people
     .map((p, i) => ({ p, i }))
-    .filter(({ p }) => !p.linked && (p.friendId || p.email));
+    .filter(({ p }) => !p.linked && (p.friendId || p.username || p.email));
   if (toLink.length > 0) {
     const detail = await api.get<BillDetail>(`/v1/bills/${id}`);
     for (const { p, i } of toLink) {
@@ -56,7 +57,7 @@ export async function saveDraft(
       try {
         await api.post(
           `/v1/bills/${id}/participants/${pid}/link`,
-          p.friendId ? { friendId: p.friendId } : { email: p.email },
+          p.friendId ? { friendId: p.friendId } : p.username ? { username: p.username } : { email: p.email },
         );
       } catch (e) {
         const code = e instanceof ApiRequestError ? e.code : 'network';
@@ -326,6 +327,8 @@ export function Share() {
           No payment details are shared. People settle their own way, then you mark them paid.
           {signedIn ? ' Done saves the bill and sends any requests.' : ' Done saves the bill on this phone.'}
         </p>
+        <AdSlot placement="share" />
+        <ConsentBanner />
       </main>
       <div className="footer-cta">
         <button

@@ -58,6 +58,23 @@ do $$ begin
 exception when insufficient_privilege then raise notice 'ok - avatar_path is not writable by users';
 end $$;
 
+-- Usernames are set by the API only, and ads data is API-only
+do $$ begin
+  update public.profiles set username = 'stolenname' where id = '00000000-0000-0000-0000-00000000000a';
+  raise exception 'FAILED: user set username directly';
+exception when insufficient_privilege then raise notice 'ok - username is not writable by users';
+end $$;
+do $$ begin
+  perform 1 from public.ad_consents;
+  raise exception 'FAILED: user read ad consents';
+exception when insufficient_privilege then raise notice 'ok - ad consents are not readable by users';
+end $$;
+do $$ begin
+  perform public.record_ad_impression('history', 'free');
+  raise exception 'FAILED: user recorded an impression directly';
+exception when insufficient_privilege then raise notice 'ok - impressions are recorded by the API only';
+end $$;
+
 -- Clients can't write bills directly, not even the owner (no forged participants or shares)
 do $$ begin
   insert into public.bill_participants (bill_id, display_name, user_id, invite_status, share_cents)

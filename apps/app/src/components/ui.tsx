@@ -1,5 +1,5 @@
 import { Monkey } from '@zeno/ui';
-import { personColour } from '@zeno/tokens';
+import { personColour, personColourVar } from '@zeno/tokens';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from './Icon';
@@ -33,7 +33,7 @@ export function Avatar({
         width: size,
         height: size,
         fontSize: size * 0.53,
-        background: `var(--z-p${(colourIndex % 6) + 1})`,
+        background: personColourVar(colourIndex),
       }}
     >
       {showImg ? (
@@ -56,7 +56,7 @@ export function Avatar({
 }
 
 export function tintVar(colourIndex: number): string {
-  return `var(--z-p${(colourIndex % 6) + 1}-tint)`;
+  return personColourVar(colourIndex, true);
 }
 
 export { personColour };

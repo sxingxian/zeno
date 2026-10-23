@@ -95,3 +95,27 @@ export const CATEGORIES = [
   'Entertainment',
   'Other',
 ] as const;
+
+/**
+ * Capital letter at the start of each word, as people type ("alicia tan" →
+ * "Alicia Tan"). Other letters are left as typed, so "McDonald" survives.
+ */
+export function titleCase(s: string): string {
+  return s.replace(/(^|[\s\-'’])(\p{Ll})/gu, (_, sep: string, ch: string) => sep + ch.toLocaleUpperCase());
+}
+
+/** onChange for name fields: title-cases while keeping the caret where it was. */
+export function titleCaseInput(e: { target: HTMLInputElement }, set: (v: string) => void): void {
+  const el = e.target;
+  const next = titleCase(el.value);
+  if (next !== el.value) {
+    const { selectionStart, selectionEnd } = el;
+    el.value = next;
+    try {
+      el.setSelectionRange(selectionStart, selectionEnd);
+    } catch {
+      /* some input types don't support selection */
+    }
+  }
+  set(next);
+}

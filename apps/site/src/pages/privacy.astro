@@ -34,7 +34,7 @@ import { CONTACT_EMAIL } from '../data/site';
         <h2>What we collect</h2>
         <ul>
           <li>
-            <strong>Account:</strong> your email address, the name you choose to show, your profile photo if you
+            <strong>Account:</strong> your email address, the name and username you choose, your profile photo if you
             add one, and your settings. The photo is cropped and shrunk on your phone (removing location and
             camera details), stored privately in Singapore, and shown only to your Zeno friends and people on
             bills you share, through links that expire within hours. Removing it or deleting your account
@@ -85,8 +85,18 @@ import { CONTACT_EMAIL } from '../data/site';
         <p>
           People on a bill see that bill only. Our service providers process data for us under contract:
           Supabase (database and sign-in, Singapore region), Cloudflare (hosting and AI receipt reading),
-          Resend (email), and Stripe (payments). Some providers may process data outside Singapore; when they
+          Resend (email), Stripe (payments), and, only if you allow personalised ads, Google (advertising). Some providers may process data outside Singapore; when they
           do, we make sure it is protected to a standard comparable to the PDPA.
+        </p>
+
+        <h2 id="ads">Ads on the free plan</h2>
+        <p>
+          Free and guest users may see one small sponsored card, in History or after sharing a bill. By default
+          it is Zeno’s own promotion and uses no ad cookies. If we switch on Google AdSense, we first ask whether
+          you allow personalised ads; only if you agree (and confirm you are 18 or older) does Google’s ad code
+          load, and Google may then use cookies to choose ads. Your receipts, bills, names and amounts are never
+          shared with advertisers. We count how many ads are shown per day, without linking them to you, and we
+          keep a record of your choice. You can change it any time in Account › Ad choices. Plus has no ads.
         </p>
 
         <h2>How long we keep it</h2>

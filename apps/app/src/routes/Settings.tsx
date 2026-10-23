@@ -24,10 +24,12 @@ import {
 } from '../lib/icon';
 import { api, supabase } from '../lib/clients';
 import { config } from '../lib/config';
-import { downloadBlob, formatDate, formatDateTime, maskEmail } from '../lib/format';
+import { downloadBlob, formatDate, formatDateTime, maskEmail, titleCaseInput } from '../lib/format';
 import { priceLabel, usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
 import { prepareAvatar } from '../lib/image';
+import { AdChoices } from '../lib/ads';
+import { cleanUsernameInput, UsernameHelp, useUsernameCheck } from './ChooseUsername';
 import { clearLocalBills, listLocalBills } from '../lib/guest-store';
 import { useInstall } from '../components/InstallHint';
 import { useDraft } from '../lib/draft';
@@ -132,7 +134,11 @@ export function SettingsHome() {
               to="/settings/profile"
               icon="user"
               title="Profile"
-              sub={me?.profile?.display_name ?? 'Name and photo people you split with see'}
+              sub={
+                me?.profile?.username
+                  ? `${me.profile.display_name ?? ''} · @${me.profile.username}`
+                  : (me?.profile?.display_name ?? 'Name, username and photo')
+              }
             />
           )}
           <SettingsLink
@@ -193,6 +199,7 @@ export function SettingsHome() {
             </li>
           </ul>
         )}
+        {!signedIn && <AdChoices />}
         <ul className="plain-list settings-list">
           <li>
             <a href={`${config.siteUrl}/privacy`} className="settings-row" rel="noopener">
@@ -238,17 +245,19 @@ export function SettingsHome() {
             <p className="z-muted small">
               To keep them, create a free account first: your bills move into it.
             </p>
-            <Link to="/signup?next=/history" className="z-btn z-btn--block z-btn--lg">
-              Create a free account
-            </Link>
-            <button
-              type="button"
-              className="z-btn z-btn--block z-btn--danger"
-              disabled={ending}
-              onClick={endGuest}
-            >
-              {ending ? 'Deleting…' : `Delete ${endGuestCount === 1 ? 'it' : 'them'} and end session`}
-            </button>
+            <div className="btn-pair">
+              <button
+                type="button"
+                className="z-btn z-btn--block z-btn--lg z-btn--danger"
+                disabled={ending}
+                onClick={endGuest}
+              >
+                {ending ? 'Deleting…' : 'Delete and end'}
+              </button>
+              <Link to="/signup?next=/history" className="z-btn z-btn--block z-btn--lg">
+                Create account
+              </Link>
+            </div>
           </div>
         </Sheet>
         <p className="z-muted tiny center">Zeno · made in Singapore</p>
@@ -260,15 +269,23 @@ export function SettingsHome() {
 
 export function ProfileSettings() {
   const { me, refreshMe, signedIn } = useSession();
+  const current = me?.profile?.username ?? null;
   const [name, setName] = useState(me?.profile?.display_name ?? '');
+  const [username, setUsername] = useState(current ?? '');
   const [touched, setTouched] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Opened before the profile finished loading: fill the field once it arrives.
+  const check = useUsernameCheck(username, current);
+  // Opened before the profile finished loading: fill the fields once it arrives.
   useEffect(() => {
-    if (!touched) setName(me?.profile?.display_name ?? '');
-  }, [me?.profile?.display_name, touched]);
+    if (touched) return;
+    setName(me?.profile?.display_name ?? '');
+    setUsername(me?.profile?.username ?? '');
+  }, [me?.profile?.display_name, me?.profile?.username, touched]);
   if (!signedIn) return <Navigate to="/settings" replace />;
+  const usernameChanged = check.username !== (current ?? '');
+  const canSave = !!name.trim() && check.valid && (!usernameChanged || check.state === 'available');
   return (
     <div className="screen">
       <SubHeader title="Profile" />
@@ -278,13 +295,21 @@ export function ProfileSettings() {
           className="z-stack"
           onSubmit={async (e) => {
             e.preventDefault();
+            if (!canSave) return;
             setError(null);
+            setBusy(true);
             try {
-              await api.patch('/v1/me', { displayName: name.trim() });
+              await api.patch('/v1/me', {
+                displayName: name.trim(),
+                ...(usernameChanged ? { username: check.username } : {}),
+              });
               await refreshMe();
               setSaved(true);
+              setTouched(false);
             } catch (err) {
               setError(apiError(err));
+            } finally {
+              setBusy(false);
             }
           }}
         >
@@ -295,18 +320,46 @@ export function ProfileSettings() {
               className="z-input"
               maxLength={60}
               value={name}
+              autoCapitalize="words"
               onChange={(e) => {
                 setTouched(true);
-                setName(e.target.value);
+                setSaved(false);
+                titleCaseInput(e, setName);
               }}
               autoComplete="name"
             />
             <span className="z-help">People you split with see this name on bills you add them to.</span>
           </label>
+          <label className="z-field" htmlFor="profile-username">
+            Username
+            <span className="at-input">
+              <span aria-hidden="true">@</span>
+              <input
+                id="profile-username"
+                className="z-input"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                autoComplete="username"
+                maxLength={20}
+                value={username}
+                onChange={(e) => {
+                  setTouched(true);
+                  setSaved(false);
+                  setUsername(cleanUsernameInput(e.target.value));
+                }}
+              />
+            </span>
+            {usernameChanged ? (
+              <UsernameHelp valid={check.valid} state={check.state} username={check.username} />
+            ) : (
+              <span className="z-help">Friends add you to bills with @{current}.</span>
+            )}
+          </label>
           <ErrorNote message={error} />
           {saved && <p className="z-note z-note--good">Saved.</p>}
-          <button className="z-btn z-btn--block" disabled={!name.trim()}>
-            Save
+          <button className="z-btn z-btn--block" disabled={!canSave || busy} aria-busy={busy}>
+            {busy ? 'Saving…' : 'Save'}
           </button>
         </form>
       </main>
@@ -421,16 +474,18 @@ function ProfilePhoto() {
       <Sheet open={confirmRemove} onClose={() => setConfirmRemove(false)} title="Remove your photo?">
         <div className="z-stack">
           <p>People will see your initial instead.</p>
-          <button type="button" className="z-btn z-btn--block z-btn--danger" onClick={remove}>
-            Remove photo
-          </button>
-          <button
-            type="button"
-            className="z-btn z-btn--block z-btn--ghost"
-            onClick={() => setConfirmRemove(false)}
-          >
-            Keep it
-          </button>
+          <div className="btn-pair">
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--ghost"
+              onClick={() => setConfirmRemove(false)}
+            >
+              Keep it
+            </button>
+            <button type="button" className="z-btn z-btn--block z-btn--danger" onClick={remove}>
+              Remove photo
+            </button>
+          </div>
         </div>
       </Sheet>
     </section>
@@ -787,21 +842,23 @@ export function SecuritySettings() {
       <Sheet open={confirmOff} onClose={() => setConfirmOff(false)} title="Turn off the authenticator?">
         <div className="z-stack">
           <p>Sign-in will use an email code only. You can turn it back on any time.</p>
-          <button
-            type="button"
-            className="z-btn z-btn--block z-btn--danger"
-            onClick={turnOff}
-            disabled={busy}
-          >
-            Turn off
-          </button>
-          <button
-            type="button"
-            className="z-btn z-btn--block z-btn--ghost"
-            onClick={() => setConfirmOff(false)}
-          >
-            Keep it on
-          </button>
+          <div className="btn-pair">
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--ghost"
+              onClick={() => setConfirmOff(false)}
+            >
+              Keep it on
+            </button>
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--danger"
+              onClick={turnOff}
+              disabled={busy}
+            >
+              Turn off
+            </button>
+          </div>
         </div>
       </Sheet>
     </div>
@@ -967,11 +1024,12 @@ export function PlanSettings() {
               <li>Desktop dashboard and spending insights</li>
               <li>PDF and CSV reports, emailed monthly</li>
               <li>History kept for longer</li>
+              <li>No ads</li>
             </ul>
             <div className="two-col">
               <button
                 type="button"
-                className="z-btn"
+                className="z-btn z-btn--ghost"
                 onClick={() => go('/v1/billing/checkout', { interval: 'monthly' })}
                 disabled={busy || !monthly}
               >
@@ -979,7 +1037,7 @@ export function PlanSettings() {
               </button>
               <button
                 type="button"
-                className="z-btn z-btn--ghost"
+                className="z-btn"
                 onClick={() => go('/v1/billing/checkout', { interval: 'yearly' })}
                 disabled={busy || !yearly}
               >
@@ -1037,9 +1095,6 @@ export function DataSettings() {
   const { me, signedIn, refreshMe, signOut } = useSession();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const [kind, setKind] = useState<'access' | 'correction' | 'deletion' | 'withdrawal'>('correction');
-  const [notes, setNotes] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [confirm, setConfirm] = useState('');
   if (!signedIn) return <Navigate to="/settings" replace />;
@@ -1048,7 +1103,6 @@ export function DataSettings() {
     <div className="screen">
       <SubHeader title="Your data" />
       <main className="screen-main narrow">
-        {note && <p className="z-note z-note--good">{note}</p>}
         <ErrorNote message={error} />
 
         {me?.tier === 'paid' && (
@@ -1099,47 +1153,12 @@ export function DataSettings() {
           </button>
         </section>
 
-        <form
-          className="z-card z-stack"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setError(null);
-            try {
-              await api.post('/v1/me/pdpa', { kind, notes: notes.trim() || undefined });
-              setNotes('');
-              setNote('Request sent. Our data protection officer replies by email within 30 days.');
-            } catch (err) {
-              setError(apiError(err));
-            }
-          }}
-        >
-          <h2 className="card-title">Ask us about your data</h2>
-          <label className="z-field" htmlFor="pdpa-kind">
-            Request
-            <select
-              id="pdpa-kind"
-              className="z-select"
-              value={kind}
-              onChange={(e) => setKind(e.target.value as typeof kind)}
-            >
-              <option value="correction">Correct my data</option>
-              <option value="access">Explain how my data is used</option>
-              <option value="withdrawal">Withdraw consent</option>
-              <option value="deletion">Delete my data</option>
-            </select>
-          </label>
-          <label className="z-field" htmlFor="pdpa-notes">
-            Details (optional)
-            <textarea
-              id="pdpa-notes"
-              className="z-textarea"
-              maxLength={2000}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          </label>
-          <button className="z-btn z-btn--block z-btn--quiet">Send request</button>
-        </form>
+        <AdChoices />
+
+        <p className="z-muted small">
+          Questions about your data, or want something corrected? Email{' '}
+          <a href="mailto:zeno-support@app.midnightpoetry.studio">zeno-support@app.midnightpoetry.studio</a>.
+        </p>
 
         <section className="z-card z-stack">
           <h2 className="card-title">Delete my account</h2>
@@ -1200,16 +1219,18 @@ export function DataSettings() {
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
           />
-          <button className="z-btn z-btn--block z-btn--danger" disabled={confirm !== 'DELETE'}>
-            Delete forever
-          </button>
-          <button
-            type="button"
-            className="z-btn z-btn--block z-btn--ghost"
-            onClick={() => setDeleting(false)}
-          >
-            Keep my account
-          </button>
+          <div className="btn-pair">
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--ghost"
+              onClick={() => setDeleting(false)}
+            >
+              Keep my account
+            </button>
+            <button className="z-btn z-btn--block z-btn--danger" disabled={confirm !== 'DELETE'}>
+              Delete forever
+            </button>
+          </div>
         </form>
       </Sheet>
     </div>

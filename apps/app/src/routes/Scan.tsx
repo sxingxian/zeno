@@ -40,6 +40,7 @@ export function Scan() {
   const nativeCamera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
   const [cam, setCam] = useState<Cam>('starting');
+  const [camReady, setCamReady] = useState(false);
   const [torch, setTorch] = useState<boolean | null>(null);
   const [longBill, setLongBill] = useState(false);
   const [quota, setQuota] = useState<Quota | null>(null);
@@ -73,6 +74,7 @@ export function Scan() {
       return;
     }
     setCam('starting');
+    setCamReady(false);
     try {
       const s = await navigator.mediaDevices.getUserMedia({
         audio: false,
@@ -285,7 +287,23 @@ export function Scan() {
       ref={rootRef}
       className={`scan-cam${longBill ? ' is-long' : ''}${busy ? ' is-busy' : ''}${framing ? ' is-framing' : ''}`}
     >
-      <video ref={video} className="scan-video" playsInline muted aria-hidden="true" hidden={!!framing} />
+      <video
+        ref={video}
+        className={`scan-video${camReady ? ' is-ready' : ''}`}
+        playsInline
+        muted
+        aria-hidden="true"
+        hidden={!!framing}
+        onPlaying={(e) => {
+          // Show the camera only once a full-size frame is painted, so it never
+          // flashes zoomed out before filling the screen.
+          const v = e.currentTarget as HTMLVideoElement & {
+            requestVideoFrameCallback?: (cb: () => void) => number;
+          };
+          if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => setCamReady(true));
+          else setTimeout(() => setCamReady(true), 150);
+        }}
+      />
       {framing && (
         <FrameEditor
           bitmap={framing.bitmap}

@@ -29,6 +29,9 @@ export const ERROR_COPY: Record<string, string> = {
   cancel_store_subscription_first:
     'Your Plus subscription is billed by the App Store or Google Play. Cancel it there first, then delete your account.',
   avatar_upload_failed: 'Your photo couldn’t be saved just now. Please try again.',
+  username_invalid: 'Usernames are 5 to 20 letters or numbers, with no spaces or symbols.',
+  username_taken: 'That username is taken. Try another.',
+  username_not_found: 'No one has that username. Check the spelling.',
   subscription_cancel_failed:
     'We couldn’t cancel your Plus subscription just now, so your account wasn’t deleted. Please try again in a minute.',
   billing_not_configured: 'Payments are not set up yet.',

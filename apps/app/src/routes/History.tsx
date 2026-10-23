@@ -2,13 +2,15 @@ import { formatMoney } from '@zeno/core';
 import { ApiRequestError, Monkey, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate } from 'react-router';
-import { Icon, type IconName } from '../components/Icon';
+import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, PageHeader, SkeletonList, TabBar } from '../components/ui';
 import { api } from '../lib/clients';
 import { formatDate, monthKey, monthLabel, shortDay } from '../lib/format';
 import { listLocalBills, type LocalBill } from '../lib/guest-store';
 import { usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
+import { CATEGORY_STYLE, OTHER_STYLE } from '../lib/categories';
+import { AdSlot, ConsentBanner } from '../lib/ads';
 import type { MyBill, Quota } from '../lib/types';
 import { quotaText } from './Scan';
 import { useCountry } from '../lib/tax';
@@ -29,16 +31,8 @@ interface Row {
   chip?: { text: string; tone: 'good' | 'warn' | 'plain' };
 }
 
-/** Category tile on each row, as in the mockup. */
-const CATEGORY_ICON: Record<string, { icon: IconName; tint: string }> = {
-  Dining: { icon: 'fork', tint: 'var(--z-p1-tint)' },
-  Groceries: { icon: 'basket', tint: 'var(--z-p3-tint)' },
-  Retail: { icon: 'bag', tint: 'var(--z-p5-tint)' },
-  Transport: { icon: 'car', tint: 'var(--z-p2-tint)' },
-  Travel: { icon: 'send', tint: 'var(--z-p2-tint)' },
-  Entertainment: { icon: 'tag', tint: 'var(--z-p4-tint)' },
-};
-const OTHER = { icon: 'receipt' as IconName, tint: 'var(--z-p6-tint)' };
+const CATEGORY_ICON = CATEGORY_STYLE;
+const OTHER = OTHER_STYLE;
 
 export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
   const { ready, session, signedIn, isGuest, me } = useSession();
@@ -223,7 +217,9 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
             <div className="z-row">
               <Avatar name={b.owner_name ?? '?'} colourIndex={0} size={36} />
               <h2 id={`req-${b.bill_id}`} className="request-title">
-                {b.owner_name ?? 'Someone'} added you to a bill
+                {b.owner_name ?? 'Someone'}
+                {b.owner_username && <span className="z-muted at-handle"> @{b.owner_username}</span>} added
+                you to a bill
               </h2>
             </div>
             <div className="request-bill">
@@ -269,6 +265,9 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
             </div>
           </section>
         ))}
+
+        <AdSlot placement="history" />
+        <ConsentBanner />
 
         {loading ? (
           <SkeletonList rows={6} label="Loading bills" />

@@ -10,6 +10,7 @@ import { MoneyInput } from '../components/MoneyInput';
 import { FlowHeader, Sheet } from '../components/ui';
 import { useDraft } from '../lib/draft';
 import { CATEGORIES, formatDate } from '../lib/format';
+import { categoryStyle } from '../lib/categories';
 
 /** Charge names; tax uses its local name (GST, VAT, SST, sales tax…). */
 const kindLabels = (tax: string): Record<AdjustmentKind, string> => ({
@@ -138,16 +139,18 @@ export function Check() {
       <Sheet open={confirmLeave} onClose={() => setConfirmLeave(false)} title="Discard your changes?">
         <div className="z-stack">
           <p className="z-muted">Your edits to this bill haven’t been saved.</p>
-          <button
-            type="button"
-            className="z-btn z-btn--block z-btn--lg"
-            onClick={() => setConfirmLeave(false)}
-          >
-            Keep editing
-          </button>
-          <button type="button" className="z-btn z-btn--block z-btn--soft z-btn--lg" onClick={leave}>
-            Discard changes
-          </button>
+          <div className="btn-pair">
+            <button type="button" className="z-btn z-btn--block z-btn--soft z-btn--lg" onClick={leave}>
+              Discard changes
+            </button>
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--lg"
+              onClick={() => setConfirmLeave(false)}
+            >
+              Keep editing
+            </button>
+          </div>
         </div>
       </Sheet>
       <main className="screen-main with-footer">
@@ -206,21 +209,29 @@ export function Check() {
               />
             </div>
           </div>
-          <p className="meta-line">
-            {scanned && <>Scanned {scanned} · </>}
-            <label htmlFor="category">Category:</label>{' '}
-            <select
-              id="category"
-              className="inline-select"
-              value={draft.category ?? ''}
-              onChange={(e) => update((d) => ({ ...d, category: e.target.value || null }))}
-            >
-              <option value="">Not set</option>
-              {CATEGORIES.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </p>
+          {scanned && <p className="meta-line">Scanned {scanned}</p>}
+          <fieldset className="cat-pick">
+            <legend>Category</legend>
+            <div className="cat-grid">
+              {CATEGORIES.map((c) => {
+                const on = draft.category === c;
+                const st = categoryStyle(c);
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    className="cat-tile"
+                    aria-pressed={on}
+                    style={on ? undefined : { background: st.tint }}
+                    onClick={() => update((d) => ({ ...d, category: on ? null : c }))}
+                  >
+                    <Icon name={st.icon} size={22} />
+                    <span>{c === 'Entertainment' ? 'Fun' : c}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
         </section>
 
         <CurrencyCard draft={draft} update={update} />
@@ -480,14 +491,16 @@ function ItemForm({
         </label>
       </div>
       <p className="z-help">The line total is quantity × price, as printed on the receipt.</p>
-      <button className="z-btn z-btn--block" disabled={!name.trim()}>
-        Save item
-      </button>
-      {onDelete && (
-        <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={onDelete}>
-          <Icon name="trash" size={18} /> Remove item
+      <div className={onDelete ? 'btn-pair' : undefined}>
+        {onDelete && (
+          <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={onDelete}>
+            Remove item
+          </button>
+        )}
+        <button className="z-btn z-btn--block" disabled={!name.trim()}>
+          Save item
         </button>
-      )}
+      </div>
     </form>
   );
 }
@@ -649,12 +662,14 @@ function AdjustmentForm({
           {signed && <span className="z-help">Use a minus sign to take money off, for example -0.02.</span>}
         </label>
       )}
-      <button className="z-btn z-btn--block" disabled={!valid}>
-        Save
-      </button>
-      <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={onDelete}>
-        <Icon name="trash" size={18} /> Remove
-      </button>
+      <div className="btn-pair">
+        <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={onDelete}>
+          Remove
+        </button>
+        <button className="z-btn z-btn--block" disabled={!valid}>
+          Save
+        </button>
+      </div>
     </form>
   );
 }

@@ -146,6 +146,7 @@ const ICONS: Record<string, string> = {
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
   check: 'M5 12.5l4.2 4.2L19 7',
   copy: 'M9 9h10v10H9zM5 15V5h10',
+  ad: 'M4 6h16v12H4zM7.5 15l2-6 2 6M8.2 13h2.6M14 9v6h1.5a3 3 0 0 0 0-6z',
 };
 
 /** Line icons for the admin (decorative). */

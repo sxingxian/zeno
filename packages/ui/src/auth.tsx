@@ -548,6 +548,13 @@ export function AuthFlow({
       {busy ? busyLabel : label}
     </button>
   );
+  /** A second choice beside the main action: secondary on the left, primary on the right. */
+  const pair = (left: ReactNode, right: ReactNode) => (
+    <div className="btn-pair">
+      {left}
+      {right}
+    </div>
+  );
   const secondary = (label: string, onClick: () => void) => (
     <button
       type="button"
@@ -567,8 +574,10 @@ export function AuthFlow({
           noValidate
           actions={
             <>
-              {primary('Email me a code', 'Sending…', !email)}
-              {secondary('Sign in with password instead', () => go('password'))}
+              {pair(
+                secondary('Use password', () => go('password')),
+                primary('Email me a code', 'Sending…', !email),
+              )}
             </>
           }
         >
@@ -623,8 +632,10 @@ export function AuthFlow({
           noValidate
           actions={
             <>
-              {primary('Sign in', 'Signing in…', !email || !password)}
-              {secondary('Email me a code instead', () => go('signin'))}
+              {pair(
+                secondary('Email a code', () => go('signin')),
+                primary('Sign in', 'Signing in…', !email || !password),
+              )}
             </>
           }
         >
@@ -697,8 +708,7 @@ export function AuthFlow({
           }}
           actions={
             <>
-              {primary('I’ve confirmed it · sign in', 'Opening…', false)}
-              {secondary('Use a different email', () => go('signup'))}
+              {pair(secondary('Change email', () => go('signup')), primary('Sign in', 'Opening…', false))}
             </>
           }
         >
@@ -725,8 +735,9 @@ export function AuthFlow({
           noValidate
           actions={
             <>
-              {primary('Email me a code', 'Sending…', !email)}
-              {!screen && secondary('Back', () => go('password'))}
+              {screen
+                ? primary('Email me a code', 'Sending…', !email)
+                : pair(secondary('Back', () => go('password')), primary('Email me a code', 'Sending…', !email))}
             </>
           }
         >

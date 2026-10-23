@@ -39,12 +39,20 @@
   --z-p4: #c9b37a;
   --z-p5: #b8aed7;
   --z-p6: #d88e68;
+  --z-p7: #7fb7ae;
+  --z-p8: #d6a2cb;
+  --z-p9: #b9967a;
+  --z-p10: #a4adb8;
   --z-p1-tint: #f7e3e6;
   --z-p2-tint: #e3e9f3;
   --z-p3-tint: #e6ece5;
   --z-p4-tint: #f3ecd9;
   --z-p5-tint: #ede8f4;
   --z-p6-tint: #f6e3d6;
+  --z-p7-tint: #ddeeeb;
+  --z-p8-tint: #f5e5f1;
+  --z-p9-tint: #efe5dc;
+  --z-p10-tint: #e7eaee;
   --z-shared-tint: #ede8f4;
 
   --z-font-display: 'Instrument Serif', 'Times New Roman', serif;
@@ -89,6 +97,10 @@
     --z-p4: #e2cc8f;
     --z-p5: #d6cff0;
     --z-p6: #f2b898;
+    --z-p7: #9fd3ca;
+    --z-p8: #ecbfe2;
+    --z-p9: #d9b89c;
+    --z-p10: #c3cbd6;
   }
 }
 
@@ -121,6 +133,10 @@
   --z-p4: #e2cc8f;
   --z-p5: #d6cff0;
   --z-p6: #f2b898;
+  --z-p7: #9fd3ca;
+  --z-p8: #ecbfe2;
+  --z-p9: #d9b89c;
+  --z-p10: #c3cbd6;
 }
 
 /* Ruled-paper background used by every surface */

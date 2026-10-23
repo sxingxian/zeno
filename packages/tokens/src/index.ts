@@ -6,7 +6,20 @@ export const PEOPLE_COLOURS = [
   { light: '#C9B37A', dark: '#E2CC8F', tint: '#F3ECD9' },
   { light: '#B8AED7', dark: '#D6CFF0', tint: '#EDE8F4' },
   { light: '#D88E68', dark: '#F2B898', tint: '#F6E3D6' },
+  { light: '#7FB7AE', dark: '#9FD3CA', tint: '#DDEEEB' },
+  { light: '#D6A2CB', dark: '#ECBFE2', tint: '#F5E5F1' },
+  { light: '#B9967A', dark: '#D9B89C', tint: '#EFE5DC' },
+  { light: '#A4ADB8', dark: '#C3CBD6', tint: '#E7EAEE' },
 ] as const;
+
+/** How many people colours there are (CSS --z-p1 … --z-p10). */
+export const PEOPLE_COLOUR_COUNT = PEOPLE_COLOURS.length;
+
+/** CSS variable for a person's colour (or its tint). */
+export function personColourVar(index: number, tint = false): string {
+  const n = (((index % PEOPLE_COLOUR_COUNT) + PEOPLE_COLOUR_COUNT) % PEOPLE_COLOUR_COUNT) + 1;
+  return `var(--z-p${n}${tint ? '-tint' : ''})`;
+}
 
 export const SHARED_TINT = '#EDE8F4';
 

@@ -251,3 +251,17 @@ Local emails (codes) appear in the mail viewer at http://127.0.0.1:54324.
 - `turnstile_failed` / `captcha_failed` (Start as a guest): in Cloudflare → Turnstile, the widget's hostnames must include `zenoapp.midnightpoetry.studio` and `zeno.midnightpoetry.studio`; the app's `VITE_TURNSTILE_SITE_KEY` and Supabase's Bot protection secret must come from that same widget.
 
 After changing a Worker secret or variable, Cloudflare uses it on the next request; after changing a `VITE_` build variable, re-run that Worker's build.
+
+
+## Ads for free and guest users
+
+Same model as Zyra. Admin portal › **Ads** (owners change, everyone on staff can view):
+
+- **Ads in the app**: on/off, ads per app session (0–6), and where (History, after sharing). With no ad network, the card shows Zeno’s own Plus promotion (sign-up for guests). Plus and Lifetime never see ads, and nothing shows while scanning, checking or splitting.
+- **Google AdSense**: paste the publisher ID (`ca-pub-…`) and the ad unit IDs, then switch it on. Google’s code loads only for people who answer the in-app question with **Allow** (and confirm they are 18+); everyone else keeps seeing the Plus promotion. Tick **Ask everyone again** after changing ad partners or the privacy policy.
+- Before switching on: have `midnightpoetry.studio` approved in AdSense (the same approval Zyra uses), and publish Google’s “European regulations” message in AdSense › Privacy & messaging.
+- The `zeno-app` Worker (`apps/app/worker/index.ts`) reads `/v1/ads/config` (cached 5 minutes). While AdSense is on it serves `/ads.txt` and switches pages to Google’s nonce-based Content-Security-Policy; when off, pages keep the strict first-party policy. Its `API_URL` variable is set in `apps/app/wrangler.jsonc`.
+
+## Usernames
+
+Every account picks a unique username once (5–20 letters or digits, no symbols, not case-sensitive), on its first sign-in or, for existing accounts, the next time it opens Zeno. People add each other to bills by exact username; the person gets a request and the bill appears in their history once they accept. Lookups show only the display name and are rate-limited. Names that look official (`admin…`, `zeno…`, `support`, …) are reserved.

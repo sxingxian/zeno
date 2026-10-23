@@ -15,6 +15,7 @@ import { adminRoutes } from './routes/admin';
 import { billingRoutes, stripeWebhook } from './routes/billing';
 import { billRoutes, participantRoutes } from './routes/bills';
 import { meRoutes } from './routes/me';
+import { adRoutes } from './routes/ads';
 import { fxRoutes } from './routes/fx';
 import { scanRoutes } from './routes/scans';
 import { reportRoutes, sendMonthlyReports } from './reports';
@@ -216,6 +217,7 @@ export function createApp(
   app.route('/v1/me', meRoutes());
   app.route('/v1/bills', billRoutes());
   app.route('/v1/fx', deps.fx ?? fxRoutes());
+  app.route('/v1/ads', adRoutes());
   app.route('/v1', participantRoutes());
   app.route('/v1/billing', billingRoutes());
   app.route('/v1/webhooks/stripe', stripeWebhook());
