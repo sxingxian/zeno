@@ -1,4 +1,11 @@
-import { ApiRequestError, Monkey, errorMessage, mfaState, type ThemePreference } from '@zeno/ui';
+import {
+  ApiRequestError,
+  MIN_PASSWORD,
+  Monkey,
+  errorMessage,
+  mfaState,
+  type ThemePreference,
+} from '@zeno/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { Icon, type IconName } from '../components/Icon';
@@ -6,6 +13,7 @@ import { Avatar, CodeInput, ErrorNote, FlowHeader, PageHeader, Sheet, TabBar } f
 import { api, supabase } from '../lib/clients';
 import { config } from '../lib/config';
 import { downloadBlob, formatDate, maskEmail } from '../lib/format';
+import { priceLabel, usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
 
 function apiError(e: unknown): string {
@@ -76,7 +84,7 @@ export function SettingsHome() {
           )}
         </section>
         {!signedIn && (
-          <Link to="/signin?next=/settings" className="z-btn z-btn--block">
+          <Link to="/signup?next=/settings" className="z-btn z-btn--block">
             Create a free account
           </Link>
         )}
@@ -391,7 +399,14 @@ export function SecuritySettings() {
             <Icon name="info" />
             <span className="settings-text">
               <strong>Email code</strong>
-              <span className="z-muted small">Always on · a code to {maskEmail(me?.email)}</span>
+              <span className="z-muted small">The usual way · a code to {maskEmail(me?.email)}</span>
+            </span>
+          </div>
+          <div className="option-row">
+            <Icon name="shield" />
+            <span className="settings-text">
+              <strong>Password</strong>
+              <span className="z-muted small">The backup when a code doesn’t arrive.</span>
             </span>
           </div>
           <div className="option-row">
@@ -456,6 +471,8 @@ export function SecuritySettings() {
           </button>
         )}
 
+        <ChangePassword />
+
         <section className="z-card z-stack">
           <h2 className="card-title">Sessions</h2>
           <p className="z-muted small">
@@ -505,6 +522,9 @@ export function PlanSettings() {
   const [promo, setPromo] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const checkout = params.get('checkout');
+  const plans = usePublicPlans();
+  const monthly = priceLabel(plans, 'monthly');
+  const yearly = priceLabel(plans, 'yearly');
 
   useEffect(() => {
     if (checkout !== 'success') return;
@@ -548,6 +568,12 @@ export function PlanSettings() {
         {note && <p className="z-note z-note--good">{note}</p>}
         {checkout === 'cancelled' && (
           <p className="z-note">Checkout was cancelled. You haven’t been charged.</p>
+        )}
+        {(me?.billingMode === 'test' || me?.entitlement?.stripeMode === 'test') && (
+          <p className="z-note z-note--warn small" role="status">
+            <strong>Test mode.</strong> Payments here use Stripe test cards (for example 4242 4242 4242 4242).
+            No real money is taken.
+          </p>
         )}
         <ErrorNote message={error} />
 
@@ -599,21 +625,23 @@ export function PlanSettings() {
                 type="button"
                 className="z-btn"
                 onClick={() => go('/v1/billing/checkout', { interval: 'monthly' })}
-                disabled={busy}
+                disabled={busy || !monthly}
               >
-                Monthly
+                {monthly ? `${monthly} a month` : 'Monthly'}
               </button>
               <button
                 type="button"
                 className="z-btn z-btn--ghost"
                 onClick={() => go('/v1/billing/checkout', { interval: 'yearly' })}
-                disabled={busy}
+                disabled={busy || !yearly}
               >
-                Yearly
+                {yearly ? `${yearly} a year` : 'Yearly'}
               </button>
             </div>
             <p className="z-muted tiny">
-              Prices are shown on the secure Stripe checkout page before you pay. Cancel any time.
+              {plans && !monthly && !yearly
+                ? 'Plus isn’t on sale just yet. Please check back soon.'
+                : 'Prices include GST. You pay on Stripe’s secure checkout page. Cancel any time.'}
             </p>
           </section>
         )}
@@ -816,5 +844,95 @@ export function DataSettings() {
         </form>
       </Sheet>
     </div>
+  );
+}
+
+/** Change password. Supabase asks for a fresh email code if the last sign-in wasn't recent. */
+function ChangePassword() {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [nonce, setNonce] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setDone(null);
+    if (password.length < MIN_PASSWORD) return setError(`Use at least ${MIN_PASSWORD} characters.`);
+    if (password !== confirm) return setError('The two passwords don’t match.');
+    setBusy(true);
+    try {
+      const { error: err } = await supabase.auth.updateUser(
+        nonce !== null ? { password, nonce: code } : { password },
+      );
+      if (err) {
+        if (err.code === 'reauthentication_needed' || err.code === 'reauthentication_not_valid') {
+          if (nonce === null) {
+            await supabase.auth.reauthenticate();
+            setNonce('sent');
+            setError(null);
+            setDone('For your safety we’ve emailed you a code. Enter it below to save the new password.');
+          } else setError('That code didn’t work. Use the newest email.');
+          return;
+        }
+        if (err.code === 'same_password') return setError('That’s your current password. Choose a new one.');
+        if (err.code === 'weak_password') return setError('Choose a stronger password.');
+        throw err;
+      }
+      setPassword('');
+      setConfirm('');
+      setNonce(null);
+      setCode('');
+      setDone('Password changed.');
+    } catch {
+      setError('Couldn’t change the password. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="z-card z-stack" onSubmit={save} noValidate>
+      <h2 className="card-title">Change password</h2>
+      <label className="z-field" htmlFor="new-pw">
+        New password
+        <input
+          id="new-pw"
+          className="z-input"
+          type="password"
+          autoComplete="new-password"
+          maxLength={128}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <span className="z-help">At least {MIN_PASSWORD} characters.</span>
+      </label>
+      <label className="z-field" htmlFor="new-pw2">
+        New password again
+        <input
+          id="new-pw2"
+          className="z-input"
+          type="password"
+          autoComplete="new-password"
+          maxLength={128}
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+        />
+      </label>
+      {nonce !== null && (
+        <CodeInput id="pw-code" label="Code from the email" value={code} onChange={setCode} />
+      )}
+      {done && <p className="z-note z-note--good">{done}</p>}
+      <ErrorNote message={error} />
+      <button
+        className="z-btn z-btn--block z-btn--quiet"
+        disabled={busy || !password || !confirm || (nonce !== null && code.length !== 6)}
+      >
+        {busy ? 'Saving…' : 'Save new password'}
+      </button>
+    </form>
   );
 }

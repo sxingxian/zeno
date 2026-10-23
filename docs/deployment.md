@@ -1,173 +1,206 @@
 # Deploying Zeno
 
-Everything deploys from the `main` branch of `sxingxian/zeno`:
+Zeno is set up the same way as Zyra: **Supabase** (database and sign-in) in Singapore, **Cloudflare Workers with static assets** for the web front ends, **GitHub Actions** for checks and database deploys, **Stripe** with live and test keys side by side, and **Resend** for email. Allow about an hour the first time.
 
-| What | Where it runs | How it deploys |
-|---|---|---|
-| `apps/site` — landing page | Worker `zeno-site` · `zeno.midnightpoetry.studio` | Cloudflare Workers Builds |
-| `apps/admin` — admin portal | Worker `zeno-admin` · route `zeno.midnightpoetry.studio/admin*` | Cloudflare Workers Builds |
-| `apps/app` — the PWA | Worker `zeno-app` · `zenoapp.midnightpoetry.studio` | Cloudflare Workers Builds |
-| `apps/api` — the API | Worker `zeno-api` · `zenoapi.midnightpoetry.studio` | Cloudflare Workers Builds |
-| `supabase/migrations` — database | Supabase project (Singapore) | GitHub Action `Database` |
+| Host | Serves | Cloudflare Worker | Build output |
+| --- | --- | --- | --- |
+| `zeno.midnightpoetry.studio` | Website, plus the admin portal at `/admin` | `zeno-site` | `apps/site/dist` (admin copied into `/admin`) |
+| `zenoapp.midnightpoetry.studio` | PWA | `zeno-app` | `apps/app/dist` |
+| `zenoapi.midnightpoetry.studio` | API (receipt reading with Workers AI, bills, billing, admin) | `zeno-api` | Worker code |
 
-A push to `main` rebuilds only the Workers whose files changed (build watch paths), and pushes any new migration to Supabase after it passes tests on a throwaway database.
+**One difference from Zyra:** Zyra's server code runs as Supabase Edge Functions. Zeno's API is a Cloudflare Worker, because receipt reading uses Cloudflare Workers AI, which is only available to Workers. Everything else follows Zyra.
 
-The order below matters the first time. After that, it's just `git push`.
+## 1. Supabase project
 
----
+1. Create a project at supabase.com (same organisation as Zyra). Choose **Region: Southeast Asia (Singapore)** and a strong database password (store it in your password manager).
+2. GitHub → `sxingxian/zeno` → Settings → Secrets and variables → Actions:
+   - secret `SUPABASE_ACCESS_TOKEN` (supabase.com → Account → Access Tokens)
+   - variable `SUPABASE_PROJECT_REF` (the id in the project URL)
+   - optional variable `AUTO_DEPLOY_SUPABASE` = `true` to apply migrations automatically after CI passes on `main`
+   - Settings → Environments → New environment `production` (add yourself as a required reviewer if you want to approve each database change).
+3. Apply the migrations: GitHub app → Actions → **Deploy Supabase** → Run workflow (tick *dry run* first to see what would run). It refuses commits whose CI didn't pass. No database password is needed; if a `SUPABASE_DB_PASSWORD` secret exists it is used instead.
 
-## 1. Supabase (once)
+   From a computer instead: `npx supabase link --project-ref <ref>` then `npx supabase db push`.
 
-### 1.1 GitHub secrets for migrations
+### Auth settings (Dashboard → Authentication)
 
-In GitHub › `sxingxian/zeno` › Settings › Secrets and variables › Actions, add:
+Copy these from `supabase/config.toml`. The CLI applies them locally only.
 
-| Secret | Where to find it |
-|---|---|
-| `SUPABASE_ACCESS_TOKEN` | supabase.com › Account › Access tokens › Generate (name it "GitHub Actions") |
-| `SUPABASE_PROJECT_ID` | Project › Settings › General › Project ID (the 20-letter ref) |
-| `SUPABASE_DB_PASSWORD` | The database password you set when creating the project (reset it under Settings › Database if unknown) |
+- **URL configuration**
+  - Site URL: `https://zenoapp.midnightpoetry.studio`
+  - Redirect URLs: `https://zenoapp.midnightpoetry.studio/**` and `https://zeno.midnightpoetry.studio/admin/**`
+- **Sessions**
+  - Access token (JWT) expiry: 600 seconds
+  - Refresh token rotation: on, reuse interval 10 seconds
+- **Sign-in methods**
+  - Email: on. Anonymous sign-ins: on (guests).
+  - Confirm email: on. Secure email change: on. Secure password change: on.
+  - Email OTP length 6, expiry 600 seconds.
+- **Passwords**
+  - Minimum length: 12
+  - Leaked-password protection: on (Pro plan; skip on Free)
+- **Multi-factor**: TOTP enrolment and verification on.
+- **Bot protection**: Cloudflare Turnstile, with the secret key from section 3.
+- **Email (SMTP)**: Resend, see section 1b.
+- **Email templates**: paste the files in `supabase/templates/` (each must keep `{{ .Token }}`; Zeno uses 6-digit codes, not links):
 
-Then Settings › Environments › New environment `production`. Optional but recommended: add yourself as a required reviewer, so every production schema change waits for a click.
+  | Template | Subject | File |
+  | --- | --- | --- |
+  | Magic link | Your Zeno sign-in code | `sign-in-code.html` |
+  | Confirm signup | Confirm your Zeno account | `confirm-email.html` |
+  | Reset password | Reset your Zeno password | `reset-password.html` |
+  | Reauthentication | Confirm the change to your Zeno account | `confirm-change.html` |
 
-The first push to `main` runs `.github/workflows/database.yml`, which starts a local Supabase, applies all migrations, runs `supabase/tests/*.sql` (RLS, quotas, MFA, bill saving), and then `supabase db push` to production.
+How people sign in:
+- **Default:** email → 6-digit code by email.
+- **Fallback:** "Didn't get a code? Use your password." Everyone sets a password when they create an account (the confirmation code proves the email).
+- **Optional:** an authenticator app as a second step (Account → Security). **Staff always use one.**
+- Forgot password: a 6-digit code by email, then a new password.
 
-> If the project already has tables you created by hand, run `supabase db diff` locally first. `db push` only adds migrations; it never drops what's already there.
+## 1b. Email (Resend)
 
-### 1.2 Auth settings (dashboard; not pushed by the workflow)
+1. In the Resend account, add the domain **`app.midnightpoetry.studio`** and the DNS records it asks for (SPF, DKIM; add DMARC too).
+2. Create an API key with sending access only → `RESEND_API_KEY`.
+3. Supabase Auth → Emails → SMTP settings: host `smtp.resend.com`, port 465, user `resend`, password = a Resend API key, sender name `Zeno`, sender address `zeno-noreply@app.midnightpoetry.studio`.
 
-Authentication › Sign In / Providers:
+Every Zeno address ends in `@app.midnightpoetry.studio`:
 
-- **Email:** on. **Confirm email:** off (the 6-digit code is the confirmation). **Secure email change:** on.
-- **Email OTP expiration:** 600 seconds. **OTP length:** 6.
-- **Allow anonymous sign-ins:** on (guests).
-- **Allow new users to sign up:** on.
+| Address | Used for |
+| --- | --- |
+| `zeno-noreply@app.midnightpoetry.studio` | Sender of sign-in codes (Supabase SMTP), bill requests, staff invites and monthly reports (`EMAIL_FROM` in `apps/api/wrangler.jsonc`) |
+| `zeno-support@app.midnightpoetry.studio` | Reply-to on every email (`EMAIL_REPLY_TO`), and the contact address on the website, privacy policy and terms. Set up a mailbox or forwarding |
 
-Authentication › Multi-Factor: **TOTP** enrolment and verification on.
+## 1c. Stripe
 
-Authentication › Attack Protection:
+Same model as Zyra: live and test keys are both set, and the admin portal chooses which one new checkouts use.
 
-- **Enable Captcha protection:** on, provider **Cloudflare Turnstile**, secret = your Turnstile secret key (see 3.1). This protects anonymous sign-ins and code requests.
-- Rate limits: keep defaults; lower "emails per hour" once you're on custom SMTP.
+1. Use the business's Stripe account (activated: business details, bank account).
+2. Settings → Billing → **Customer portal**: allow cancelling, switching between monthly and yearly, and updating payment methods.
+3. Developers → Webhooks → **Add endpoint**, once in **Live** mode and once with **Test mode** on. Both use `https://zenoapi.midnightpoetry.studio/v1/webhooks/stripe` and these events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`. The live endpoint's signing secret is `STRIPE_WEBHOOK_SECRET_LIVE`, the test one's `STRIPE_WEBHOOK_SECRET_TEST`. Each event is checked against both and handled in the mode it came from.
+4. Developers → API keys (in each mode): `sk_live_…` → `STRIPE_SECRET_KEY_LIVE`, `sk_test_…` → `STRIPE_SECRET_KEY_TEST`. A key is only ever used for its own mode (read from the key itself), so a test key can never take real money. Restricted keys work too: write access to Products, Prices, Customers, Checkout Sessions and Billing Portal; read access to Subscriptions.
+5. Put the four values in the `zeno-api` Worker's secrets (section 4.1).
+6. **Products and prices are created by Zeno, not by hand.** Admin portal → **Plus pricing**: enter the monthly and yearly prices in S$ (GST included) and save with a reason. Zeno creates the "Zeno Plus" product and the prices in every mode that has a key, archives replaced prices, and the website and app show the new price within five minutes. People already on Plus keep the price they signed up with. Press **Sync to Stripe** after adding a key later.
+7. **Stripe mode** (same page, owners): choose **Live** or **Test**, and for Test whether it applies to **Staff only** (rehearsals) or **Everyone**. A mode can only be chosen once its key, webhook secret and prices are in place; the change is recorded in the audit log. People on Test see a *Test mode* note on the Plan screen. Test purchases are tagged **Test** in Users and left out of the paid count.
 
-Authentication › URL Configuration:
+## 2. First owner (admin)
 
-- **Site URL:** `https://zenoapp.midnightpoetry.studio`
-- **Redirect URLs:** `https://zenoapp.midnightpoetry.studio/**`, `https://zeno.midnightpoetry.studio/admin/**`
+Staff join by invitation only. Create the first owner by hand:
 
-Authentication › Emails:
-
-- **SMTP settings:** custom SMTP with Resend — host `smtp.resend.com`, port `465`, user `resend`, password = a Resend API key, sender `hello@midnightpoetry.studio` (after verifying the domain in Resend).
-- Templates **Magic link** and **Confirm signup**: subject "Your Zeno sign-in code", body from `supabase/templates/sign-in-code.html`. The body must contain `{{ .Token }}` — that's what makes Supabase send a 6-digit code instead of a link.
-
-### 1.3 First admin (owner)
-
-Admins are invited from the portal, but the very first owner has to be created by hand:
-
-1. Open `https://zenoapp.midnightpoetry.studio`, choose **Continue with email**, and sign in with your admin email once (this creates the account).
-2. In Supabase › SQL editor, run:
+1. Create an account at `https://zenoapp.midnightpoetry.studio/signup` with the email you'll use for administration, and confirm it with the code.
+2. Supabase → SQL editor:
 
    ```sql
    insert into public.admin_roles (user_id, role)
-   select id, 'owner' from auth.users where email = 'you@yourdomain.com';
+   select id, 'owner' from auth.users where email = 'you@example.com';
    ```
 
-3. Open `https://zeno.midnightpoetry.studio/admin`, sign in with the same email, and set up your authenticator app when asked. Invite other staff from **Staff**.
+3. Open `https://zeno.midnightpoetry.studio/admin`, sign in, and set up your authenticator app when asked.
 
----
+From then on, invite staff from **Staff**. Invited staff get an email from `zeno-noreply@app.midnightpoetry.studio`, create their login (email code + password) at `/admin/accept`, and must enrol an authenticator before any admin action works.
 
-## 2. Cloudflare Workers Builds (once per Worker)
+## 3. Cloudflare Turnstile
 
-For each of the four Workers: Cloudflare dashboard › Workers & Pages › Create › Import a repository › GitHub › `sxingxian/zeno`. Use the same settings pattern for all four:
+Cloudflare dashboard → Turnstile → **Add widget**:
 
-| Setting | Value |
-|---|---|
-| Production branch | `main` |
-| Root directory | `apps/<name>` (table below) |
-| Build command | `pnpm install --frozen-lockfile && pnpm turbo run build --filter=@zeno/<name>` |
-| Deploy command | `npx wrangler deploy` |
-| Non-production branch deploys | Off (enable later for staging if wanted) |
+- Hostnames: `zenoapp.midnightpoetry.studio`, `zeno.midnightpoetry.studio`
+- Mode: Managed
 
-Build variables for every Worker (Settings › Build › Variables and secrets):
+Then:
 
-| Variable | Value | Why |
-|---|---|---|
-| `SKIP_DEPENDENCY_INSTALL` | `1` | The build command installs the whole pnpm workspace from the repo-root lockfile |
-| `PNPM_VERSION` | `10.28.0` | Matches `packageManager` in package.json |
-| `NODE_VERSION` | `22` | Matches `.nvmrc` |
+- Put the **site key** in the build variables below (`VITE_TURNSTILE_SITE_KEY`).
+- Put the **secret key** in Supabase → Authentication → Bot protection. Nothing else needs it: Supabase Auth checks the token on guest start, sign-in, sign-up and password reset.
 
-| Worker | Root directory | Build watch paths | Extra build variables |
-|---|---|---|---|
-| `zeno-api` | `apps/api` | `apps/api/*`, `packages/core/*`, `pnpm-lock.yaml` | — (build command: use `pnpm turbo run typecheck test --filter=@zeno/api` so a failing test stops the deploy) |
-| `zeno-app` | `apps/app` | `apps/app/*`, `packages/*`, `pnpm-lock.yaml` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_API_URL=https://zenoapi.midnightpoetry.studio`, `VITE_TURNSTILE_SITE_KEY` |
-| `zeno-admin` | `apps/admin` | `apps/admin/*`, `packages/ui/*`, `packages/tokens/*`, `pnpm-lock.yaml` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_API_URL=https://zenoapi.midnightpoetry.studio`, `VITE_TURNSTILE_SITE_KEY` |
-| `zeno-site` | `apps/site` | `apps/site/*`, `packages/tokens/*`, `pnpm-lock.yaml` | optional: `PUBLIC_PLUS_MONTHLY` (e.g. `S$4.90`), `PUBLIC_PLUS_YEARLY`, `PUBLIC_CONTACT_EMAIL` |
+Other network protection is Cloudflare's: keep the proxy on for all three hostnames; optionally Security → Bots → Bot Fight Mode, and a WAF rate-limiting rule on `zenoapi.midnightpoetry.studio/v1/scans*`. The API also uses Workers Rate Limiting and database scan quotas.
 
-The custom domains and the `/admin*` route are declared in each `wrangler.jsonc`, so the first deploy creates them (the `midnightpoetry.studio` zone must be on the same Cloudflare account). A Worker route takes precedence over a Custom Domain on the same hostname, so `/admin*` goes to `zeno-admin` and everything else to `zeno-site`.
+## 4. Cloudflare (Workers with static assets)
 
-Deploy `zeno-api` first, then the others.
+Workers & Pages → Create → Import a repository → `sxingxian/zeno`, once per Worker. The name must match `name` in the matching `wrangler.jsonc`.
 
-### 2.1 API runtime variables and secrets
+> **Don't use the default deploy command `npx wrangler deploy`.** `npx` runs npm, which can't read the pnpm workspace links (`workspace:*`). Use the `pnpm --filter … exec wrangler …` commands below; Wrangler is installed with the project.
 
-`zeno-api` › Settings › Variables and secrets (runtime, not build). `keep_vars` in `wrangler.jsonc` stops deploys from wiping them.
+Every Worker: **Root directory** `/` (repository root), production branch `main`, build variable `NODE_VERSION=22`. Optional: build watch paths so a Worker only rebuilds when its files change.
+
+### `zeno-site` (website and admin portal)
+
+- **Build command:** `pnpm install --frozen-lockfile && pnpm turbo run build --filter=@zeno/site --filter=@zeno/admin && node scripts/assemble-site.mjs`
+- **Deploy command:** `pnpm --filter @zeno/site exec wrangler deploy`
+- **Non-production branch deploy command:** `pnpm --filter @zeno/site exec wrangler versions upload`
+- **Build variables:** `NODE_VERSION=22`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_API_URL=https://zenoapi.midnightpoetry.studio`, `VITE_TURNSTILE_SITE_KEY`
+- **Watch paths:** `apps/site/*`, `apps/admin/*`, `packages/*`, `scripts/*`, `pnpm-lock.yaml`
+
+`scripts/assemble-site.mjs` copies the admin build into `/admin` and writes its security headers (`_headers`) and page links (`_redirects`).
+
+### `zeno-app` (PWA)
+
+- **Build command:** `pnpm install --frozen-lockfile && pnpm turbo run build --filter=@zeno/app`
+- **Deploy command:** `pnpm --filter @zeno/app exec wrangler deploy`
+- **Non-production branch deploy command:** the same with `wrangler versions upload`
+- **Build variables:** `NODE_VERSION=22`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_API_URL=https://zenoapi.midnightpoetry.studio`, `VITE_TURNSTILE_SITE_KEY`
+- **Watch paths:** `apps/app/*`, `packages/*`, `pnpm-lock.yaml`
+
+### `zeno-api` (API)
+
+- **Build command:** `pnpm install --frozen-lockfile && pnpm turbo run typecheck test --filter=@zeno/api` (a failing test stops the deploy)
+- **Deploy command:** `pnpm --filter @zeno/api exec wrangler deploy`
+- **Non-production branch deploy command:** the same with `wrangler versions upload`
+- **Build variables:** `NODE_VERSION=22`
+- **Watch paths:** `apps/api/*`, `packages/core/*`, `pnpm-lock.yaml`
+
+Deploy `zeno-api` first.
+
+### 4.1 API variables and secrets
+
+`zeno-api` → Settings → Variables and secrets (runtime). `keep_vars` stops deploys from wiping them. Never put these in the repository or a build variable.
 
 | Name | Type | Value |
-|---|---|---|
+| --- | --- | --- |
 | `SUPABASE_URL` | Text | `https://<project-ref>.supabase.co` |
-| `SUPABASE_PUBLISHABLE_KEY` | Text | Project › Settings › API keys › Publishable key |
-| `STRIPE_PRICE_MONTHLY` | Text | `price_…` (Stripe › Products › Zeno Plus › monthly price) |
-| `STRIPE_PRICE_YEARLY` | Text | `price_…` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Secret | Settings › API keys › Secret key (`sb_secret_…`) |
-| `STRIPE_SECRET_KEY` | Secret | Stripe › Developers › API keys › Secret key. Prefer a **restricted key** with write access to Checkout Sessions, Customers, Billing Portal and read access to Subscriptions |
-| `STRIPE_WEBHOOK_SECRET` | Secret | `whsec_…` from the webhook below |
-| `RESEND_API_KEY` | Secret | Resend › API keys (sending access, domain `midnightpoetry.studio`) |
-| `TURNSTILE_SECRET_KEY` | Secret | Turnstile widget secret (3.1) |
-| `IP_HASH_SECRET` | Secret | 32+ random characters (`openssl rand -base64 32`). Never change it casually: it resets guest per-network limits |
-| `SUPABASE_JWT_SECRET` | Secret, optional | Only if your project still signs tokens with the legacy HS256 secret. New projects use JWKS automatically |
+| `SUPABASE_PUBLISHABLE_KEY` | Text | Settings → API keys → Publishable key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Secret | Settings → API keys → Secret key |
+| `STRIPE_SECRET_KEY_LIVE`, `STRIPE_WEBHOOK_SECRET_LIVE` | Secret | Section 1c |
+| `STRIPE_SECRET_KEY_TEST`, `STRIPE_WEBHOOK_SECRET_TEST` | Secret | Section 1c |
+| `RESEND_API_KEY` | Secret | Section 1b |
+| `IP_HASH_SECRET` | Secret | 32+ random characters (`openssl rand -base64 32`); changing it resets guest per-network limits |
+| `SUPABASE_JWT_SECRET` | Secret, optional | Only for projects still on the legacy HS256 secret. New projects use JWKS automatically |
 
-Workers AI needs nothing extra: the `AI` binding is in `wrangler.jsonc`. The Rate Limiting bindings are created on first deploy.
+Workers AI and the Rate Limiting bindings come from `wrangler.jsonc`; nothing to set.
 
----
+### Custom domains
 
-## 3. Other services (once)
+Each `wrangler.jsonc` claims its domain as a Worker custom domain, so the first deploy creates the DNS record and certificate, provided `midnightpoetry.studio` is a zone in the same Cloudflare account (as for Zyra).
 
-### 3.1 Turnstile
+### Admin portal access (strongly recommended)
 
-Cloudflare › Turnstile › Add widget "Zeno", hostnames `zenoapp.midnightpoetry.studio` and `zeno.midnightpoetry.studio` (the admin portal; add `localhost` for development), mode **Managed**. Put the site key in `VITE_TURNSTILE_SITE_KEY` (build variable on both zeno-app and zeno-admin) and the secret key in both `TURNSTILE_SECRET_KEY` (zeno-api) and Supabase › Attack Protection.
+The admin portal shares `zeno.midnightpoetry.studio` with the public website. Put Cloudflare Access in front of it: Zero Trust → Access → Applications → Self-hosted, domain `zeno.midnightpoetry.studio`, path `admin`, allow your staff emails. Staff then pass Access, sign-in and their authenticator.
 
-### 3.2 Stripe
+## 5. GitHub
 
-1. Products › Add product "Zeno Plus" with a monthly and a yearly recurring price in SGD (tax behaviour: inclusive, if GST-registered). Copy both price ids into the API variables.
-2. Developers › Webhooks › Add endpoint `https://zenoapi.midnightpoetry.studio/v1/webhooks/stripe` with events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`. Copy the signing secret into `STRIPE_WEBHOOK_SECRET`.
-3. Settings › Billing › Customer portal: allow cancelling and switching between the two prices.
+| Workflow | When | What |
+| --- | --- | --- |
+| **CI** | Every push and pull request | Database migrations and access-rule tests on PostgreSQL 16 (`supabase/tests/run.sh`), then type-check, lint, unit tests, build, Workers dry-run and a dependency audit |
+| **Deploy Supabase** | Manually, or after CI passes on `main` when `AUTO_DEPLOY_SUPABASE=true` | `supabase db push` of new migrations. Refuses commits whose CI didn't pass |
 
-### 3.3 Resend
+Turn on branch protection for `main` (Settings → Branches) requiring **CI**. Cloudflare builds each Worker on every push to `main`.
 
-Add and verify the domain `midnightpoetry.studio` (SPF, DKIM, and a DMARC record). Used for Supabase sign-in codes (SMTP) and API emails (bill requests, staff invites, monthly reports).
+New migration: `pnpm db:new <name>`, write SQL in `supabase/migrations/`, add checks to `supabase/tests/`. Never edit a migration that has reached production; add a new one.
 
-### 3.4 Cloudflare Access for the admin portal (strongly recommended)
+## 6. After the first deploy
 
-The admin portal shares a hostname (and so a browser origin) with the public landing page. To keep the portal invisible to everyone else: Zero Trust › Access › Applications › Self-hosted, domain `zeno.midnightpoetry.studio`, path `admin`, policy "Allow" for your staff emails (one-time PIN or your identity provider). The free plan covers up to 50 users. Staff then pass Access, the email code and the authenticator.
+1. Sign in to the admin portal and set the Plus prices (section 1c step 6).
+2. Check scan limits under **Scan limits and settings** (web app, iPhone and Android are separate).
+3. Choose the Stripe mode. Rehearse with **Test → Staff only** and a test card (4242 4242 4242 4242), then switch to **Live**.
 
----
-
-## 4. Everyday flow
-
-- Change code → open a PR → **CI** (typecheck, lint, tests, build, dependency audit) and, for `supabase/**`, **Database** (migrations + RLS tests) run.
-- Merge to `main` → Cloudflare rebuilds the affected Workers; the Database workflow pushes new migrations.
-- New migration: `pnpm db:new <name>`, write SQL in `supabase/migrations/`, add assertions to `supabase/tests/`. Never edit a migration that has already reached production; add a new one.
-
-Turn on branch protection for `main` (Settings › Branches) requiring the **CI** and **Database** checks, so nothing deploys without passing them.
-
-## 5. Local development
+## 7. Local development
 
 ```bash
 pnpm install
-supabase start                      # local Postgres, Auth and Studio; applies migrations
-cp apps/api/.dev.vars.example apps/api/.dev.vars    # fill in from `supabase status`
+cp supabase/.env.example supabase/.env                 # Turnstile test secret for local Auth
+npx supabase start                                     # local Postgres, Auth and Studio; applies migrations
+cp apps/api/.dev.vars.example apps/api/.dev.vars       # fill in from `supabase status`
 cp apps/app/.env.example apps/app/.env.local
 cp apps/admin/.env.example apps/admin/.env.local
-pnpm dev                            # api :8787, app :5173, admin :5174/admin, site :4321
+pnpm dev                                               # api :8787, app :5173, admin :5174/admin, site :4321
+bash supabase/tests/run.sh                             # database tests on a throwaway PostgreSQL
 ```
 
-Local sign-in codes appear in the local mail viewer at http://127.0.0.1:54324.
+Local emails (codes) appear in the mail viewer at http://127.0.0.1:54324.

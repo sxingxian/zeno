@@ -1,33 +1,54 @@
 name: CI
 
 on:
-  pull_request:
   push:
     branches: [main]
-
-permissions:
-  contents: read
+  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  check:
-    name: Typecheck, lint, test, build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  database:
+    name: Database migrations and rules
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Run migrations and SQL tests on PostgreSQL 16
+        run: PGBIN=/usr/lib/postgresql/16/bin bash supabase/tests/run.sh
+
+  apps:
+    name: Type-check, lint, test and build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm test
-      - run: pnpm build
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Type-check
+        run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
+      - name: Unit tests
+        run: pnpm test
+      - name: Build API, PWA, website and admin portal
+        run: pnpm build && node scripts/assemble-site.mjs
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
+      - name: Validate the Cloudflare Workers bundles (no credentials needed)
+        run: |
+          pnpm --filter @zeno/api exec wrangler deploy --dry-run --outdir "$RUNNER_TEMP/api-worker"
+          pnpm --filter @zeno/app exec wrangler deploy --dry-run --outdir "$RUNNER_TEMP/app-worker"
+          pnpm --filter @zeno/site exec wrangler deploy --dry-run --outdir "$RUNNER_TEMP/site-worker"
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level high

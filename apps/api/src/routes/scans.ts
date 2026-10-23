@@ -3,11 +3,10 @@ import { z } from 'zod';
 import { checkArithmetic, ParsedReceiptSchema, Platform, type Tier } from '@zeno/core';
 import type { AppEnv, AuthUser, Env } from '../env';
 import { assertMfa, requireUser } from '../lib/auth';
-import { ApiError, badRequest, forbidden, parseJson, parseQuery } from '../lib/http';
-import { burst, clientIp } from '../lib/limits';
+import { ApiError, badRequest, parseJson, parseQuery } from '../lib/http';
+import { burst } from '../lib/limits';
 import { serviceClient } from '../lib/supabase';
 import { resolveTier } from '../lib/tier';
-import { verifyTurnstile } from '../lib/turnstile';
 import { MAX_IMAGE_BYTES, sniffImage, WorkersAiOcr, type OcrProvider } from '../ocr/workers-ai';
 
 interface QuotaRow {
@@ -87,7 +86,8 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
 
   /**
    * PWA scan: multipart form with `image` (JPEG/PNG/WebP, EXIF already stripped
-   * on the phone) and, for guests, `turnstile`. The image is read into memory,
+   * on the phone). Guests are already bot-checked by Supabase Auth (Turnstile on
+   * anonymous sign-in) and are also capped per network. The image is read into memory,
    * sent to Workers AI and dropped. Nothing about its content is logged.
    */
   app.post('/', requireUser({ allowGuest: true }), burst('SCAN_BURST'), async (c) => {
@@ -108,10 +108,6 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
     if (file.size > MAX_IMAGE_BYTES) throw new ApiError(413, 'image_too_large');
 
     const tier = await resolveTier(c.env, user);
-    if (tier === 'guest') {
-      const ok = await verifyTurnstile(c.env, form.get('turnstile')?.toString(), clientIp(c));
-      if (!ok) throw forbidden('challenge_failed');
-    }
 
     const bytes = new Uint8Array(await file.arrayBuffer());
     const mime = sniffImage(bytes);

@@ -87,6 +87,11 @@ select pg_temp.ok((select tier from public.entitlements where user_id = '0000000
 select pg_temp.ok(not (public.redeem_promo('00000000-0000-0000-0000-00000000000a', 'h') ->> 'ok')::boolean, 'promo max redemptions enforced');
 
 select pg_temp.ok((public.admin_overview() ->> 'users')::int = 2, 'admin overview counts users');
+update public.entitlements set tier = 'paid', status = 'active', source = 'stripe', stripe_mode = 'test'
+where user_id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.ok((public.admin_overview() ->> 'paid')::int = 1, 'paid count leaves out test purchases');
+select pg_temp.ok((public.admin_overview() ->> 'paid_test')::int = 1, 'test purchases counted separately');
+select pg_temp.ok((select value ->> 'mode' from public.app_settings where key = 'stripe_mode') = 'live', 'checkout starts in live mode');
 select pg_temp.ok((public.purge_expired() ->> 'bills')::int = 0, 'purge keeps recent bills');
 
 rollback;

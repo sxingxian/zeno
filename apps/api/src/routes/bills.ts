@@ -390,7 +390,10 @@ export function billRoutes() {
 /** Participant-side actions and invite links. */
 export function participantRoutes() {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(), burst('API_BURST'));
+  // Mounted at /v1, so scope the middleware to these paths only (a '*' here
+  // would also run on /v1/webhooks, /v1/admin and everything else).
+  for (const path of ['/participants/*', '/invites/*', '/friends'])
+    app.use(path, requireUser(), burst('API_BURST'));
 
   app.post('/participants/:pid/respond', async (c) => {
     const pid = z.string().uuid().parse(c.req.param('pid'));

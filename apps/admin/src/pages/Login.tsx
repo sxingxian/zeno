@@ -1,4 +1,4 @@
-import { Monkey, mfaState, useTurnstile } from '@zeno/ui';
+import { AuthFlow, Monkey, mfaState } from '@zeno/ui';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, supabase, turnstileSiteKey } from '../lib/clients';
 import { useAdmin } from '../lib/admin';
@@ -49,122 +49,6 @@ function Code({
         autoFocus
       />
     </label>
-  );
-}
-
-/** Email code sign-in. New accounts are only created through a staff invite. */
-export function EmailStep({
-  allowCreate = false,
-  onDone,
-  intro,
-}: {
-  allowCreate?: boolean;
-  onDone: () => void;
-  intro?: ReactNode;
-}) {
-  const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const { element, getToken } = useTurnstile(turnstileSiteKey, true);
-
-  async function send(e?: FormEvent) {
-    e?.preventDefault();
-    setBusy(true);
-    setError(null);
-    let captchaToken: string | undefined;
-    try {
-      captchaToken = (await getToken()) || undefined;
-    } catch {
-      setBusy(false);
-      setError('Please complete the check and try again.');
-      return;
-    }
-    const { error: err } = await supabase.auth.signInWithOtp({
-      email: email.trim().toLowerCase(),
-      options: { shouldCreateUser: allowCreate, captchaToken },
-    });
-    setBusy(false);
-    if (!err) {
-      setSent(true);
-      return;
-    }
-    // An address with no account gets the same answer as one with an account,
-    // so this form can't be used to find out who is staff.
-    const noAccount =
-      err.code === 'otp_disabled' ||
-      err.code === 'signup_disabled' ||
-      /signups? not allowed/i.test(err.message);
-    if (noAccount) setSent(true);
-    else if (err.status === 429) setError('Too many tries. Please wait a minute.');
-    else if (/captcha/i.test(err.message)) setError('Please complete the check and try again.');
-    else setError('We couldn’t send a code. Please try again.');
-  }
-
-  async function verify(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    const { error: err } = await supabase.auth.verifyOtp({
-      email: email.trim().toLowerCase(),
-      token: code,
-      type: 'email',
-    });
-    setBusy(false);
-    if (err) setError('That code didn’t work. Use the newest email.');
-    else onDone();
-  }
-
-  return (
-    <>
-      {element}
-      {sent ? (
-        <form className="z-stack auth-form" onSubmit={verify}>
-          <h1 className="z-display auth-title">Check your email</h1>
-          <p className="z-muted">
-            If {email} is a staff account, a 6-digit code is on its way. It expires in 10 minutes.
-          </p>
-          <Code id="email-code" label="Email code" value={code} onChange={setCode} />
-          {error && (
-            <p className="z-error" role="alert">
-              {error}
-            </p>
-          )}
-          <button className="z-btn z-btn--block" disabled={busy || code.length !== 6}>
-            Continue
-          </button>
-          <button type="button" className="z-btn z-btn--block z-btn--quiet" onClick={() => setSent(false)}>
-            Use a different email
-          </button>
-        </form>
-      ) : (
-        <form className="z-stack auth-form" onSubmit={send}>
-          {intro ?? <h1 className="z-display auth-title">Staff sign-in</h1>}
-          <label className="z-field" htmlFor="email">
-            Work email
-            <input
-              id="email"
-              className="z-input"
-              type="email"
-              autoComplete="username"
-              required
-              maxLength={254}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          {error && (
-            <p className="z-error" role="alert">
-              {error}
-            </p>
-          )}
-          <button className="z-btn z-btn--block" disabled={busy || !email}>
-            Email me a code
-          </button>
-        </form>
-      )}
-    </>
   );
 }
 
@@ -293,7 +177,21 @@ export function Login() {
   const { stage, refresh, signOut } = useAdmin();
   return (
     <Card>
-      {stage === 'signed-out' && <EmailStep onDone={refresh} />}
+      {stage === 'signed-out' && (
+        <div className="auth-form">
+          <AuthFlow
+            supabase={supabase}
+            turnstileSiteKey={turnstileSiteKey}
+            onSignedIn={refresh}
+            intro={
+              <>
+                <h1 className="z-display auth-title">Staff sign-in</h1>
+                <p className="z-muted">We’ll email you a 6-digit code. Then your authenticator app.</p>
+              </>
+            }
+          />
+        </div>
+      )}
       {stage === 'challenge' && <Challenge />}
       {stage === 'enrol' && <Enrol />}
       {stage === 'not-staff' && (
@@ -340,19 +238,20 @@ export function Accept() {
           {error}
         </p>
       ) : !session ? (
-        <EmailStep
-          allowCreate
-          onDone={refresh}
-          intro={
-            <>
-              <h1 className="z-display auth-title">Join Zeno admin</h1>
-              <p className="z-muted">
-                Sign in with the email address the invite was sent to. Next, you’ll set up an authenticator
-                app.
-              </p>
-            </>
-          }
-        />
+        <div className="z-stack auth-form">
+          <h1 className="z-display auth-title">Join Zeno admin</h1>
+          <p className="z-muted">
+            Use the email address the invite was sent to. New here? Create your login with a password. Next,
+            you’ll set up an authenticator app.
+          </p>
+          <AuthFlow
+            supabase={supabase}
+            turnstileSiteKey={turnstileSiteKey}
+            initial="signup"
+            allowSignUp
+            onSignedIn={refresh}
+          />
+        </div>
       ) : (
         <span className="z-spinner" role="status" aria-label="Accepting invite" />
       )}

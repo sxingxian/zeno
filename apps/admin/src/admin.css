@@ -416,3 +416,12 @@ body {
     height: auto;
   }
 }
+
+ul.plain {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.page p {
+  margin: 0;
+}

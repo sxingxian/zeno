@@ -157,32 +157,57 @@ fairButtons.forEach((b) =>
 );
 if (persons.length) setMode('fair');
 
-// ---- Plans: monthly / yearly
-const price = document.querySelector<HTMLElement>('[data-price]');
-document.querySelectorAll<HTMLButtonElement>('[data-billing] [data-bill]').forEach((b, _, all) => {
+// ---- Plans: prices and allowances come from the admin portal (via the API)
+type Plans = {
+  pwa?: Record<string, { max: number | null; period: string }>;
+  prices?: Partial<Record<'monthly' | 'yearly', { amountCents: number; currency: string }>>;
+};
+const priceEl = document.querySelector<HTMLElement>('[data-price]');
+const pendingEl = document.querySelector<HTMLElement>('[data-price-pending]');
+const billing = document.querySelector<HTMLElement>('[data-billing]');
+let period: 'monthly' | 'yearly' = 'monthly';
+
+function showPrice() {
+  if (!priceEl) return;
+  const monthly = priceEl.dataset.monthly ?? '';
+  const yearly = priceEl.dataset.yearly ?? '';
+  const use = period === 'yearly' && yearly ? 'yearly' : monthly ? 'monthly' : yearly ? 'yearly' : null;
+  priceEl.hidden = !use;
+  if (pendingEl) pendingEl.hidden = !!use;
+  if (billing) billing.hidden = !(monthly && yearly);
+  if (!use) return;
+  const per = document.createElement('small');
+  per.textContent = use === 'yearly' ? '/ year' : '/ month';
+  priceEl.textContent = `${use === 'yearly' ? yearly : monthly} `;
+  priceEl.append(per);
+}
+
+billing?.querySelectorAll<HTMLButtonElement>('[data-bill]').forEach((b, _, all) => {
   b.addEventListener('click', () => {
     all.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    if (!price) return;
-    const yearly = b.dataset.bill === 'yearly';
-    const per = document.createElement('small');
-    per.textContent = yearly ? ' / year' : ' / month';
-    price.textContent = (yearly ? price.dataset.yearly : price.dataset.monthly) ?? '';
-    price.append(' ', per);
+    period = b.dataset.bill === 'yearly' ? 'yearly' : 'monthly';
+    showPrice();
   });
 });
 
-// ---- Live scan allowances, so the page always matches the admin settings
+const fmtPrice = (p?: { amountCents: number }) =>
+  p ? `S$${(p.amountCents / 100).toFixed(2).replace(/\.00$/, '')}` : '';
 const limitEls = document.querySelectorAll<HTMLElement>('[data-limit]');
-if (limitEls.length) {
-  fetch(`${API_URL}/v1/public/limits`, { credentials: 'omit', referrerPolicy: 'no-referrer' })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((d: { pwa?: Record<string, { max: number | null; period: string }> } | null) => {
-      if (!d?.pwa) return;
+if (limitEls.length || priceEl) {
+  fetch(`${API_URL}/v1/public/plans`, { credentials: 'omit', referrerPolicy: 'no-referrer' })
+    .then((r) => (r.ok ? (r.json() as Promise<Plans>) : null))
+    .then((d) => {
+      if (!d) return;
       limitEls.forEach((el) => {
         const l = d.pwa?.[el.dataset.limit ?? ''];
         if (!l) return;
         el.textContent = l.max == null ? 'unlimited AI scans' : `${l.max} AI scans a ${l.period}`;
       });
+      if (priceEl && d.prices) {
+        priceEl.dataset.monthly = fmtPrice(d.prices.monthly);
+        priceEl.dataset.yearly = fmtPrice(d.prices.yearly);
+        showPrice();
+      }
     })
     .catch(() => undefined);
 }

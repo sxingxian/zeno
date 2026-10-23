@@ -163,7 +163,7 @@ site_url = "http://localhost:5173"
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
 additional_redirect_urls = ["http://localhost:5173", "http://localhost:5174/admin/", "https://zenoapp.midnightpoetry.studio", "https://zeno.midnightpoetry.studio/admin/"]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
-jwt_expiry = 3600
+jwt_expiry = 600
 # JWT issuer URL. If not set, defaults to auth.external_url.
 # jwt_issuer = ""
 # Path to JWT signing key. DO NOT commit your signing keys file to git.
@@ -211,11 +211,14 @@ token_verifications = 30
 # Number of Web3 logins that can be made in a 5 minute interval per IP address.
 web3 = 30
 
-# Configure one of the supported captcha providers: `hcaptcha`, `turnstile`.
-# [auth.captcha]
-# enabled = true
-# provider = "hcaptcha"
-# secret = ""
+# Bot protection: Supabase Auth checks the Cloudflare Turnstile token on anonymous
+# (guest) sign-in and on email-code requests. The API never verifies Turnstile
+# itself. Locally, set TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+# (Cloudflare's always-pass test secret) in supabase/.env.
+[auth.captcha]
+enabled = true
+provider = "turnstile"
+secret = "env(TURNSTILE_SECRET_KEY)"
 
 [auth.email]
 # Allow/disallow new user signups via email to your project.
@@ -224,11 +227,11 @@ enable_signup = true
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
-enable_confirmations = false
+enable_confirmations = true
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
 secure_password_change = true
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
-max_frequency = "1s"
+max_frequency = "60s"
 # Number of characters used in the email OTP.
 otp_length = 6
 # Number of seconds before the email OTP expires (defaults to 1 hour).
@@ -244,14 +247,23 @@ otp_expiry = 600
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
 
-# Sign-in codes (email OTP). The app enters the 6-digit code; there are no magic links.
+# Every Zeno email carries a 6-digit code ({{ .Token }}) that the app asks for;
+# there are no magic links. Copy these into Dashboard → Authentication → Emails too.
 [auth.email.template.magic_link]
 subject = "Your Zeno sign-in code"
 content_path = "./supabase/templates/sign-in-code.html"
 
 [auth.email.template.confirmation]
-subject = "Your Zeno sign-in code"
-content_path = "./supabase/templates/sign-in-code.html"
+subject = "Confirm your Zeno account"
+content_path = "./supabase/templates/confirm-email.html"
+
+[auth.email.template.recovery]
+subject = "Reset your Zeno password"
+content_path = "./supabase/templates/reset-password.html"
+
+[auth.email.template.reauthentication]
+subject = "Confirm the change to your Zeno account"
+content_path = "./supabase/templates/confirm-change.html"
 
 # Uncomment to customize email template
 # [auth.email.template.invite]

@@ -6,6 +6,7 @@ import { apiError } from '../lib/errors';
 interface Overview {
   users: number;
   paid: number;
+  paid_test?: number;
   bills_7d: number;
   scans_today: Record<string, number>;
   outcomes_7d: Record<string, number>;

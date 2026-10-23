@@ -1,6 +1,6 @@
 -- Zeno database tests: row level security, participant actions, quota.
 -- Run against a local database after migrations:
---   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_test.sql
+--   bash supabase/tests/run.sh   (or psql -f this file against a local database)
 -- Everything runs in one transaction and is rolled back.
 
 begin;
@@ -116,6 +116,11 @@ do $$ begin
   perform 1 from public.scan_usage;
   raise exception 'FAILED: client read scan_usage';
 exception when insufficient_privilege then raise notice 'ok - scan_usage closed to clients';
+end $$;
+do $$ begin
+  perform 1 from public.plan_prices;
+  raise exception 'FAILED: client read plan_prices';
+exception when insufficient_privilege then raise notice 'ok - plan_prices served only by the API';
 end $$;
 do $$ begin
   perform public.consume_scan('x', null, 'pwa', 'guest', null);

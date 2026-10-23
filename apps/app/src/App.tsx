@@ -65,6 +65,7 @@ function AppRoutes() {
     return (
       <Routes>
         <Route path="/signin" element={<SignIn />} />
+        <Route path="/signup" element={<SignIn mode="signup" />} />
         <Route path="*" element={<Navigate to="/signin" replace />} />
       </Routes>
     );
@@ -75,6 +76,7 @@ function AppRoutes() {
       return (
         <Routes>
           <Route path="/signin" element={<SignIn />} />
+          <Route path="/signup" element={<SignIn mode="signup" />} />
           <Route path="/invite" element={<Invite />} />
           <Route element={<DesktopLayout />}>
             <Route path="/overview" element={<Overview />} />
@@ -94,6 +96,7 @@ function AppRoutes() {
     return (
       <Routes>
         <Route path="/signin" element={<SignIn />} />
+        <Route path="/signup" element={<SignIn mode="signup" />} />
         <Route path="/invite" element={<Invite />} />
         {signedIn && <Route path="/settings/plan" element={<PlanSettings />} />}
         <Route path="*" element={<DesktopGate />} />
@@ -105,6 +108,7 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={<Welcome />} />
       <Route path="/signin" element={<SignIn />} />
+      <Route path="/signup" element={<SignIn mode="signup" />} />
       <Route path="/invite" element={<Invite />} />
       {flowRoutes()}
       <Route path="/history" element={<History />} />

@@ -30,17 +30,20 @@ function env(over: Partial<Env> = {}): Env {
     OCR_STRUCTURE_MODEL: '@cf/test/text',
     STRIPE_SECRET_KEY: 'sk_test',
     STRIPE_WEBHOOK_SECRET: 'whsec',
-    STRIPE_PRICE_MONTHLY: 'price_m',
-    STRIPE_PRICE_YEARLY: 'price_y',
     RESEND_API_KEY: 're',
-    TURNSTILE_SECRET_KEY: 'ts',
     IP_HASH_SECRET: 'salt',
     ...over,
   };
 }
 
 async function token(claims: Record<string, unknown> = {}) {
-  return new SignJWT({ role: 'authenticated', aal: 'aal1', is_anonymous: false, email: 'a@example.com', ...claims })
+  return new SignJWT({
+    role: 'authenticated',
+    aal: 'aal1',
+    is_anonymous: false,
+    email: 'a@example.com',
+    ...claims,
+  })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject((claims.sub as string) ?? '00000000-0000-0000-0000-00000000000a')
     .setIssuer(`${SUPABASE_URL}/auth/v1`)
@@ -49,7 +52,11 @@ async function token(claims: Record<string, unknown> = {}) {
     .sign(new TextEncoder().encode(SECRET));
 }
 
-const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
+const ctx = {
+  waitUntil: () => {},
+  passThroughOnException: () => {},
+  props: {},
+} as unknown as ExecutionContext;
 
 // Minimal fake of the Supabase REST endpoints the routes call.
 type Handler = (url: URL, init: RequestInit) => unknown;
@@ -65,7 +72,10 @@ beforeEach(() => {
     const h = routes[key];
     if (!h) return new Response(JSON.stringify({ message: `unmocked ${key}` }), { status: 500 });
     const body = h(url, init);
-    return new Response(JSON.stringify(body ?? null), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify(body ?? null), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
   });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -107,7 +117,10 @@ describe('bill payload', () => {
   });
 
   it('requires exactly one owner', () => {
-    const r = BillInput.safeParse({ ...KOPI, participants: KOPI.participants.map((p) => ({ ...p, isOwner: false })) });
+    const r = BillInput.safeParse({
+      ...KOPI,
+      participants: KOPI.participants.map((p) => ({ ...p, isOwner: false })),
+    });
     expect(r.success).toBe(false);
   });
 });
@@ -127,7 +140,16 @@ describe('ocr helpers', () => {
 describe('reports', () => {
   it('neutralises spreadsheet formulas in CSV', () => {
     const csv = toCsv([
-      { date: '2026-10-23', place: '=HYPERLINK("x")', category: '', currency: 'SGD', billTotalCents: 100, myShareCents: 50, paidByMe: false, status: 'open' },
+      {
+        date: '2026-10-23',
+        place: '=HYPERLINK("x")',
+        category: '',
+        currency: 'SGD',
+        billTotalCents: 100,
+        myShareCents: 50,
+        paidByMe: false,
+        status: 'open',
+      },
     ]);
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`);
   });
@@ -144,7 +166,12 @@ describe('http layer', () => {
 
   it('only allows the app and admin origins', async () => {
     const app = createApp();
-    const ok = await app.request('/v1/health', { headers: { Origin: 'https://zenoapp.midnightpoetry.studio' } }, env(), ctx);
+    const ok = await app.request(
+      '/v1/health',
+      { headers: { Origin: 'https://zenoapp.midnightpoetry.studio' } },
+      env(),
+      ctx,
+    );
     expect(ok.headers.get('Access-Control-Allow-Origin')).toBe('https://zenoapp.midnightpoetry.studio');
     const bad = await app.request('/v1/health', { headers: { Origin: 'https://evil.example' } }, env(), ctx);
     expect(bad.headers.get('Access-Control-Allow-Origin')).toBeNull();
@@ -160,20 +187,35 @@ describe('http layer', () => {
       .setAudience('authenticated')
       .setExpirationTime('5m')
       .sign(new TextEncoder().encode('wrong-secret-wrong-secret-wrong-secret'));
-    const res = await app.request('/v1/bills', { headers: { Authorization: `Bearer ${forged}` } }, env(), ctx);
+    const res = await app.request(
+      '/v1/bills',
+      { headers: { Authorization: `Bearer ${forged}` } },
+      env(),
+      ctx,
+    );
     expect(res.status).toBe(401);
   });
 
   it('keeps guests out of account-only routes', async () => {
     const t = await token({ is_anonymous: true });
-    const res = await createApp().request('/v1/bills', { headers: { Authorization: `Bearer ${t}` } }, env(), ctx);
+    const res = await createApp().request(
+      '/v1/bills',
+      { headers: { Authorization: `Bearer ${t}` } },
+      env(),
+      ctx,
+    );
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ error: 'account_required' });
   });
 
   it('admin routes require AAL2', async () => {
     const t = await token({ aal: 'aal1' });
-    const res = await createApp().request('/v1/admin/overview', { headers: { Authorization: `Bearer ${t}` } }, env(), ctx);
+    const res = await createApp().request(
+      '/v1/admin/overview',
+      { headers: { Authorization: `Bearer ${t}` } },
+      env(),
+      ctx,
+    );
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ error: 'mfa_required' });
   });
@@ -186,15 +228,32 @@ describe('scans', () => {
       ok: true,
       model: 'm',
       latencyMs: 5,
-      receipt: { merchant: 'X', date: null, time: null, currency: 'SGD', items: [{ name: 'Tea', qty: 1, totalCents: 250 }], subtotalCents: null, adjustments: [], totalCents: 250 },
+      receipt: {
+        merchant: 'X',
+        date: null,
+        time: null,
+        currency: 'SGD',
+        items: [{ name: 'Tea', qty: 1, totalCents: 250 }],
+        subtotalCents: null,
+        adjustments: [],
+        totalCents: 250,
+      },
       check: { ok: true, issues: [], itemsTotalCents: 250, adjustmentsTotalCents: 0 },
     }),
   };
 
   function mockDb(quota: { allowed: boolean; used: number }) {
     routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
-    routes['GET /rest/v1/entitlements'] = () => ({ tier: 'free', status: 'active', source: null, current_period_end: null, stripe_customer_id: null });
-    routes['POST /rest/v1/rpc/consume_scan'] = () => [{ ...quota, max_scans: 10, period: 'month', resets_on: '2026-11-01' }];
+    routes['GET /rest/v1/entitlements'] = () => ({
+      tier: 'free',
+      status: 'active',
+      source: null,
+      current_period_end: null,
+      stripe_customer_id: null,
+    });
+    routes['POST /rest/v1/rpc/consume_scan'] = () => [
+      { ...quota, max_scans: 10, period: 'month', resets_on: '2026-11-01' },
+    ];
     routes['POST /rest/v1/rpc/refund_scan'] = () => null;
     routes['POST /rest/v1/scan_events'] = () => null;
   }
@@ -208,7 +267,12 @@ describe('scans', () => {
   it('reads a receipt and returns the quota', async () => {
     mockDb({ allowed: true, used: 3 });
     const app = createApp({ scans: scanRoutes(() => okOcr) });
-    const res = await app.request('/v1/scans', { method: 'POST', body: form(jpeg), headers: { Authorization: `Bearer ${await token()}` } }, env(), ctx);
+    const res = await app.request(
+      '/v1/scans',
+      { method: 'POST', body: form(jpeg), headers: { Authorization: `Bearer ${await token()}` } },
+      env(),
+      ctx,
+    );
     expect(res.status).toBe(200);
     const out = (await res.json()) as { receipt: { totalCents: number }; quota: { remaining: number } };
     expect(out.receipt.totalCents).toBe(250);
@@ -218,7 +282,12 @@ describe('scans', () => {
   it('refuses when the plan limit is reached', async () => {
     mockDb({ allowed: false, used: 10 });
     const app = createApp({ scans: scanRoutes(() => okOcr) });
-    const res = await app.request('/v1/scans', { method: 'POST', body: form(jpeg), headers: { Authorization: `Bearer ${await token()}` } }, env(), ctx);
+    const res = await app.request(
+      '/v1/scans',
+      { method: 'POST', body: form(jpeg), headers: { Authorization: `Bearer ${await token()}` } },
+      env(),
+      ctx,
+    );
     expect(res.status).toBe(429);
     expect(await res.json()).toMatchObject({ error: 'scan_limit_reached' });
   });
@@ -226,30 +295,61 @@ describe('scans', () => {
   it('rejects files that are not images', async () => {
     mockDb({ allowed: true, used: 1 });
     const app = createApp({ scans: scanRoutes(() => okOcr) });
-    const res = await app.request('/v1/scans', { method: 'POST', body: form(new TextEncoder().encode('<script>alert(1)</script>')), headers: { Authorization: `Bearer ${await token()}` } }, env(), ctx);
+    const res = await app.request(
+      '/v1/scans',
+      {
+        method: 'POST',
+        body: form(new TextEncoder().encode('<script>alert(1)</script>')),
+        headers: { Authorization: `Bearer ${await token()}` },
+      },
+      env(),
+      ctx,
+    );
     expect(res.status).toBe(415);
     expect(calls).not.toContain('POST /rest/v1/rpc/consume_scan');
   });
 
   it('gives the scan back when OCR fails', async () => {
     mockDb({ allowed: true, used: 4 });
-    const bad: OcrProvider = { extract: async () => ({ ok: false, reason: 'unreadable', model: 'm', latencyMs: 1 }) };
+    const bad: OcrProvider = {
+      extract: async () => ({ ok: false, reason: 'unreadable', model: 'm', latencyMs: 1 }),
+    };
     const waits: Promise<unknown>[] = [];
     const c2 = { ...ctx, waitUntil: (p: Promise<unknown>) => waits.push(p) } as unknown as ExecutionContext;
     const app = createApp({ scans: scanRoutes(() => bad) });
-    const res = await app.request('/v1/scans', { method: 'POST', body: form(jpeg), headers: { Authorization: `Bearer ${await token()}` } }, env(), c2);
+    const res = await app.request(
+      '/v1/scans',
+      { method: 'POST', body: form(jpeg), headers: { Authorization: `Bearer ${await token()}` } },
+      env(),
+      c2,
+    );
     await Promise.all(waits);
     expect(res.status).toBe(422);
     expect(calls).toContain('POST /rest/v1/rpc/refund_scan');
   });
 
-  it('guests must pass Turnstile', async () => {
+  it('guests are also capped per network', async () => {
     mockDb({ allowed: true, used: 1 });
-    routes['POST /turnstile/v0/siteverify'] = () => ({ success: false });
+    let body: Record<string, unknown> = {};
+    const consume = routes['POST /rest/v1/rpc/consume_scan']!;
+    routes['POST /rest/v1/rpc/consume_scan'] = (url, init) => {
+      body = JSON.parse(String(init.body));
+      return consume(url, init);
+    };
     const app = createApp({ scans: scanRoutes(() => okOcr) });
-    const res = await app.request('/v1/scans', { method: 'POST', body: form(jpeg), headers: { Authorization: `Bearer ${await token({ is_anonymous: true })}` } }, env(), ctx);
-    expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ error: 'challenge_failed' });
+    const res = await app.request(
+      '/v1/scans',
+      {
+        method: 'POST',
+        body: form(jpeg),
+        headers: { Authorization: `Bearer ${await token({ is_anonymous: true })}` },
+      },
+      env(),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    expect(body.p_tier).toBe('guest');
+    expect(String((body.p_extra_subjects as string[])[0])).toMatch(/^ip:/);
   });
 
   it('counts native scans against the native platform', async () => {
@@ -265,12 +365,288 @@ describe('scans', () => {
       {
         method: 'POST',
         headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ platform: 'ios', receipt: { merchant: null, date: null, currency: 'SGD', items: [{ name: 'A', qty: 1, totalCents: 100 }], subtotalCents: null, adjustments: [], totalCents: 100 } }),
+        body: JSON.stringify({
+          platform: 'ios',
+          receipt: {
+            merchant: null,
+            date: null,
+            currency: 'SGD',
+            items: [{ name: 'A', qty: 1, totalCents: 100 }],
+            subtotalCents: null,
+            adjustments: [],
+            totalCents: 100,
+          },
+        }),
       },
       env(),
       ctx,
     );
     expect(res.status).toBe(200);
     expect(body.p_platform).toBe('ios');
+  });
+});
+
+describe('plus pricing', () => {
+  const OWNER = '00000000-0000-0000-0000-0000000000aa';
+  type Row = {
+    period: string;
+    amount_cents: number;
+    currency: string;
+    stripe_price_id: string | null;
+    stripe_price_id_test: string | null;
+    synced_at: string | null;
+    updated_at: string;
+  };
+  let rows: Row[] = [];
+  const stripeCalls: { key: string; body: string }[] = [];
+
+  function mockAdmin() {
+    stripeCalls.length = 0;
+    routes['GET /rest/v1/admin_roles'] = () => ({ role: 'owner' });
+    routes['POST /rest/v1/audit_log'] = () => null;
+    routes['GET /rest/v1/plan_prices'] = () => rows;
+    routes['POST /rest/v1/plan_prices'] = (_u, init) => {
+      const empty = { stripe_price_id: null, stripe_price_id_test: null, synced_at: null };
+      for (const r of JSON.parse(String(init.body)) as Partial<Row>[]) {
+        const at = rows.findIndex((x) => x.period === r.period);
+        const next = { ...empty, ...(at >= 0 ? rows[at] : {}), ...r } as Row;
+        if (at >= 0) rows[at] = next;
+        else rows.push(next);
+      }
+      return null;
+    };
+    routes['PATCH /rest/v1/plan_prices'] = (url, init) => {
+      const period = url.searchParams.get('period')?.replace('eq.', '');
+      const patch = JSON.parse(String(init.body)) as Partial<Row>;
+      rows = rows.map((r) => (r.period === period ? { ...r, ...patch } : r));
+      return null;
+    };
+    routes['GET /rest/v1/stripe_products'] = () => null;
+    routes['POST /rest/v1/stripe_products'] = () => null;
+    const stripe = (key: string, out: (body: string) => unknown) => (_u: URL, init: RequestInit) => {
+      const body = String(init.body ?? '');
+      stripeCalls.push({ key, body });
+      return out(body);
+    };
+    routes['POST /v1/products'] = stripe('product', () => ({
+      id: 'prod_1',
+      object: 'product',
+      active: true,
+    }));
+    let n = 0;
+    routes['POST /v1/prices'] = stripe('price', () => ({ id: `price_new_${++n}`, object: 'price' }));
+    routes['GET /v1/prices/price_old'] = stripe('get_old', () => ({
+      id: 'price_old',
+      object: 'price',
+      active: true,
+      unit_amount: 498,
+      currency: 'sgd',
+      recurring: { interval: 'month' },
+    }));
+    routes['POST /v1/prices/price_old'] = stripe('archive_old', () => ({
+      id: 'price_old',
+      object: 'price',
+      active: false,
+    }));
+  }
+
+  async function put(
+    prices: { period: string; amountCents: number }[],
+    keys: Partial<Env> = { STRIPE_SECRET_KEY_TEST: 'sk_test_123' },
+  ) {
+    const t = await token({ sub: OWNER, aal: 'aal2' });
+    return createApp().request(
+      '/v1/admin/prices',
+      {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prices, reason: 'Launch pricing' }),
+      },
+      env(keys),
+      ctx,
+    );
+  }
+
+  it('creates the Stripe product and price when an owner sets a price', async () => {
+    rows = [];
+    mockAdmin();
+    const res = await put([{ period: 'monthly', amountCents: 498 }]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, stripe: 'synced' });
+    expect(stripeCalls.map((c) => c.key)).toEqual(['product', 'price']);
+    expect(stripeCalls[1]!.body).toContain('unit_amount=498');
+    expect(decodeURIComponent(stripeCalls[1]!.body)).toContain('recurring[interval]=month');
+    expect(rows[0]).toMatchObject({
+      amount_cents: 498,
+      stripe_price_id_test: 'price_new_1',
+      stripe_price_id: null,
+    });
+    expect(calls).toContain('POST /rest/v1/audit_log');
+  });
+
+  it('creates a new price and archives the old one when the amount changes', async () => {
+    rows = [
+      {
+        period: 'monthly',
+        amount_cents: 498,
+        currency: 'SGD',
+        stripe_price_id: null,
+        stripe_price_id_test: 'price_old',
+        synced_at: null,
+        updated_at: '2026-10-01T00:00:00Z',
+      },
+    ];
+    mockAdmin();
+    routes['GET /rest/v1/stripe_products'] = () => ({ product_id: 'prod_1' });
+    routes['GET /v1/products/prod_1'] = () => ({ id: 'prod_1', object: 'product', active: true });
+    const res = await put([{ period: 'monthly', amountCents: 598 }]);
+    expect(res.status).toBe(200);
+    expect(stripeCalls.map((c) => c.key)).toEqual(['get_old', 'price', 'archive_old']);
+    expect(stripeCalls.find((c) => c.key === 'archive_old')!.body).toContain('active=false');
+    expect(rows[0]).toMatchObject({ amount_cents: 598, stripe_price_id_test: 'price_new_1' });
+  });
+
+  it('mirrors prices into both live and test mode when both keys are set', async () => {
+    rows = [];
+    mockAdmin();
+    const res = await put([{ period: 'yearly', amountCents: 4800 }], {
+      STRIPE_SECRET_KEY_LIVE: 'sk_live_1',
+      STRIPE_SECRET_KEY_TEST: 'sk_test_1',
+    });
+    expect(res.status).toBe(200);
+    expect(stripeCalls.filter((c) => c.key === 'price')).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ stripe_price_id: 'price_new_1', stripe_price_id_test: 'price_new_2' });
+  });
+
+  it('refuses a Stripe mode that is not ready', async () => {
+    rows = [];
+    mockAdmin();
+    const t = await token({ sub: OWNER, aal: 'aal2' });
+    const res = await createApp().request(
+      '/v1/admin/stripe-mode',
+      {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'live', audience: 'everyone', reason: 'Launch day' }),
+      },
+      env({ STRIPE_SECRET_KEY_LIVE: 'sk_live_1' }),
+      ctx,
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'stripe_mode_not_ready' });
+  });
+
+  it('only owners can change prices', async () => {
+    rows = [];
+    mockAdmin();
+    routes['GET /rest/v1/admin_roles'] = () => ({ role: 'support' });
+    const res = await put([{ period: 'monthly', amountCents: 498 }]);
+    expect(res.status).toBe(403);
+    expect(stripeCalls).toHaveLength(0);
+  });
+
+  it('publishes prices and limits, and refuses checkout before a price is set', async () => {
+    rows = [
+      {
+        period: 'yearly',
+        amount_cents: 4800,
+        currency: 'SGD',
+        stripe_price_id: null,
+        stripe_price_id_test: 'price_y',
+        synced_at: null,
+        updated_at: '2026-10-01T00:00:00Z',
+      },
+    ];
+    mockAdmin();
+    routes['GET /rest/v1/scan_limits'] = () => [{ tier: 'guest', max_scans: 3, period: 'month' }];
+    const pub = await createApp().request('/v1/public/plans', {}, env(), ctx);
+    expect(await pub.json()).toEqual({
+      pwa: { guest: { max: 3, period: 'month' } },
+      prices: { yearly: { amountCents: 4800, currency: 'SGD' } },
+    });
+
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    const t = await token();
+    const res = await createApp().request(
+      '/v1/billing/checkout',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ interval: 'monthly' }),
+      },
+      env({ STRIPE_SECRET_KEY_LIVE: 'sk_live_123' }),
+      ctx,
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: 'price_not_set' });
+  });
+});
+
+describe('body limits', () => {
+  it('lets receipt photos larger than 512 KB through to the scan route', async () => {
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    routes['GET /rest/v1/entitlements'] = () => ({
+      tier: 'free',
+      status: 'active',
+      source: null,
+      current_period_end: null,
+    });
+    routes['POST /rest/v1/rpc/consume_scan'] = () => [
+      { allowed: false, used: 10, max_scans: 10, period: 'month', resets_on: '2026-11-01' },
+    ];
+    routes['POST /rest/v1/scan_events'] = () => null;
+    const big = new Uint8Array(900 * 1024);
+    big.set([0xff, 0xd8, 0xff, 0xe0]);
+    const f = new FormData();
+    f.append('image', new File([big], 'r.jpg', { type: 'image/jpeg' }));
+    const res = await createApp().request(
+      '/v1/scans',
+      { method: 'POST', body: f, headers: { Authorization: `Bearer ${await token()}` } },
+      env(),
+      ctx,
+    );
+    // Reaches the quota check (429) rather than being cut off by a body limit (413).
+    expect(res.status).toBe(429);
+  });
+});
+
+describe('stripe webhook modes', () => {
+  async function send(secret: string, livemode: boolean) {
+    const Stripe = (await import('stripe')).default;
+    const payload = JSON.stringify({
+      id: `evt_${livemode}_${secret}`,
+      object: 'event',
+      type: 'invoice.paid',
+      livemode,
+      data: { object: {} },
+    });
+    const header = await new Stripe('sk_test_x').webhooks.generateTestHeaderStringAsync({ payload, secret });
+    routes['GET /rest/v1/stripe_events'] = () => null;
+    routes['POST /rest/v1/stripe_events'] = () => null;
+    return createApp().request(
+      '/v1/webhooks/stripe',
+      {
+        method: 'POST',
+        headers: { 'stripe-signature': header, 'Content-Type': 'application/json' },
+        body: payload,
+      },
+      env({
+        STRIPE_SECRET_KEY_LIVE: 'sk_live_1',
+        STRIPE_SECRET_KEY_TEST: 'sk_test_1',
+        STRIPE_WEBHOOK_SECRET_LIVE: 'whsec_live',
+        STRIPE_WEBHOOK_SECRET_TEST: 'whsec_test',
+      }),
+      ctx,
+    );
+  }
+
+  it('accepts events signed with either mode’s secret', async () => {
+    expect((await send('whsec_test', false)).status).toBe(200);
+    expect((await send('whsec_live', true)).status).toBe(200);
+  });
+
+  it('rejects a test-signed event that claims to be live, and unknown secrets', async () => {
+    expect((await send('whsec_test', true)).status).toBe(400);
+    expect((await send('whsec_other', false)).status).toBe(400);
   });
 });

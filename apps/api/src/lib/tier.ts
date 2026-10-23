@@ -8,6 +8,7 @@ export interface Entitlement {
   status: string;
   current_period_end: string | null;
   stripe_customer_id: string | null;
+  stripe_mode?: 'test' | 'live' | null;
 }
 
 export function effectiveTier(e: Entitlement | null, now = Date.now()): 'free' | 'paid' {
@@ -20,7 +21,7 @@ export function effectiveTier(e: Entitlement | null, now = Date.now()): 'free' |
 export async function loadEntitlement(env: Env, userId: string): Promise<Entitlement | null> {
   const { data } = await serviceClient(env)
     .from('entitlements')
-    .select('tier, source, status, current_period_end, stripe_customer_id')
+    .select('tier, source, status, current_period_end, stripe_customer_id, stripe_mode')
     .eq('user_id', userId)
     .maybeSingle();
   return (data as Entitlement | null) ?? null;

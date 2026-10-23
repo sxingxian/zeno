@@ -5,6 +5,7 @@ import { Layout } from './pages/Layout';
 import { LimitsPage } from './pages/Limits';
 import { Accept, Login } from './pages/Login';
 import { OverviewPage } from './pages/Overview';
+import { PricingPage } from './pages/Pricing';
 import { PromosPage } from './pages/Promos';
 import { StaffPage } from './pages/Staff';
 import { UsersPage } from './pages/Users';
@@ -22,6 +23,7 @@ function Gate() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<OverviewPage />} />
+        <Route path="pricing" element={<PricingPage />} />
         <Route path="limits" element={<LimitsPage />} />
         {can(role, 'owner', 'support', 'compliance') && <Route path="users" element={<UsersPage />} />}
         {can(role, 'owner', 'support', 'viewer') && <Route path="promos" element={<PromosPage />} />}

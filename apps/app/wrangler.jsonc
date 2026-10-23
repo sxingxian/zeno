@@ -1,7 +1,8 @@
 {
   // Zeno PWA · https://zenoapp.midnightpoetry.studio
-  // Static assets only (no server code). Deployed by Cloudflare Workers Builds
-  // (root directory apps/app); commands and variables in docs/deployment.md.
+  // Static assets only. Deployed by Cloudflare Workers Builds from the repository root:
+  //   build:  pnpm install --frozen-lockfile && pnpm turbo run build --filter=@zeno/app
+  //   deploy: pnpm --filter @zeno/app exec wrangler deploy
   // Build variables (dashboard > Settings > Build > Variables):
   //   VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_API_URL, VITE_TURNSTILE_SITE_KEY
   "$schema": "../../node_modules/wrangler/config-schema.json",
@@ -9,6 +10,8 @@
   "compatibility_date": "2026-09-01",
   "workers_dev": false,
   "preview_urls": false,
+  "keep_vars": true,
+  "observability": { "enabled": true },
   "routes": [{ "pattern": "zenoapp.midnightpoetry.studio", "custom_domain": true }],
   "assets": {
     "directory": "./dist",

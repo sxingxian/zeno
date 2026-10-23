@@ -8,7 +8,6 @@ import { emptyReceipt, newDraft, useDraft } from '../lib/draft';
 import { formatDate } from '../lib/format';
 import { prepareReceiptImage } from '../lib/image';
 import { useSession } from '../lib/session';
-import { useTurnstile } from '../lib/turnstile';
 import type { Quota, ScanResponse } from '../lib/types';
 
 export function quotaText(q: Quota | null, tier: string | undefined): string {
@@ -25,7 +24,6 @@ export function Scan() {
   const navigate = useNavigate();
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
-  const { element, getToken } = useTurnstile(isGuest);
   const [quota, setQuota] = useState<Quota | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +54,6 @@ export function Scan() {
       const image = await prepareReceiptImage(file);
       const form = new FormData();
       form.append('image', image, 'receipt.jpg');
-      if (isGuest) form.append('turnstile', await getToken());
       const res = await api.upload<ScanResponse>('/v1/scans', form);
       setQuota(res.quota);
       start(newDraft(res.receipt, res.check, ownerName));
@@ -68,8 +65,6 @@ export function Scan() {
         } else setError(errorMessage(e.code));
       } else if (e instanceof Error && e.message === 'not_an_image') {
         setError(errorMessage('unsupported_image'));
-      } else if (e instanceof Error && e.message === 'challenge_failed') {
-        setError(errorMessage('challenge_failed'));
       } else {
         setError(errorMessage('network'));
       }
@@ -145,7 +140,6 @@ export function Scan() {
               onChange={(e) => onFile(e.target.files?.[0])}
             />
 
-            {element}
             <ErrorNote message={error} />
 
             <button
@@ -182,7 +176,7 @@ export function Scan() {
                 Create a free account for more scans each month, and keep your bills safe if you change
                 phones.
               </p>
-              <Link to="/signin?next=/scan" className="z-btn z-btn--block">
+              <Link to="/signup?next=/scan" className="z-btn z-btn--block">
                 Create a free account
               </Link>
               <p className="z-muted small">Your guest bills move into your account when you sign up.</p>

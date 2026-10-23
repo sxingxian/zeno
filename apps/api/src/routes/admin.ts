@@ -7,6 +7,17 @@ import { promoCode, randomToken, sha256Hex } from '../lib/crypto';
 import { esc, layout, sendEmail } from '../lib/email';
 import { ApiError, badRequest, forbidden, notFound, parseJson, parseQuery } from '../lib/http';
 import { burst } from '../lib/limits';
+import {
+  billingSetting,
+  configuredModes,
+  loadPrices,
+  priceIdFor,
+  stripeKey,
+  syncPrice,
+  webhookSecret,
+  type PlanPrice,
+  type StripeMode,
+} from '../lib/pricing';
 import { serviceClient } from '../lib/supabase';
 
 const Reason = z.string().trim().min(3).max(500);
@@ -32,6 +43,44 @@ function maskEmail(email: string | null | undefined): string | null {
   const [name, domain] = email.split('@');
   if (!name || !domain) return '•••';
   return `${name.slice(0, 1)}${'•'.repeat(Math.max(2, Math.min(6, name.length - 1)))}@${domain}`;
+}
+
+/**
+ * Mirror saved prices into every Stripe mode that has a key (live and test).
+ * The saved amount stands even if Stripe is unreachable; sync can be retried.
+ */
+async function pushPrices(env: Env, periods: string[]) {
+  const rows = (await loadPrices(env)).filter((r) => periods.includes(r.period));
+  const modes = configuredModes(env);
+  if (modes.length === 0) return { ok: true, stripe: 'not_configured' as const, failed: [], prices: rows };
+  const failed: string[] = [];
+  for (const mode of modes) {
+    for (const row of rows) {
+      try {
+        await syncPrice(env, row, mode);
+      } catch (e) {
+        console.error('stripe price sync failed', mode, row.period, (e as Error).message);
+        failed.push(`${row.period} (${mode})`);
+      }
+    }
+  }
+  return {
+    ok: failed.length === 0,
+    stripe: failed.length ? ('failed' as const) : ('synced' as const),
+    failed,
+    prices: await loadPrices(env),
+  };
+}
+
+/** What each Stripe mode has: key, webhook secret, and how many saved prices exist there. */
+function stripeStatus(env: Env, prices: PlanPrice[]) {
+  const status = (mode: StripeMode) => ({
+    key: !!stripeKey(env, mode),
+    webhook: !!webhookSecret(env, mode),
+    pricesSynced: prices.filter((p) => priceIdFor(p, mode)).length,
+    pricesTotal: prices.length,
+  });
+  return { live: status('live'), test: status('test') };
 }
 
 export function adminRoutes() {
@@ -165,6 +214,119 @@ export function adminRoutes() {
     return c.json({ settings: data ?? [] });
   });
 
+  // ---- Plus pricing: set here, mirrored to Stripe automatically
+  app.get('/prices', requireAdmin(['owner', 'support', 'compliance', 'viewer']), async (c) => {
+    return c.json({
+      prices: await loadPrices(c.env),
+      stripe: { setting: await billingSetting(c.env), modes: stripeStatus(c.env, await loadPrices(c.env)) },
+    });
+  });
+
+  /**
+   * Choose which Stripe mode new checkouts use: Live or Test, for everyone or
+   * for staff only (rehearsals). A mode can only be chosen once its key,
+   * webhook secret and prices are all in place.
+   */
+  app.put('/stripe-mode', requireAdmin(['owner']), async (c) => {
+    const body = await parseJson(
+      c,
+      z.object({ mode: z.enum(['live', 'test']), audience: z.enum(['everyone', 'staff']), reason: Reason }),
+    );
+    const prices = await loadPrices(c.env);
+    const st = stripeStatus(c.env, prices)[body.mode];
+    if (!st.key || !st.webhook)
+      throw new ApiError(
+        409,
+        'stripe_mode_not_ready',
+        `Add the ${body.mode} Stripe key and webhook secret first`,
+      );
+    if (st.pricesTotal === 0 || st.pricesSynced < st.pricesTotal) {
+      throw new ApiError(409, 'stripe_mode_not_ready', `Sync the prices to Stripe ${body.mode} mode first`);
+    }
+    const audience = body.mode === 'live' ? 'everyone' : body.audience;
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: 'stripe.mode',
+      target_type: 'app_settings',
+      target_id: `${body.mode}/${audience}`,
+      reason: body.reason,
+      ip_hash: c.get('ipHash'),
+    });
+    const { error } = await serviceClient(c.env)
+      .from('app_settings')
+      .upsert({
+        key: 'stripe_mode',
+        value: { mode: body.mode, audience },
+        updated_by: c.get('user').id,
+        updated_at: new Date().toISOString(),
+      });
+    if (error) throw new ApiError(500, 'database_error');
+    return c.json({ ok: true, setting: { mode: body.mode, audience } });
+  });
+
+  app.put('/prices', requireAdmin(['owner']), async (c) => {
+    const body = await parseJson(
+      c,
+      z.object({
+        prices: z
+          .array(
+            z.object({
+              period: z.enum(['monthly', 'yearly']),
+              amountCents: z.number().int().min(100).max(10_000_000),
+            }),
+          )
+          .min(1)
+          .max(2),
+        reason: Reason,
+      }),
+    );
+    const user = c.get('user');
+    await audit(c.env, {
+      actor_id: user.id,
+      actor_role: c.get('adminRole'),
+      action: 'prices.update',
+      target_type: 'plan_prices',
+      target_id: body.prices.map((p) => `${p.period}=${p.amountCents}`).join(','),
+      reason: body.reason,
+      ip_hash: c.get('ipHash'),
+    });
+    const now = new Date().toISOString();
+    const { error } = await serviceClient(c.env)
+      .from('plan_prices')
+      .upsert(
+        body.prices.map((p) => ({
+          period: p.period,
+          amount_cents: p.amountCents,
+          currency: 'SGD',
+          updated_by: user.id,
+          updated_at: now,
+        })),
+        { onConflict: 'period' },
+      );
+    if (error) throw new ApiError(500, 'database_error');
+    return c.json(
+      await pushPrices(
+        c.env,
+        body.prices.map((p) => p.period),
+      ),
+    );
+  });
+
+  /** Re-create anything missing in Stripe (e.g. after switching from test to live keys). */
+  app.post('/prices/sync', requireAdmin(['owner']), async (c) => {
+    const { reason } = await parseJson(c, z.object({ reason: Reason }));
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: 'prices.sync',
+      target_type: 'plan_prices',
+      reason,
+      ip_hash: c.get('ipHash'),
+    });
+    return c.json(await pushPrices(c.env, ['monthly', 'yearly']));
+  });
+
   // ---- Users (support never sees receipt contents; emails masked unless owner/compliance)
   app.get('/users', requireAdmin(['owner', 'support', 'compliance']), async (c) => {
     const q = parseQuery(
@@ -192,7 +354,7 @@ export function adminRoutes() {
     const { data: ents } = ids.length
       ? await svc
           .from('entitlements')
-          .select('user_id, tier, source, status, current_period_end')
+          .select('user_id, tier, source, status, current_period_end, stripe_mode')
           .in('user_id', ids)
       : { data: [] };
     const byId = new Map((ents ?? []).map((e) => [e.user_id, e]));

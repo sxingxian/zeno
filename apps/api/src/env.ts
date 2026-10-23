@@ -21,17 +21,22 @@ export interface Env {
   SITE_ORIGIN: string;
   ADMIN_ORIGIN: string;
   EMAIL_FROM: string;
+  /** Where replies to Zeno emails go. */
+  EMAIL_REPLY_TO?: string;
 
   OCR_MODEL: string;
   OCR_STRUCTURE_MODEL: string;
 
-  STRIPE_SECRET_KEY: string;
-  STRIPE_WEBHOOK_SECRET: string;
-  STRIPE_PRICE_MONTHLY: string;
-  STRIPE_PRICE_YEARLY: string;
+  /** Live and test keys side by side (sk_live_… / sk_test_…), each with its webhook secret. */
+  STRIPE_SECRET_KEY_LIVE?: string;
+  STRIPE_SECRET_KEY_TEST?: string;
+  STRIPE_WEBHOOK_SECRET_LIVE?: string;
+  STRIPE_WEBHOOK_SECRET_TEST?: string;
+  /** Older single key + secret: used for whichever mode the key belongs to. */
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
 
   RESEND_API_KEY: string;
-  TURNSTILE_SECRET_KEY: string;
   IP_HASH_SECRET: string;
 }
 

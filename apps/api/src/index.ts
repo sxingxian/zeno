@@ -9,6 +9,7 @@ import type { AppEnv, Env } from './env';
 import { hmacHex } from './lib/crypto';
 import { ApiError } from './lib/http';
 import { burst, clientIp } from './lib/limits';
+import { loadPrices, publicPrices } from './lib/pricing';
 import { serviceClient } from './lib/supabase';
 import { adminRoutes } from './routes/admin';
 import { billingRoutes, stripeWebhook } from './routes/billing';
@@ -58,16 +59,22 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
 
   app.get('/v1/health', (c) => c.json({ ok: true }));
 
-  /** Public: the web app's scan allowances, so the landing page always matches the admin settings. */
-  app.get('/v1/public/limits', burst('API_BURST'), async (c) => {
-    const { data, error } = await serviceClient(c.env)
-      .from('scan_limits')
-      .select('tier, max_scans, period')
-      .eq('platform', 'pwa');
-    if (error) throw new ApiError(503, 'unavailable');
+  /**
+   * Public: Plus prices and the web app's scan allowances, so the landing page
+   * and the app always show what's set in the admin portal.
+   */
+  app.get('/v1/public/plans', burst('API_BURST'), async (c) => {
+    const [limits, prices] = await Promise.all([
+      serviceClient(c.env).from('scan_limits').select('tier, max_scans, period').eq('platform', 'pwa'),
+      loadPrices(c.env),
+    ]);
+    if (limits.error) throw new ApiError(503, 'unavailable');
     c.header('Cache-Control', 'public, max-age=300');
     return c.json({
-      pwa: Object.fromEntries((data ?? []).map((r) => [r.tier, { max: r.max_scans, period: r.period }])),
+      pwa: Object.fromEntries(
+        (limits.data ?? []).map((r) => [r.tier, { max: r.max_scans, period: r.period }]),
+      ),
+      prices: publicPrices(prices),
     });
   });
 

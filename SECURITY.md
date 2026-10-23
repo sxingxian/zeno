@@ -2,7 +2,7 @@
 
 ## Reporting a problem
 
-Please email the address in the Privacy policy with "SECURITY" in the subject. Don't open a public issue. We aim to reply within 3 working days.
+Please email zeno-support@app.midnightpoetry.studio with "SECURITY" in the subject. Don't open a public issue. We aim to reply within 3 working days.
 
 ## Model, in brief
 
@@ -14,12 +14,17 @@ Please email the address in the Privacy policy with "SECURITY" in the subject. D
 - Email invites carry a random token in the URL fragment (never sent to servers or logs); only its SHA-256 hash is stored. Invite and link responses don't reveal whether an email has an account.
 - Money is integer cents; shares are computed on the server.
 
+**Sign-in (Supabase Auth)**
+- 6-digit email code by default; password (12+ characters, set at registration) as the fallback; optional TOTP; staff always TOTP (AAL2).
+- Cloudflare Turnstile checked by Supabase Auth on guest start, sign-in, sign-up and password reset. Messages never reveal whether an email has an account.
+- 10-minute access tokens with refresh-token rotation; secure email and password change.
+
 **API**
 - JWTs verified against Supabase JWKS (ES256/RS256), issuer and audience checked.
 - CORS allow-list of Zeno origins only; bearer tokens, no cookies, so no CSRF surface.
 - Request body limits per route, magic-byte image checks, zod validation on every input.
 - Workers Rate Limiting per user or hashed IP, on top of database-enforced scan quotas.
-- Stripe webhooks verified with the signing secret and de-duplicated.
+- Stripe webhooks verified against the live or test signing secret (the event must match the mode), fetched fresh from Stripe, and de-duplicated. A test key can never be used for live payments.
 - CSV exports neutralise spreadsheet formulas.
 
 **Admin**
@@ -30,7 +35,7 @@ Please email the address in the Privacy policy with "SECURITY" in the subject. D
 **Front ends**
 - Strict Content-Security-Policy on all three sites: no `unsafe-inline` or `unsafe-eval`; the landing page allows its few inline snippets by SHA-256 hash, generated at build time.
 - HSTS (preload), `X-Content-Type-Options`, `frame-ancestors 'none'`, a narrow `Permissions-Policy`, COOP.
-- Self-hosted fonts; no third-party scripts except Cloudflare Turnstile on the app.
+- Self-hosted fonts; no third-party scripts except Cloudflare Turnstile on the app and admin sign-in.
 - The service worker precaches the app shell only; it never caches API responses.
 
 ## Known trade-offs

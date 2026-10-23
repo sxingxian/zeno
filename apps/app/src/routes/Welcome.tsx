@@ -72,8 +72,11 @@ export function Welcome() {
         <div className="divider">
           <span>OR KEEP YOUR HISTORY</span>
         </div>
-        <Link to="/signin" className="z-btn z-btn--block z-btn--quiet z-btn--lg">
-          Continue with email
+        <Link to="/signup" className="z-btn z-btn--block z-btn--quiet z-btn--lg">
+          Create a free account
+        </Link>
+        <Link to="/signin" className="welcome-signin">
+          I have an account · Sign in
         </Link>
         <p className="welcome-legal">
           By continuing you agree to the{' '}

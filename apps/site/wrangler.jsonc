@@ -1,17 +1,22 @@
 {
-  // Zeno landing site · https://zeno.midnightpoetry.studio
-  // Static assets only. /admin* is served by the zeno-admin Worker (its route
-  // takes precedence over this Custom Domain).
-  // Build variables (optional): PUBLIC_PLUS_MONTHLY, PUBLIC_PLUS_YEARLY, PUBLIC_CONTACT_EMAIL, PUBLIC_API_URL
+  // Zeno website + admin portal · https://zeno.midnightpoetry.studio (and /admin)
+  // Workers with static assets, deployed by Cloudflare Workers Builds from the
+  // repository root (see docs/deployment.md):
+  //   build:  pnpm install --frozen-lockfile && pnpm turbo run build --filter=@zeno/site --filter=@zeno/admin && node scripts/assemble-site.mjs
+  //   deploy: pnpm --filter @zeno/site exec wrangler deploy
+  // Security headers and the admin page links come from dist/_headers and dist/_redirects.
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "zeno-site",
   "compatibility_date": "2026-09-01",
-  "workers_dev": false,
-  "preview_urls": false,
-  "routes": [{ "pattern": "zeno.midnightpoetry.studio", "custom_domain": true }],
   "assets": {
     "directory": "./dist",
     "not_found_handling": "404-page",
     "html_handling": "drop-trailing-slash"
-  }
+  },
+  "routes": [{ "pattern": "zeno.midnightpoetry.studio", "custom_domain": true }],
+  // Only the custom domain above: no workers.dev address and no per-version preview addresses.
+  "workers_dev": false,
+  "preview_urls": false,
+  "keep_vars": true,
+  "observability": { "enabled": true }
 }

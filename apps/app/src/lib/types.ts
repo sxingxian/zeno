@@ -15,7 +15,14 @@ export interface Me {
   email?: string | null;
   aal?: 'aal1' | 'aal2';
   tier: Tier;
-  entitlement?: { source: string | null; status: string; currentPeriodEnd: string | null } | null;
+  entitlement?: {
+    source: string | null;
+    status: string;
+    currentPeriodEnd: string | null;
+    stripeMode?: 'live' | 'test' | null;
+  } | null;
+  /** Stripe mode this person's checkout uses. */
+  billingMode?: 'live' | 'test';
   profile?: {
     display_name: string | null;
     friend_code: string;

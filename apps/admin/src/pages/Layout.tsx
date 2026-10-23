@@ -10,6 +10,7 @@ export function Layout() {
     { to: '/', label: 'Overview', show: true },
     { to: '/users', label: 'Users and subscriptions', show: can(role, 'owner', 'support', 'compliance') },
     { to: '/promos', label: 'Promo codes', show: can(role, 'owner', 'support', 'viewer') },
+    { to: '/pricing', label: 'Plus pricing', show: true },
     { to: '/limits', label: 'Scan limits and settings', show: true },
     { to: '/compliance', label: 'PDPA and audit log', show: can(role, 'owner', 'compliance') },
     { to: '/staff', label: 'Staff', show: can(role, 'owner') },

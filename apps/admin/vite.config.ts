@@ -1,13 +1,13 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// Served at zeno.midnightpoetry.studio/admin by its own Worker (a route on the
-// site's hostname). Files are built into dist/admin so asset URLs match paths.
+// Served at zeno.midnightpoetry.studio/admin by the zeno-site Worker:
+// scripts/assemble-site.mjs copies this build into apps/site/dist/admin.
 export default defineConfig({
   base: '/admin/',
   plugins: [react()],
   build: {
-    outDir: 'dist/admin',
+    outDir: 'dist',
     emptyOutDir: true,
     target: 'es2022',
     sourcemap: false,

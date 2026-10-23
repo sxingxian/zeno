@@ -1,11 +1,15 @@
 {
   // Zeno API Worker · https://zenoapi.midnightpoetry.studio
-  // Deployed by Cloudflare Workers Builds (root directory apps/api) on every push
-  // to main; commands and variables in docs/deployment.md.
+  // Deployed by Cloudflare Workers Builds from the repository root on every push to main:
+  //   build:  pnpm install --frozen-lockfile && pnpm turbo run typecheck test --filter=@zeno/api
+  //   deploy: pnpm --filter @zeno/api exec wrangler deploy
   // Set these in the Cloudflare dashboard (Settings > Variables and secrets):
-  //   variables: SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, STRIPE_PRICE_MONTHLY, STRIPE_PRICE_YEARLY
-  //   secrets:   SUPABASE_SERVICE_ROLE_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET,
-  //              RESEND_API_KEY, TURNSTILE_SECRET_KEY, IP_HASH_SECRET
+  //   variables: SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY
+  //   secrets:   SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY, IP_HASH_SECRET,
+  //              STRIPE_SECRET_KEY_LIVE, STRIPE_WEBHOOK_SECRET_LIVE,
+  //              STRIPE_SECRET_KEY_TEST, STRIPE_WEBHOOK_SECRET_TEST
+  // Plus prices are set in the admin portal and created in Stripe by the API.
+  // Turnstile is checked by Supabase Auth, not here.
   // keep_vars stops a deploy from wiping the dashboard variables.
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "zeno-api",
@@ -30,7 +34,8 @@
     "APP_ORIGIN": "https://zenoapp.midnightpoetry.studio",
     "SITE_ORIGIN": "https://zeno.midnightpoetry.studio",
     "ADMIN_ORIGIN": "https://zeno.midnightpoetry.studio",
-    "EMAIL_FROM": "Zeno <hello@midnightpoetry.studio>",
+    "EMAIL_FROM": "Zeno <zeno-noreply@app.midnightpoetry.studio>",
+    "EMAIL_REPLY_TO": "zeno-support@app.midnightpoetry.studio",
     "OCR_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct",
     "OCR_STRUCTURE_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
   },

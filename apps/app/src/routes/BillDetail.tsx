@@ -444,7 +444,7 @@ export function LocalBillDetail() {
       />
       <main className="screen-main detail">
         <p className="z-note small">
-          Saved on this phone only. <Link to="/signin">Create a free account</Link> to keep it safe.
+          Saved on this phone only. <Link to="/signup">Create a free account</Link> to keep it safe.
         </p>
         <article className="z-paper receipt" aria-label="Receipt">
           <p className="receipt-merchant">{(d.receipt.merchant ?? 'Receipt').toUpperCase()}</p>

@@ -33,6 +33,7 @@ export async function sendEmail(env: Env, email: Email): Promise<boolean> {
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         from: env.EMAIL_FROM,
+        reply_to: env.EMAIL_REPLY_TO || undefined,
         to: [email.to],
         subject: email.subject,
         html: email.html,

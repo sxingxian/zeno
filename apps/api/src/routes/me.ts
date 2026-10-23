@@ -5,6 +5,7 @@ import { assertMfa, requireUser } from '../lib/auth';
 import { sha256Hex } from '../lib/crypto';
 import { ApiError, forbidden, parseJson } from '../lib/http';
 import { burst } from '../lib/limits';
+import { modeForUser } from '../lib/pricing';
 import { serviceClient, userClient } from '../lib/supabase';
 import { effectiveTier, loadEntitlement } from '../lib/tier';
 
@@ -39,8 +40,11 @@ export function meRoutes() {
             source: entitlement.source,
             status: entitlement.status,
             currentPeriodEnd: entitlement.current_period_end,
+            stripeMode: entitlement.stripe_mode ?? null,
           }
         : null,
+      // Which Stripe mode this person's checkout uses (test only while staff rehearse, or if chosen for everyone).
+      billingMode: await modeForUser(c.env, user.id),
       profile: profile.data,
       limits: limits ?? [],
     });

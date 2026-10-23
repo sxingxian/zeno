@@ -9,7 +9,13 @@ interface User {
   email: string | null;
   createdAt: string;
   lastSignInAt: string | null;
-  entitlement: { tier: string; source: string; status: string; current_period_end: string | null } | null;
+  entitlement: {
+    tier: string;
+    source: string;
+    status: string;
+    current_period_end: string | null;
+    stripe_mode?: string | null;
+  } | null;
 }
 
 const SOURCE: Record<string, string> = {
@@ -147,6 +153,9 @@ export function UsersPage() {
                           <span className="z-chip z-chip--good">Plus</span>
                         ) : (
                           <span className="z-chip">Free</span>
+                        )}
+                        {u.entitlement?.stripe_mode === 'test' && (
+                          <span className="z-chip z-chip--warn">Test</span>
                         )}
                       </td>
                       <td className="small">

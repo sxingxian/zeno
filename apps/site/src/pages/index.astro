@@ -3,7 +3,25 @@ import QRCode from 'qrcode';
 import Base from '../layouts/Base.astro';
 import HeroTitle from '../components/HeroTitle';
 import Amount from '../components/Amount';
-import { APP_URL, PLUS_MONTHLY, PLUS_YEARLY } from '../data/site';
+import { API_URL, APP_URL } from '../data/site';
+
+// Prices and limits are set in the admin portal. Fetched at build time for the
+// first paint, then refreshed in the browser (see scripts/site.ts).
+type Plans = { pwa?: Record<string, { max: number | null; period: string }>; prices?: Record<string, { amountCents: number; currency: string }> };
+let plans: Plans = {};
+try {
+  const r = await fetch(`${API_URL}/v1/public/plans`, { signal: AbortSignal.timeout(4000) });
+  if (r.ok) plans = (await r.json()) as Plans;
+} catch {
+  /* offline build: the browser fills these in */
+}
+const fmt = (p?: { amountCents: number }) => (p ? `S$${(p.amountCents / 100).toFixed(2).replace(/\.00$/, '')}` : '');
+const monthly = fmt(plans.prices?.monthly);
+const yearly = fmt(plans.prices?.yearly);
+const limitText = (tier: string, fallback: string) => {
+  const l = plans.pwa?.[tier];
+  return !l ? fallback : l.max == null ? 'unlimited AI scans' : `${l.max} AI scans a ${l.period}`;
+};
 
 const qr = await QRCode.toString(APP_URL, { type: 'svg', margin: 0, color: { dark: '#1F1D1A', light: '#FFFFFF' }, errorCorrectionLevel: 'M' });
 
@@ -270,14 +288,10 @@ const faqs: { q: string; a: string; link?: boolean }[] = [
           <p class="eyebrow">Plans</p>
           <h2 id="plans-title" class="serif section-title">Start free. Go Plus for the <em>bigger picture.</em></h2>
         </div>
-        {
-          PLUS_MONTHLY && PLUS_YEARLY && (
-            <div class="seg" role="group" aria-label="Billing" data-billing>
-              <button type="button" aria-pressed="true" data-bill="monthly">Monthly</button>
-              <button type="button" aria-pressed="false" data-bill="yearly">Yearly</button>
-            </div>
-          )
-        }
+        <div class="seg" role="group" aria-label="Billing" data-billing hidden={!(monthly && yearly)}>
+          <button type="button" aria-pressed="true" data-bill="monthly">Monthly</button>
+          <button type="button" aria-pressed="false" data-bill="yearly">Yearly</button>
+        </div>
       </div>
       <div class="plans" data-reveal>
         <article class="plan">
@@ -285,7 +299,7 @@ const faqs: { q: string; a: string; link?: boolean }[] = [
           <span class="plan-tag">Try it tonight, no account.</span>
           <span class="plan-price">S$0</span>
           <ul>
-            <li><span data-limit="guest">A few AI scans</span> on your phone</li>
+            <li><span data-limit="guest">{limitText('guest', 'A few AI scans')}</span> on your phone</li>
             <li>Fair splits, fees and discounts</li>
             <li>Itemised share image</li>
             <li>Bills stay on this phone</li>
@@ -298,7 +312,7 @@ const faqs: { q: string; a: string; link?: boolean }[] = [
           <span class="plan-price">S$0</span>
           <ul>
             <li>Everything in Guest</li>
-            <li><span data-limit="free">More AI scans</span></li>
+            <li><span data-limit="free">{limitText('free', 'More AI scans')}</span></li>
             <li>History saved to your account</li>
             <li>Add friends who use Zeno</li>
           </ul>
@@ -308,17 +322,12 @@ const faqs: { q: string; a: string; link?: boolean }[] = [
           <span class="stamp">PLUS</span>
           <span class="plan-name">PLUS</span>
           <span class="plan-tag">Your spending, beautifully clear.</span>
-          {
-            PLUS_MONTHLY ? (
-              <span class="plan-price" data-price data-monthly={PLUS_MONTHLY} data-yearly={PLUS_YEARLY}>
-                {PLUS_MONTHLY} <small data-per>/ month</small>
-              </span>
-            ) : (
-              <span class="plan-tag">Monthly or yearly. See the price in the app.</span>
-            )
-          }
+          <span class="plan-price" data-price data-monthly={monthly} data-yearly={yearly} hidden={!(monthly || yearly)}>
+            {monthly || yearly} <small>{monthly ? '/ month' : '/ year'}</small>
+          </span>
+          <span class="plan-tag" data-price-pending hidden={!!(monthly || yearly)}>Monthly or yearly. See the price in the app.</span>
           <ul>
-            <li>Everything in Free, with <span data-limit="paid">the most AI scans</span></li>
+            <li>Everything in Free, with <span data-limit="paid">{limitText('paid', 'the most AI scans')}</span></li>
             <li>Zeno on your computer too</li>
             <li>Spending dashboard and insights</li>
             <li>PDF and CSV reports, emailed monthly</li>

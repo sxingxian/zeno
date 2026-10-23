@@ -2,6 +2,7 @@ export { Monkey, Logo } from './Monkey';
 export { createApi, ApiRequestError, type ApiClient } from './api';
 export { createBrowserSupabase, mfaState, type MfaState } from './supabase';
 export { useTurnstile } from './turnstile';
+export { AuthFlow, MIN_PASSWORD, type AuthFlowProps } from './auth';
 export { applyTheme, readTheme, effectiveTheme, type ThemePreference } from './theme';
 
 /** Friendly copy for API error codes, shared by the app and the admin portal. */
@@ -26,6 +27,7 @@ export const ERROR_COPY: Record<string, string> = {
   plus_required: 'This needs Zeno Plus.',
   cancel_subscription_first: 'Cancel your Plus subscription first, then delete your account.',
   billing_not_configured: 'Payments are not set up yet.',
+  price_not_set: 'Plus isn’t on sale just yet. Please check back soon.',
   network: "You're offline. Check your connection and try again.",
 };
 

@@ -1,74 +1,36 @@
 import { formatMoney } from '@zeno/core';
-import { errorMessage, mfaState } from '@zeno/ui';
+import { AuthFlow, mfaState } from '@zeno/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { CodeInput, ErrorNote, FlowHeader } from '../components/ui';
 import { api, supabase } from '../lib/clients';
 import { toBillInput } from '../lib/draft';
-import { maskEmail } from '../lib/format';
+import { config } from '../lib/config';
 import { deleteLocalBill, listLocalBills, type LocalBill } from '../lib/guest-store';
 import { useSession } from '../lib/session';
-import { useTurnstile } from '../lib/turnstile';
 
-type Step = 'email' | 'code' | 'totp' | 'import';
+type Step = 'auth' | 'totp' | 'import';
 
 /** Only allow in-app paths as the post-sign-in destination (no open redirects). */
 function safeNext(next: string | null): string {
   return next && /^\/[a-z0-9/_-]*$/i.test(next) && !next.startsWith('//') ? next : '/history';
 }
 
-export function SignIn() {
+export function SignIn({ mode = 'signin' }: { mode?: 'signin' | 'signup' }) {
   const { needsMfa, refreshMe } = useSession();
   const [params] = useSearchParams();
   const next = safeNext(params.get('next'));
   const navigate = useNavigate();
-  const { element, getToken } = useTurnstile(true);
 
-  const [step, setStep] = useState<Step>(needsMfa ? 'totp' : 'email');
-  const [email, setEmail] = useState('');
+  const [step, setStep] = useState<Step>(needsMfa ? 'totp' : 'auth');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [cooldown, setCooldown] = useState(0);
   const [local, setLocal] = useState<LocalBill[]>([]);
 
   useEffect(() => {
     if (needsMfa) setStep('totp');
   }, [needsMfa]);
-
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const t = window.setTimeout(() => setCooldown((c) => c - 1), 1000);
-    return () => window.clearTimeout(t);
-  }, [cooldown]);
-
-  async function sendCode(e?: FormEvent) {
-    e?.preventDefault();
-    setError(null);
-    const clean = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
-      setError('Please enter a valid email address.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const captchaToken = (await getToken()) || undefined;
-      const { error: err } = await supabase.auth.signInWithOtp({
-        email: clean,
-        options: { shouldCreateUser: true, captchaToken },
-      });
-      if (err) throw err;
-      setEmail(clean);
-      setStep('code');
-      setCode('');
-      setCooldown(60);
-    } catch (err) {
-      const status = (err as { status?: number }).status;
-      setError(status === 429 ? errorMessage('rate_limited') : 'We couldn’t send a code. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function finish() {
     await refreshMe();
@@ -81,26 +43,15 @@ export function SignIn() {
     }
   }
 
-  async function verifyEmail(e: FormEvent) {
-    e.preventDefault();
-    if (code.length !== 6) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const { error: err } = await supabase.auth.verifyOtp({ email, token: code, type: 'email' });
-      if (err) throw err;
-      const mfa = await mfaState(supabase);
-      if (mfa.required) {
-        setCode('');
-        setStep('totp');
-        return;
-      }
-      await finish();
-    } catch {
-      setError('That code didn’t work. Check the latest email, or send a new code.');
-    } finally {
-      setBusy(false);
+  /** After Supabase signs the person in: authenticator step if they have one, then home. */
+  async function afterSignIn() {
+    const mfa = await mfaState(supabase);
+    if (mfa.required) {
+      setCode('');
+      setStep('totp');
+      return;
     }
+    await finish();
   }
 
   async function verifyTotp(e: FormEvent) {
@@ -146,66 +97,25 @@ export function SignIn() {
 
   return (
     <div className="screen">
-      <FlowHeader title={step === 'import' ? 'Your guest bills' : 'Sign in'} backTo="/" />
+      <FlowHeader
+        title={step === 'import' ? 'Your guest bills' : mode === 'signup' ? 'Create account' : 'Sign in'}
+        backTo="/"
+      />
       <main className="screen-main narrow">
-        {/* Kept mounted across steps so "send a new code" can get a fresh token. */}
-        {element}
-        {step === 'email' && (
-          <form className="z-stack" onSubmit={sendCode} noValidate>
-            <p className="z-eyebrow">Step 1 of 2</p>
-            <h2 className="z-display big-title">Sign in with email</h2>
-            <p className="z-muted">We’ll email you a 6-digit code. No password to remember.</p>
-            <label className="z-field" htmlFor="email">
-              Email
-              <input
-                id="email"
-                className="z-input"
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                autoCapitalize="none"
-                spellCheck={false}
-                maxLength={254}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </label>
-            <ErrorNote message={error} />
-            <button className="z-btn z-btn--block z-btn--lg" disabled={busy || !email}>
-              {busy ? 'Sending…' : 'Email me a code'}
-            </button>
-          </form>
-        )}
-
-        {step === 'code' && (
-          <form className="z-stack" onSubmit={verifyEmail}>
-            <p className="z-eyebrow">Step 2 of 2 · Confirm it’s you</p>
-            <h2 className="z-display big-title">Check your email</h2>
-            <p className="z-muted">
-              We sent a 6-digit code to <strong>{maskEmail(email)}</strong>. It works once and expires in 10
-              minutes.
-            </p>
-            <CodeInput id="code" label="Sign-in code" value={code} onChange={setCode} />
-            <ErrorNote message={error} />
-            <button className="z-btn z-btn--block z-btn--lg" disabled={busy || code.length !== 6}>
-              {busy ? 'Checking…' : 'Verify and continue'}
-            </button>
-            <p className="z-muted small center">
-              Didn’t get it?{' '}
-              {cooldown > 0 ? (
-                <span>Resend in 0:{String(cooldown).padStart(2, '0')}</span>
-              ) : (
-                <button type="button" className="link-btn" onClick={() => sendCode()}>
-                  Send a new code
-                </button>
-              )}
-            </p>
-            <p className="z-note small">
-              Want sign-in without waiting for email? Turn on an authenticator app any time in Account ›
-              Security.
-            </p>
-          </form>
+        {step === 'auth' && (
+          <AuthFlow
+            supabase={supabase}
+            turnstileSiteKey={config.turnstileSiteKey}
+            initial={mode}
+            allowSignUp
+            onSignedIn={afterSignIn}
+            termsNote={
+              <p className="z-muted small center">
+                By creating an account you agree to the <a href={`${config.siteUrl}/terms`}>Terms</a> and{' '}
+                <a href={`${config.siteUrl}/privacy`}>Privacy Policy</a>.
+              </p>
+            }
+          />
         )}
 
         {step === 'totp' && (
@@ -223,7 +133,7 @@ export function SignIn() {
               className="z-btn z-btn--block z-btn--ghost"
               onClick={async () => {
                 await supabase.auth.signOut();
-                setStep('email');
+                setStep('auth');
               }}
             >
               Use a different account

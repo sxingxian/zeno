@@ -151,7 +151,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
               <span className="z-muted small block">{quotaText(quota, me?.tier)}</span>
             </span>
             {isGuest ? (
-              <Link to="/signin" className="z-btn z-btn--sm">
+              <Link to="/signup" className="z-btn z-btn--sm">
                 Create account
               </Link>
             ) : me?.tier !== 'paid' ? (

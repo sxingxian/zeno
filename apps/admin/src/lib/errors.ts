@@ -8,6 +8,10 @@ const ADMIN_COPY: Record<string, string> = {
   cannot_remove_self: 'You can’t remove yourself.',
   cannot_reset_self: 'You can’t reset your own authenticator here.',
   email_failed: 'The invite email could not be sent.',
+  stripe_mode_not_ready:
+    'That Stripe mode isn’t ready: add its key and webhook secret, then sync the prices.',
+  price_not_set: 'Set the Plus price first.',
+  billing_not_configured: 'Stripe isn’t connected yet. Add the Stripe keys to the API.',
   validation_failed: 'Please check the values and try again.',
 };
 
