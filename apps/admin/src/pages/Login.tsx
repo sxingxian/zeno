@@ -1,6 +1,6 @@
 import { AuthFlow, Monkey, mfaState } from '@zeno/ui';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { api, supabase, turnstileSiteKey } from '../lib/clients';
+import { api, apiUrl, supabase, turnstileSiteKey } from '../lib/clients';
 import { useAdmin, type Problem } from '../lib/admin';
 import { apiError } from '../lib/errors';
 
@@ -182,6 +182,7 @@ export function Login() {
           <AuthFlow
             supabase={supabase}
             turnstileSiteKey={turnstileSiteKey}
+            apiUrl={apiUrl}
             onSignedIn={refresh}
             intro={
               <>
@@ -270,6 +271,7 @@ export function Accept() {
           <AuthFlow
             supabase={supabase}
             turnstileSiteKey={turnstileSiteKey}
+            apiUrl={apiUrl}
             initial="signup"
             allowSignUp
             onSignedIn={refresh}

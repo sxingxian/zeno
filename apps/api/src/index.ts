@@ -16,6 +16,7 @@ import { billingRoutes, stripeWebhook } from './routes/billing';
 import { billRoutes, participantRoutes } from './routes/bills';
 import { meRoutes } from './routes/me';
 import { adRoutes } from './routes/ads';
+import { authRoutes } from './routes/auth';
 import { fxRoutes } from './routes/fx';
 import { scanRoutes } from './routes/scans';
 import { reportRoutes, sendMonthlyReports } from './reports';
@@ -126,6 +127,11 @@ export function createApp(
       signingKeys: signingKeys.length ? signingKeys : 'none published (project uses the legacy JWT secret)',
       legacyJwtSecretSet: !!env.SUPABASE_JWT_SECRET,
       missingSettings: missingSettings(env, '/v1/scans'),
+      signInCodes: {
+        turnstileSecretSet: !!env.TURNSTILE_SECRET_KEY?.trim(),
+        codeSecret: env.CODE_HMAC_SECRET?.trim() ? 'own setting' : 'derived from IP_HASH_SECRET',
+        missing: missingSettings(env, '/v1/auth/code').filter((m) => !m.startsWith('SUPABASE_')),
+      },
       // Names (never values) of every setting and binding this Worker can see.
       settingsSeenByWorker: Object.keys(env).sort(),
       workersAiBound: !!env.AI,
@@ -204,6 +210,15 @@ export function createApp(
     }),
   );
   app.use(
+    '/v1/auth/*',
+    bodyLimit({
+      maxSize: 8 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
+  app.use(
     '/v1/admin/*',
     bodyLimit({
       maxSize: 64 * 1024,
@@ -214,6 +229,7 @@ export function createApp(
   );
 
   app.route('/v1/scans', deps.scans ?? scanRoutes());
+  app.route('/v1/auth', authRoutes());
   app.route('/v1/me', meRoutes());
   app.route('/v1/bills', billRoutes());
   app.route('/v1/fx', deps.fx ?? fxRoutes());
@@ -261,6 +277,12 @@ export function missingSettings(env: Env, path: string): string[] {
   if (path === '/v1/scans' || path === '/v1/scans/') {
     if (!env.AI) missing.push('AI (Workers AI binding)');
     if (!has(env.OCR_MODEL)) missing.push('OCR_MODEL');
+  }
+  if (path.startsWith('/v1/auth/')) {
+    if (!has(env.RESEND_API_KEY)) missing.push('RESEND_API_KEY');
+    if (!has(env.CODE_HMAC_SECRET) && !has(env.IP_HASH_SECRET)) missing.push('CODE_HMAC_SECRET');
+    if (path === '/v1/auth/code' && env.ENVIRONMENT === 'production' && !has(env.TURNSTILE_SECRET_KEY))
+      missing.push('TURNSTILE_SECRET_KEY');
   }
   return missing;
 }

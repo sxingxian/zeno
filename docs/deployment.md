@@ -42,7 +42,7 @@ Copy these from `supabase/config.toml`. The CLI applies them locally only.
 - **Multi-factor**: TOTP enrolment and verification on.
 - **Bot protection**: Cloudflare Turnstile, with the secret key from section 3.
 - **Email (SMTP)**: Resend, see section 1b.
-- **Email templates**: paste the files in `supabase/templates/`. Confirm signup must keep both `{{ .ConfirmationURL }}` and `{{ .Token }}`: new accounts confirm with the link (it opens `/auth/confirmed`, then they sign in), and Supabase also sends this email, not the sign-in code email, when someone who hasn’t confirmed yet asks for a sign-in code, so the code in it signs them in and confirms the address. The other three must keep `{{ .Token }}` (6-digit codes):
+- **Email templates**: paste the files in `supabase/templates/`. Confirm signup keeps `{{ .ConfirmationURL }}` (new accounts confirm with the link; it opens `/auth/confirmed`, then they sign in). The other three keep `{{ .Token }}` (6-digit codes). **Sign-in codes don't come from Supabase**: the Zeno API makes the code and emails it through Resend (as Zyra does), because Supabase sends its Confirm signup email instead of the code to anyone who hasn't confirmed yet. The Magic link template is only a fallback, used while `TURNSTILE_SECRET_KEY` isn't set on the API Worker (section 4).
 
   | Template         | Subject                                 | File                  |
   | ---------------- | --------------------------------------- | --------------------- |
@@ -53,7 +53,7 @@ Copy these from `supabase/config.toml`. The CLI applies them locally only.
 
 How people sign in:
 
-- **Default:** email → 6-digit code by email.
+- **Default:** email → 6-digit code by email, sent by the Zeno API through Resend (`POST /v1/auth/code`). The code lasts 10 minutes, allows 5 tries and works once; a new one can be sent every 30 seconds, at most 5 an hour per address and 20 an hour per network. Only hashes are stored, and the answer is the same whether or not the address has an account. A right code confirms an unconfirmed address. Check `/v1/health/config` → `signInCodes` after deploying.
 - **Fallback:** "Didn't get a code? Use your password." Everyone sets a password when they create an account.
 - **New accounts:** email + password → a confirmation link by email → "Email confirmed" page → sign in. Signing in before confirming sends a fresh link.
 - **Optional:** an authenticator app as a second step (Account → Security). **Staff always use one.**
@@ -128,7 +128,9 @@ Cloudflare dashboard → Turnstile → **Add widget**:
 Then:
 
 - Put the **site key** in the build variables below (`VITE_TURNSTILE_SITE_KEY`).
-- Put the **secret key** in Supabase → Authentication → Bot protection. Nothing else needs it: Supabase Auth checks the token on guest start, sign-in, sign-up and password reset.
+- Put the **secret key** in two places:
+  - Supabase → Authentication → Bot protection. Supabase Auth checks the token on guest start, password sign-in, sign-up and password reset.
+  - The API Worker, as the secret `TURNSTILE_SECRET_KEY` (section 4). The API checks the token before it emails a sign-in code.
 
 Other network protection is Cloudflare's: keep the proxy on for all three hostnames; optionally Security → Bots → Bot Fight Mode, and a WAF rate-limiting rule on `zenoapi.midnightpoetry.studio/v1/scans*`. The API also uses Workers Rate Limiting and database scan quotas.
 
@@ -181,6 +183,8 @@ Deploy `zeno-api` first.
 | `STRIPE_SECRET_KEY_TEST`, `STRIPE_WEBHOOK_SECRET_TEST` | Secret           | Section 1c                                                                                     |
 | `RESEND_API_KEY`                                       | Secret           | Section 1b                                                                                     |
 | `IP_HASH_SECRET`                                       | Secret           | 32+ random characters (`openssl rand -base64 32`); changing it resets guest per-network limits |
+| `TURNSTILE_SECRET_KEY`                                 | Secret           | The Turnstile widget's secret key (section 3). Needed for sign-in codes                        |
+| `CODE_HMAC_SECRET`                                     | Secret, optional | 32+ random characters. Keys the sign-in code hashes; derived from `IP_HASH_SECRET` if not set  |
 | `SUPABASE_JWT_SECRET`                                  | Secret, optional | Only for projects still on the legacy HS256 secret. New projects use JWKS automatically        |
 
 Workers AI and the Rate Limiting bindings come from `wrangler.jsonc`; nothing to set. Exchange rates for currency conversion (`/v1/fx`) need no key either: reference rates from Frankfurter (central banks, by receipt date), falling back to ExchangeRate-API's daily market rate. Only the two currency codes and a date are sent, and answers are cached at the edge.
@@ -251,7 +255,6 @@ Local emails (codes) appear in the mail viewer at http://127.0.0.1:54324.
 - `turnstile_failed` / `captcha_failed` (Start as a guest): in Cloudflare → Turnstile, the widget's hostnames must include `zenoapp.midnightpoetry.studio` and `zeno.midnightpoetry.studio`; the app's `VITE_TURNSTILE_SITE_KEY` and Supabase's Bot protection secret must come from that same widget.
 
 After changing a Worker secret or variable, Cloudflare uses it on the next request; after changing a `VITE_` build variable, re-run that Worker's build.
-
 
 ## Ads for free and guest users
 

@@ -15,6 +15,7 @@ import {
 import { toCsv } from '../src/reports';
 import { publicPrices, saleOpen } from '../src/lib/pricing';
 import { effectiveTier } from '../src/lib/tier';
+import { codeHash, emailHash, sixDigits } from '../src/routes/auth';
 
 const SECRET = 'test-secret-test-secret-test-secret-123';
 const SUPABASE_URL = 'https://proj.supabase.co';
@@ -534,6 +535,158 @@ describe('profile photos', () => {
       ctx,
     );
     expect(res.status).toBe(403);
+  });
+});
+
+describe('sign-in codes', () => {
+  const USER = '00000000-0000-0000-0000-00000000000a';
+  const post = (path: string, body: unknown, over: Partial<Env> = {}) =>
+    createApp().request(
+      path,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+      env({ TURNSTILE_SECRET_KEY: 'ts', CODE_HMAC_SECRET: 'code-secret', ...over }),
+      ctx,
+    );
+  const human = () => {
+    routes['POST /turnstile/v0/siteverify'] = () => ({
+      success: true,
+      hostname: 'zenoapp.midnightpoetry.studio',
+    });
+  };
+
+  it('makes uniform six-digit codes', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 2000; i++) {
+      const c = sixDigits();
+      expect(c).toMatch(/^\d{6}$/);
+      seen.add(c);
+    }
+    expect(seen.size).toBeGreaterThan(1990);
+  });
+
+  it('emails its own code through Resend, never through Supabase', async () => {
+    human();
+    routes['POST /rest/v1/rpc/find_user_id_by_email'] = () => USER;
+    let issued: Record<string, unknown> = {};
+    routes['POST /rest/v1/rpc/issue_sign_in_code'] = (_u, init) => {
+      issued = JSON.parse(String(init.body));
+      return { status: 'ok' };
+    };
+    let mail: { subject: string; text: string; to: string[] } | null = null;
+    routes['POST /emails'] = (_u, init) => {
+      mail = JSON.parse(String(init.body));
+      return { id: 'm1' };
+    };
+    const res = await post('/v1/auth/code', { email: ' Alicia@Example.com ', captchaToken: 't' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, expiresIn: 600, resendIn: 30 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls.some((k) => k.includes('/auth/v1/otp'))).toBe(false);
+    expect(mail).not.toBeNull();
+    const code = mail!.subject.slice(0, 6);
+    expect(mail!.subject).toBe(`${code} is your Zeno sign-in code`);
+    expect(mail!.to).toEqual(['alicia@example.com']);
+    // Only HMACs are stored: neither the code nor the address.
+    expect(issued.p_email_hash).toBe(await emailHash('code-secret', 'alicia@example.com'));
+    expect(issued.p_code_hash).toBe(await codeHash('code-secret', 'alicia@example.com', code));
+    expect(JSON.stringify(issued)).not.toContain(code);
+    expect(JSON.stringify(issued)).not.toContain('alicia');
+  });
+
+  it('answers the same for an address with no account, and sends nothing', async () => {
+    human();
+    routes['POST /rest/v1/rpc/find_user_id_by_email'] = () => null;
+    routes['POST /rest/v1/rpc/issue_sign_in_code'] = () => ({ status: 'ok' });
+    const res = await post('/v1/auth/code', { email: 'nobody@example.com', captchaToken: 't' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).not.toContain('POST /emails');
+  });
+
+  it('checks Turnstile first, and needs its secret in production', async () => {
+    routes['POST /turnstile/v0/siteverify'] = () => ({ success: false });
+    const bot = await post('/v1/auth/code', { email: 'a@example.com', captchaToken: 'bad' });
+    expect(bot.status).toBe(400);
+    expect(await bot.json()).toMatchObject({ error: 'captcha_failed' });
+    expect(calls.some((k) => k.includes('issue_sign_in_code'))).toBe(false);
+
+    routes['POST /turnstile/v0/siteverify'] = () => ({ success: true, hostname: 'evil.example' });
+    expect((await post('/v1/auth/code', { email: 'a@example.com', captchaToken: 't' })).status).toBe(400);
+
+    const unset = await post('/v1/auth/code', { email: 'a@example.com' }, { TURNSTILE_SECRET_KEY: '' });
+    expect(unset.status).toBe(503);
+    expect(await unset.json()).toMatchObject({
+      error: 'server_not_configured',
+      missing: ['TURNSTILE_SECRET_KEY'],
+    });
+  });
+
+  it('passes on the resend wait and the hourly limit', async () => {
+    human();
+    routes['POST /rest/v1/rpc/find_user_id_by_email'] = () => USER;
+    routes['POST /rest/v1/rpc/issue_sign_in_code'] = () => ({ status: 'wait', retry_after: 12 });
+    const wait = await post('/v1/auth/code', { email: 'a@example.com', captchaToken: 't' });
+    expect(wait.status).toBe(429);
+    expect(await wait.json()).toMatchObject({ error: 'code_wait', retryAfter: 12 });
+    routes['POST /rest/v1/rpc/issue_sign_in_code'] = () => ({ status: 'hourly' });
+    const hourly = await post('/v1/auth/code', { email: 'a@example.com', captchaToken: 't' });
+    expect(await hourly.json()).toMatchObject({ error: 'too_many_codes' });
+  });
+
+  it('swaps a right code for a one-time sign-in token, confirming the address', async () => {
+    const hash = await codeHash('code-secret', 'alicia@example.com', '123456');
+    routes['POST /rest/v1/rpc/claim_sign_in_attempt'] = () => [
+      { id: 'c1', code_hash: hash, user_id: USER, attempts: 1, locked: false },
+    ];
+    routes['POST /rest/v1/rpc/consume_sign_in_code'] = () => USER;
+    routes[`GET /auth/v1/admin/users/${USER}`] = () => ({
+      id: USER,
+      email: 'alicia@example.com',
+      email_confirmed_at: null,
+    });
+    let confirmed: unknown = null;
+    routes[`PUT /auth/v1/admin/users/${USER}`] = (_u, init) => {
+      confirmed = JSON.parse(String(init.body));
+      return { id: USER, email: 'alicia@example.com' };
+    };
+    let linkBody: Record<string, unknown> = {};
+    routes['POST /auth/v1/admin/generate_link'] = (_u, init) => {
+      linkBody = JSON.parse(String(init.body));
+      return { id: USER, email: 'alicia@example.com', hashed_token: 'th_1', verification_type: 'magiclink' };
+    };
+    const res = await post('/v1/auth/code/verify', { email: 'Alicia@example.com', code: '123456' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ tokenHash: 'th_1', type: 'magiclink' });
+    expect(confirmed).toMatchObject({ email_confirm: true });
+    expect(linkBody).toMatchObject({ type: 'magiclink', email: 'alicia@example.com' });
+  });
+
+  it('refuses a wrong, used-up or locked code', async () => {
+    const hash = await codeHash('code-secret', 'alicia@example.com', '123456');
+    routes['POST /rest/v1/rpc/claim_sign_in_attempt'] = () => [
+      { id: 'c1', code_hash: hash, user_id: USER, attempts: 2, locked: false },
+    ];
+    const wrong = await post('/v1/auth/code/verify', { email: 'alicia@example.com', code: '654321' });
+    expect(wrong.status).toBe(400);
+    expect(await wrong.json()).toMatchObject({ error: 'invalid_code', attemptsLeft: 3 });
+
+    routes['POST /rest/v1/rpc/consume_sign_in_code'] = () => null;
+    const used = await post('/v1/auth/code/verify', { email: 'alicia@example.com', code: '123456' });
+    expect(used.status).toBe(400);
+
+    routes['POST /rest/v1/rpc/claim_sign_in_attempt'] = () => [
+      { id: 'c1', code_hash: null, user_id: null, attempts: 5, locked: true },
+    ];
+    const locked = await post('/v1/auth/code/verify', { email: 'alicia@example.com', code: '123456' });
+    expect(locked.status).toBe(429);
+    expect(await locked.json()).toMatchObject({ error: 'too_many_attempts' });
+
+    routes['POST /rest/v1/rpc/claim_sign_in_attempt'] = () => [];
+    expect((await post('/v1/auth/code/verify', { email: 'alicia@example.com', code: '123456' })).status).toBe(
+      400,
+    );
+    expect(calls.some((k) => k.includes('generate_link'))).toBe(false);
   });
 });
 

@@ -40,6 +40,10 @@ export interface Env {
 
   RESEND_API_KEY: string;
   IP_HASH_SECRET: string;
+  /** Turnstile secret, checked by the API before it emails a sign-in code. Required in production. */
+  TURNSTILE_SECRET_KEY?: string;
+  /** Key for sign-in code HMACs. Optional: derived from IP_HASH_SECRET when not set. */
+  CODE_HMAC_SECRET?: string;
 }
 
 export interface AuthUser {

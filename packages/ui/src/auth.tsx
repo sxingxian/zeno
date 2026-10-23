@@ -3,8 +3,13 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useTurnstile } from './turnstile';
 
 /**
- * Zeno sign-in, shared by the app and the admin portal. Supabase Auth does
- * all the work (and checks Turnstile); this is only the UI.
+ * Zeno sign-in, shared by the app and the admin portal.
+ *
+ * Sign-in codes come from the Zeno API (`apiUrl`), which emails its own code
+ * through Resend and checks Turnstile, as Zyra does. Supabase only sends its
+ * own templates (a "Confirm signup" email to unconfirmed addresses), so it no
+ * longer sends sign-in codes. Passwords, sign-up and resets stay on Supabase
+ * Auth, which checks Turnstile for those.
  *
  * - Sign in: a 6-digit email code by default; the password is the fallback
  *   when a code doesn't arrive.
@@ -47,6 +52,27 @@ export interface AuthFlowProps {
    * by link, then sign in.
    */
   emailRedirectTo?: string;
+  /**
+   * The Zeno API, which sends and checks sign-in codes. Without it (or while
+   * the API isn't set up for codes yet) codes come from Supabase as before.
+   */
+  apiUrl?: string;
+}
+
+/** POST to the Zeno API's sign-in code routes. */
+async function postCode(
+  apiUrl: string,
+  path: string,
+  body: unknown,
+): Promise<{ status: number; data: Record<string, unknown> }> {
+  const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/v1/auth/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    credentials: 'omit',
+  });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  return { status: res.status, data };
 }
 
 const STEP_LABEL: Record<AuthStep, string> = {
@@ -281,6 +307,7 @@ export function AuthFlow({
   onExit,
   codeTip,
   emailRedirectTo,
+  apiUrl,
 }: AuthFlowProps) {
   const [step, setStep] = useState<AuthStep>(initial);
   const [email, setEmail] = useState('');
@@ -291,6 +318,8 @@ export function AuthFlow({
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  // Who sends sign-in codes: the Zeno API, or Supabase as a fallback.
+  const [codeVia, setCodeVia] = useState<'api' | 'supabase'>(apiUrl ? 'api' : 'supabase');
   const { element, getToken } = useTurnstile(turnstileSiteKey, true);
 
   useEffect(() => {
@@ -334,24 +363,77 @@ export function AuthFlow({
   }
 
   // ---- Sign in with a code (default)
+  async function sendViaSupabase() {
+    const { error: err } = await supabase.auth.signInWithOtp({
+      email: cleanEmail,
+      options: { shouldCreateUser: false, captchaToken: await captcha() },
+    });
+    if (err && !isNoAccount(err)) throw err;
+    setCodeVia('supabase');
+    setCooldown(60);
+  }
+
   const sendCode = (e?: FormEvent) => {
     e?.preventDefault();
     if (!emailOk) return setError('Please enter a valid email address.');
     return run(async () => {
-      const { error: err } = await supabase.auth.signInWithOtp({
-        email: cleanEmail,
-        options: { shouldCreateUser: false, captchaToken: await captcha() },
-      });
-      if (err && !isNoAccount(err)) throw err;
+      if (apiUrl && codeVia === 'api') {
+        const { status, data } = await postCode(apiUrl, 'code', {
+          email: cleanEmail,
+          captchaToken: await captcha(),
+        });
+        if (status === 503 && data.error === 'server_not_configured') {
+          await sendViaSupabase();
+        } else if (status === 429 && data.error === 'code_wait') {
+          // A code went out moments ago: it's still the one to use.
+          setCooldown(Number(data.retryAfter) || 30);
+          if (step === 'code') setNote('Your newest code still works. You can ask for another in a moment.');
+        } else if (status === 429 && data.error === 'too_many_codes') {
+          setError('That’s a lot of codes. Wait an hour, or sign in with your password.');
+          return;
+        } else if (status === 400 && data.error === 'captcha_failed') {
+          throw Object.assign(new Error('captcha'), { code: 'captcha_failed' });
+        } else if (status !== 200) {
+          throw Object.assign(new Error('send_failed'), { status, code: String(data.error ?? '') });
+        } else {
+          setCooldown(Number(data.resendIn) || 30);
+          if (step === 'code') setNote('A new code is on its way. Earlier codes no longer work.');
+        }
+      } else {
+        await sendViaSupabase();
+      }
       setCode('');
       setStep('code');
-      setCooldown(60);
     });
   };
 
   const verifyCode = (e: FormEvent) => {
     e.preventDefault();
     return run(async () => {
+      if (apiUrl && codeVia === 'api') {
+        const { status, data } = await postCode(apiUrl, 'code/verify', { email: cleanEmail, code });
+        if (status === 429 && data.error === 'too_many_attempts') {
+          setError('Too many tries for this code. Send a new code, or sign in with your password.');
+          return;
+        }
+        if (status !== 200 || typeof data.tokenHash !== 'string') {
+          if (status === 400 || status === 429) {
+            setError('That code didn’t work. Use the newest email, or sign in with your password.');
+            return;
+          }
+          throw Object.assign(new Error('verify_failed'), { status });
+        }
+        const { error: err } = await supabase.auth.verifyOtp({
+          token_hash: data.tokenHash,
+          type: data.type === 'signup' ? 'signup' : 'magiclink',
+        });
+        if (err) {
+          setError('That code didn’t work. Send a new code, or sign in with your password.');
+          return;
+        }
+        await onSignedIn();
+        return;
+      }
       const { error: err } = await supabase.auth.verifyOtp({ email: cleanEmail, token: code, type: 'email' });
       if (err) {
         setError('That code didn’t work. Use the newest email, or sign in with your password.');
@@ -605,8 +687,9 @@ export function AuthFlow({
             'Check your email',
             <>
               If <strong>{maskEmail(cleanEmail)}</strong> has a Zeno account, a 6-digit code is on its way. It
-              works once and expires in 10 minutes. Not confirmed your email yet? The email asks you to
-              confirm it; enter the code from it here.
+              works once and expires in 10 minutes.
+              {codeVia === 'supabase' &&
+                ' Not confirmed your email yet? The email asks you to confirm it; enter the code from it here.'}
             </>,
           )}
           <div>

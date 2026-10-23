@@ -161,4 +161,38 @@ select pg_temp.ok(exists (
   where conname = 'bill_participants_bill_id_fkey' and conrelid = 'public.bill_participants'::regclass
 ), 'reports join hint names a real foreign key');
 
+-- sign-in codes: limits, tries and single use
+select pg_temp.ok((public.issue_sign_in_code(repeat('a', 64), '00000000-0000-0000-0000-00000000000a', repeat('1', 64), 'ip1')->>'status') = 'ok', 'first sign-in code issued');
+select pg_temp.ok((public.issue_sign_in_code(repeat('a', 64), '00000000-0000-0000-0000-00000000000a', repeat('2', 64), 'ip1')->>'status') = 'wait', 'a second code within 30 seconds waits');
+select pg_temp.ok((select code_hash from public.claim_sign_in_attempt(repeat('a', 64))) = repeat('1', 64), 'a try is claimed against the newest code');
+select pg_temp.ok((select count(*) from public.claim_sign_in_attempt(repeat('b', 64))) = 0, 'no code for another address');
+select public.claim_sign_in_attempt(repeat('a', 64)) from generate_series(1, 4);
+select pg_temp.ok((select locked from public.claim_sign_in_attempt(repeat('a', 64))), 'a code locks after 5 tries');
+update public.sign_in_codes set attempts = 1, created_at = now() - interval '1 minute' where email_hash = repeat('a', 64);
+select pg_temp.ok((public.issue_sign_in_code(repeat('a', 64), '00000000-0000-0000-0000-00000000000a', repeat('3', 64), 'ip1')->>'status') = 'ok', 'a new code after 30 seconds');
+select pg_temp.ok((select count(*) from public.sign_in_codes where email_hash = repeat('a', 64) and expires_at > now()) = 1, 'a new code replaces the old one');
+create temp table sic as select id from public.sign_in_codes where email_hash = repeat('a', 64) and expires_at > now();
+select pg_temp.ok(public.consume_sign_in_code((select id from sic)) = '00000000-0000-0000-0000-00000000000a', 'a code signs its owner in');
+select pg_temp.ok(public.consume_sign_in_code((select id from sic)) is null, 'a code works only once');
+update public.sign_in_codes set created_at = now() - interval '2 minutes' where email_hash = repeat('a', 64);
+select public.issue_sign_in_code(repeat('a', 64), null, repeat('4', 64), 'ip1');
+select pg_temp.ok((public.issue_sign_in_code(repeat('a', 64), null, repeat('5', 64), 'ip1')->>'status') = 'wait', 'limits are the same with or without an account');
+insert into public.sign_in_codes (email_hash, code_hash, expires_at, created_at)
+  select repeat('a', 64), repeat('7', 64), now(), now() - interval '5 minutes' from generate_series(1, 2);
+update public.sign_in_codes set created_at = now() - interval '2 minutes' where email_hash = repeat('a', 64);
+select pg_temp.ok((public.issue_sign_in_code(repeat('a', 64), null, repeat('6', 64), 'ip1')->>'status') = 'hourly', 'at most 5 codes an hour per address');
+reset role;
+set local role authenticated;
+do $$ begin
+  perform 1 from public.sign_in_codes;
+  raise exception 'FAILED: signed-in users can read sign-in codes';
+exception when insufficient_privilege then raise notice 'ok - sign-in codes are hidden from users';
+end $$;
+do $$ begin
+  perform public.issue_sign_in_code(repeat('c', 64), null, repeat('1', 64), null);
+  raise exception 'FAILED: users can issue sign-in codes';
+exception when insufficient_privilege then raise notice 'ok - only the API issues sign-in codes';
+end $$;
+reset role;
+
 rollback;

@@ -153,6 +153,7 @@ export function SignIn({ mode = 'signin', intro }: { mode?: 'signin' | 'signup';
         <AuthFlow
           supabase={supabase}
           turnstileSiteKey={config.turnstileSiteKey}
+          apiUrl={config.apiUrl}
           initial={mode}
           intro={intro}
           emailRedirectTo={`${window.location.origin}${CONFIRMED_PATH}`}
