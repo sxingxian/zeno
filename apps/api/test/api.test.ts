@@ -718,6 +718,62 @@ describe('sign-in codes', () => {
   });
 });
 
+describe('admin: grant Plus', () => {
+  const TARGET = '5e563566-f3c6-40b7-9efb-09c6f2c52894';
+  const grant = async (body: Record<string, unknown>) =>
+    createApp().request(
+      `/v1/admin/users/${TARGET}/entitlement`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${await token({ sub: '00000000-0000-0000-0000-0000000000ff', aal: 'aal2' })}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      },
+      env(),
+      ctx,
+    );
+
+  it('fills in a missing profile first, so older accounts can be granted Plus', async () => {
+    routes['GET /rest/v1/admin_roles'] = () => ({ role: 'owner' });
+    routes[`GET /auth/v1/admin/users/${TARGET}`] = () => ({
+      id: TARGET,
+      email: 'x@example.com',
+      is_anonymous: false,
+    });
+    const order: string[] = [];
+    routes['POST /rest/v1/profiles'] = (u, init) => {
+      order.push(
+        `profile:${u.searchParams.get('on_conflict')}:${String((init.headers as Record<string, string>)?.Prefer ?? new Headers(init.headers).get('Prefer'))}`,
+      );
+      return null;
+    };
+    routes['POST /rest/v1/audit_log'] = () => {
+      order.push('audit');
+      return null;
+    };
+    let saved: Record<string, unknown> = {};
+    routes['POST /rest/v1/entitlements'] = (_u, init) => {
+      order.push('entitlement');
+      saved = JSON.parse(String(init.body));
+      return null;
+    };
+    const res = await grant({ tier: 'paid', months: 3, reason: 'Support case' });
+    expect(res.status).toBe(200);
+    expect(order[0]).toMatch(/^profile:id:.*ignore-duplicates/);
+    expect(order.slice(1)).toEqual(['audit', 'entitlement']);
+    expect(saved).toMatchObject({ user_id: TARGET, tier: 'paid', source: 'admin', lifetime: false });
+  });
+
+  it('says when the account does not exist, or is a guest', async () => {
+    routes['GET /rest/v1/admin_roles'] = () => ({ role: 'owner' });
+    routes[`GET /auth/v1/admin/users/${TARGET}`] = () => ({ id: TARGET, is_anonymous: true });
+    expect((await grant({ tier: 'paid', months: 1, reason: 'Support case' })).status).toBe(400);
+    expect(calls.some((k) => k.includes('entitlements'))).toBe(false);
+  });
+});
+
 describe('usernames', () => {
   const ME = '00000000-0000-0000-0000-00000000000a';
   async function req(path: string, init: RequestInit = {}, claims: Record<string, unknown> = {}) {

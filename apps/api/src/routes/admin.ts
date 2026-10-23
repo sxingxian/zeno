@@ -38,7 +38,10 @@ async function audit(
   },
 ) {
   const { error } = await serviceClient(env).from('audit_log').insert(e);
-  if (error) throw new ApiError(500, 'audit_failed'); // no audit, no change
+  if (error) {
+    console.error('audit_failed', e.action, error.code, error.message);
+    throw new ApiError(500, 'audit_failed'); // no audit, no change
+  }
 }
 
 function maskEmail(email: string | null | undefined): string | null {
@@ -540,6 +543,18 @@ export function adminRoutes() {
       }),
     );
     const lifetime = body.tier === 'paid' && !!body.lifetime;
+    const svc = serviceClient(c.env);
+    const { data: target, error: findErr } = await svc.auth.admin.getUserById(id);
+    if (findErr || !target?.user) throw notFound('user_not_found');
+    if (target.user.is_anonymous) throw badRequest('guest_account');
+    // Older accounts can be missing their profile row, which the entitlement hangs off.
+    const { error: profileErr } = await svc
+      .from('profiles')
+      .upsert({ id }, { onConflict: 'id', ignoreDuplicates: true });
+    if (profileErr) {
+      console.error('entitlement_profile_failed', profileErr.code, profileErr.message);
+      throw new ApiError(500, 'database_error');
+    }
     await audit(c.env, {
       actor_id: c.get('user').id,
       actor_role: c.get('adminRole'),
@@ -553,7 +568,7 @@ export function adminRoutes() {
       body.tier === 'paid' && body.months && !lifetime
         ? new Date(Date.now() + body.months * 30 * 86400_000).toISOString()
         : null;
-    const { error } = await serviceClient(c.env).from('entitlements').upsert(
+    const { error } = await svc.from('entitlements').upsert(
       {
         user_id: id,
         tier: body.tier,
@@ -565,7 +580,10 @@ export function adminRoutes() {
       },
       { onConflict: 'user_id' },
     );
-    if (error) throw new ApiError(500, 'database_error');
+    if (error) {
+      console.error('entitlement_set_failed', error.code, error.message);
+      throw new ApiError(500, 'database_error');
+    }
     if (lifetime) await stopRenewal(c.env, id);
     return c.json({ ok: true });
   });
