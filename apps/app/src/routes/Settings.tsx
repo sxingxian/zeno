@@ -27,6 +27,7 @@ import { config } from '../lib/config';
 import { downloadBlob, formatDate, formatDateTime, maskEmail } from '../lib/format';
 import { priceLabel, usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
+import { prepareAvatar } from '../lib/image';
 import { clearLocalBills, listLocalBills } from '../lib/guest-store';
 import { useInstall } from '../components/InstallHint';
 import { useDraft } from '../lib/draft';
@@ -97,7 +98,12 @@ export function SettingsHome() {
         <section className="z-card account-card z-row">
           {signedIn ? (
             <>
-              <Avatar name={me?.profile?.display_name ?? me?.email ?? 'Z'} colourIndex={0} size={48} />
+              <Avatar
+                name={me?.profile?.display_name ?? me?.email ?? 'Z'}
+                colourIndex={0}
+                size={48}
+                src={me?.profile?.avatar_url}
+              />
               <span className="settings-text">
                 <strong>{me?.profile?.display_name ?? 'Your account'}</strong>
                 <span className="z-muted small">
@@ -125,8 +131,8 @@ export function SettingsHome() {
             <SettingsLink
               to="/settings/profile"
               icon="user"
-              title="Your name"
-              sub={me?.profile?.display_name ?? 'Shown to people you split with'}
+              title="Profile"
+              sub={me?.profile?.display_name ?? 'Name and photo people you split with see'}
             />
           )}
           <SettingsLink
@@ -265,8 +271,9 @@ export function ProfileSettings() {
   if (!signedIn) return <Navigate to="/settings" replace />;
   return (
     <div className="screen">
-      <SubHeader title="Your name" />
+      <SubHeader title="Profile" />
       <main className="screen-main narrow">
+        <ProfilePhoto />
         <form
           className="z-stack"
           onSubmit={async (e) => {
@@ -304,6 +311,129 @@ export function ProfileSettings() {
         </form>
       </main>
     </div>
+  );
+}
+
+/** Profile picture: chosen from the library or camera, cropped and shrunk on the phone. */
+function ProfilePhoto() {
+  const { me, refreshMe } = useSession();
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<'upload' | 'remove' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const url = preview ?? me?.profile?.avatar_url ?? null;
+  const name = me?.profile?.display_name ?? me?.email ?? 'Z';
+
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview);
+    },
+    [preview],
+  );
+
+  async function choose(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    setBusy('upload');
+    try {
+      const blob = await prepareAvatar(file);
+      setPreview(URL.createObjectURL(blob));
+      await api.putFile('/v1/me/avatar', blob);
+      await refreshMe();
+    } catch (err) {
+      setPreview(null);
+      setError(
+        err instanceof ApiRequestError
+          ? apiError(err)
+          : 'That photo couldn’t be used. Try a different JPEG or PNG photo.',
+      );
+    } finally {
+      setBusy(null);
+      if (input.current) input.current.value = '';
+    }
+  }
+
+  async function remove() {
+    setConfirmRemove(false);
+    setError(null);
+    setBusy('remove');
+    try {
+      await api.del('/v1/me/avatar');
+      setPreview(null);
+      await refreshMe();
+    } catch (err) {
+      setError(apiError(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="z-card profile-photo" aria-labelledby="photo-h">
+      <div className="profile-photo-pic" aria-busy={busy != null}>
+        <Avatar name={name} colourIndex={0} size={88} src={url} />
+        {busy && (
+          <span className="profile-photo-busy" aria-hidden="true">
+            <span className="z-spinner z-spinner--sm" />
+          </span>
+        )}
+      </div>
+      <div className="profile-photo-text">
+        <h2 id="photo-h" className="card-title">
+          Profile photo
+        </h2>
+        <p className="z-muted small">
+          Seen only by your Zeno friends and people on bills you share. We crop it to a small square and
+          remove location and camera details.
+        </p>
+        <div className="z-row profile-photo-actions">
+          <button
+            type="button"
+            className="z-btn z-btn--sm"
+            disabled={busy != null}
+            onClick={() => input.current?.click()}
+          >
+            {busy === 'upload' ? 'Uploading…' : url ? 'Change photo' : 'Add a photo'}
+          </button>
+          {me?.profile?.avatar_url && (
+            <button
+              type="button"
+              className="z-btn z-btn--sm z-btn--quiet"
+              disabled={busy != null}
+              onClick={() => setConfirmRemove(true)}
+            >
+              {busy === 'remove' ? 'Removing…' : 'Remove'}
+            </button>
+          )}
+        </div>
+        <input
+          ref={input}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+          className="z-sr"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(e) => choose(e.target.files?.[0])}
+        />
+        <ErrorNote message={error} />
+      </div>
+      <Sheet open={confirmRemove} onClose={() => setConfirmRemove(false)} title="Remove your photo?">
+        <div className="z-stack">
+          <p>People will see your initial instead.</p>
+          <button type="button" className="z-btn z-btn--block z-btn--danger" onClick={remove}>
+            Remove photo
+          </button>
+          <button
+            type="button"
+            className="z-btn z-btn--block z-btn--ghost"
+            onClick={() => setConfirmRemove(false)}
+          >
+            Keep it
+          </button>
+        </div>
+      </Sheet>
+    </section>
   );
 }
 
@@ -1015,7 +1145,8 @@ export function DataSettings() {
           <h2 className="card-title">Delete my account</h2>
           <p className="z-muted small">
             Deletes your account and the bills you own. Bills other people added you to stay with them, with
-            you shown by name only. If you have Plus through Stripe, cancel it first.
+            you shown by name only. Any Plus subscription is cancelled at the same time, so you won’t be
+            charged again.
           </p>
           <button
             type="button"
@@ -1044,6 +1175,24 @@ export function DataSettings() {
           }}
         >
           <p>This can’t be undone. Type DELETE to confirm.</p>
+          {me?.entitlement &&
+            !me.entitlement.lifetime &&
+            me.entitlement.source === 'stripe' &&
+            ['active', 'trialing', 'past_due'].includes(me.entitlement.status) && (
+              <p className="z-note z-note--warn small">
+                Your Plus subscription ends now, with no further charges. Time left in this period isn’t
+                refunded.
+              </p>
+            )}
+          {me?.entitlement &&
+            !me.entitlement.lifetime &&
+            (me.entitlement.source === 'app_store' || me.entitlement.source === 'play') &&
+            ['active', 'trialing', 'past_due'].includes(me.entitlement.status) && (
+              <p className="z-note z-note--warn small">
+                Your Plus is billed by the {me.entitlement.source === 'play' ? 'Google Play' : 'App Store'}.
+                Cancel it there first; we can’t cancel store subscriptions for you.
+              </p>
+            )}
           <input
             className="z-input z-mono"
             aria-label="Type DELETE to confirm"

@@ -1,6 +1,6 @@
 import { formatMoney } from '@zeno/core';
 import { AuthFlow, AuthScreen, CodeBoxes, mfaState } from '@zeno/ui';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { MailScene } from '../components/Scenes';
 import { Icon } from '../components/Icon';
@@ -18,7 +18,47 @@ function safeNext(next: string | null): string {
   return next && /^\/[a-z0-9/_-]*$/i.test(next) && !next.startsWith('//') ? next : '/history';
 }
 
-export function SignIn({ mode = 'signin' }: { mode?: 'signin' | 'signup' }) {
+/** Where the "Confirm my email" link lands (Supabase confirms, then redirects here). */
+const CONFIRMED_PATH = '/auth/confirmed';
+
+/**
+ * Landing page for the confirmation link. Supabase has already confirmed the
+ * address before redirecting here; the person signs in again (the code in the
+ * URL is deliberately not exchanged for a session). Expired or reused links
+ * arrive with an error instead.
+ */
+export function EmailConfirmed() {
+  const [failed] = useState(() => {
+    const q = new URLSearchParams(window.location.search);
+    const h = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    return Boolean(q.get('error') || q.get('error_code') || h.get('error') || h.get('error_code'));
+  });
+  // Keep codes and errors out of the address bar and history.
+  useEffect(() => {
+    window.history.replaceState(window.history.state, '', CONFIRMED_PATH);
+  }, []);
+  return (
+    <SignIn
+      intro={
+        <div className="z-auth-heading">
+          <p className={`z-note small ${failed ? 'z-note--warn' : 'z-note--good'}`} role="status">
+            {failed
+              ? 'That link has expired or was already used.'
+              : 'Your email is confirmed. Welcome to Zeno!'}
+          </p>
+          <h2 className="z-display z-auth-title">{failed ? 'Sign in to get a new link' : 'Now sign in'}</h2>
+          <p className="z-muted z-auth-lede">
+            {failed
+              ? 'Sign in with your email and password. If your email still needs confirming, we’ll send a fresh link.'
+              : 'Use the email you just confirmed. We’ll email you a 6-digit code, or use your password.'}
+          </p>
+        </div>
+      }
+    />
+  );
+}
+
+export function SignIn({ mode = 'signin', intro }: { mode?: 'signin' | 'signup'; intro?: ReactNode }) {
   const { needsMfa, refreshMe } = useSession();
   const [params] = useSearchParams();
   const next = safeNext(params.get('next'));
@@ -114,6 +154,8 @@ export function SignIn({ mode = 'signin' }: { mode?: 'signin' | 'signup' }) {
           supabase={supabase}
           turnstileSiteKey={config.turnstileSiteKey}
           initial={mode}
+          intro={intro}
+          emailRedirectTo={`${window.location.origin}${CONFIRMED_PATH}`}
           allowSignUp
           variant="screen"
           art={<MailScene />}

@@ -26,6 +26,8 @@ export interface Env {
 
   OCR_MODEL: string;
   OCR_STRUCTURE_MODEL: string;
+  /** Second vision model, raced against OCR_MODEL when it is slow or fails. Empty to turn off. */
+  OCR_FALLBACK_MODEL?: string;
 
   /** Live and test keys side by side (sk_live_… / sk_test_…), each with its webhook secret. */
   STRIPE_SECRET_KEY_LIVE?: string;

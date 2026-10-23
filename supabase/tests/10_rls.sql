@@ -50,6 +50,14 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
 set local role authenticated;
 select pg_temp.ok((select count(*) from public.bills) = 1, 'owner reads own bill');
 
+-- Profile pictures are set by the API only (no pointing at someone else's file)
+do $$ begin
+  update public.profiles set avatar_path = '00000000-0000-0000-0000-00000000000b/0123456789abcdef0123456789abcdef.jpg'
+  where id = '00000000-0000-0000-0000-00000000000a';
+  raise exception 'FAILED: user set avatar_path directly';
+exception when insufficient_privilege then raise notice 'ok - avatar_path is not writable by users';
+end $$;
+
 -- Clients can't write bills directly, not even the owner (no forged participants or shares)
 do $$ begin
   insert into public.bill_participants (bill_id, display_name, user_id, invite_status, share_cents)

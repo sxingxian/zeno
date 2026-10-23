@@ -8,7 +8,8 @@ import { api } from '../lib/clients';
 import { computeShares, fromBillDetail, useDraft, type Draft } from '../lib/draft';
 import { formatDate } from '../lib/format';
 import { deleteLocalBill, getLocalBill, type LocalBill } from '../lib/guest-store';
-import type { BillDetail as Detail } from '../lib/types';
+import type { BillDetail as Detail, Friend } from '../lib/types';
+import { useMyAvatar } from '../lib/session';
 
 const STATUS: Record<string, string> = {
   pending: 'Request sent',
@@ -203,7 +204,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
               const canToggle = !payer && (bill.isOwner || (p.isMe && p.invite_status === 'accepted'));
               return (
                 <li key={p.id} className="owe-row">
-                  <Avatar name={p.display_name} colourIndex={p.colour_index} size={30} />
+                  <Avatar name={p.display_name} colourIndex={p.colour_index} size={30} src={p.avatarUrl} />
                   <span className="owe-text">
                     <strong>
                       {p.display_name}
@@ -324,7 +325,7 @@ function LinkSheet({
   onClose: () => void;
   onDone: () => void;
 }) {
-  const [friends, setFriends] = useState<{ id: string; name: string }[] | null>(null);
+  const [friends, setFriends] = useState<Friend[] | null>(null);
   const [email, setEmail] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -335,7 +336,7 @@ function LinkSheet({
     setError(null);
     setEmail('');
     api
-      .get<{ friends: { id: string; name: string }[] }>('/v1/friends')
+      .get<{ friends: Friend[] }>('/v1/friends')
       .then((r) => setFriends(r.friends))
       .catch(() => setFriends([]));
   }, [participantId]);
@@ -368,7 +369,7 @@ function LinkSheet({
                 {friends.map((f) => (
                   <li key={f.id}>
                     <button type="button" className="friend-row" onClick={() => link({ friendId: f.id })}>
-                      <Avatar name={f.name} colourIndex={1} size={32} />
+                      <Avatar name={f.name} colourIndex={1} size={32} src={f.avatarUrl} />
                       <span>{f.name}</span>
                       <span className="push z-muted small">Send request</span>
                     </button>
@@ -414,6 +415,7 @@ function LinkSheet({
 /** A guest bill stored on this phone. */
 export function LocalBillDetail() {
   const { id = '' } = useParams();
+  const myAvatar = useMyAvatar();
   const navigate = useNavigate();
   const { start } = useDraft();
   const [bill, setBill] = useState<LocalBill | null | undefined>(undefined);
@@ -513,7 +515,12 @@ export function LocalBillDetail() {
           <ul className="plain-list">
             {shares.map((s) => (
               <li key={s.index} className="owe-row">
-                <Avatar name={s.person.name} colourIndex={s.person.colourIndex} size={30} />
+                <Avatar
+                  name={s.person.name}
+                  colourIndex={s.person.colourIndex}
+                  size={30}
+                  src={s.person.isOwner ? myAvatar : s.person.avatarUrl}
+                />
                 <span className="owe-text">
                   <strong>{s.person.name}</strong>
                   <span className="z-muted small">

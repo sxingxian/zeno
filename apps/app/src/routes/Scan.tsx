@@ -140,8 +140,8 @@ export function Scan() {
 
   const ownerName = me?.profile?.display_name?.split(' ')[0] || 'You';
   const outOfScans = quota?.remaining === 0;
-  // Smaller photos upload and read faster; 1600 px still keeps receipt text sharp.
-  const maxEdge = longBill ? 2400 : 1600;
+  // Smaller photos upload and read faster; 1280 px (2000 for long bills) keeps receipt text sharp.
+  const maxEdge = longBill ? 2000 : 1280;
 
   async function upload(getImage: () => Promise<Blob>, showStill = true) {
     setError(null);
@@ -179,7 +179,7 @@ export function Scan() {
           const missing = Array.isArray(e.body.missing) ? ` missing ${e.body.missing.join(', ')}` : '';
           const ref = typeof e.body.requestId === 'string' ? ` ref ${e.body.requestId.slice(0, 8)}` : '';
           const code = `${detail ? `${e.code}:${detail}` : e.code}${missing}${ref}`;
-          setError(errorMessage(detail && detail !== 'timeout' ? detail : e.code));
+          setError(errorMessage(detail === 'timeout' ? 'ocr_timeout' : (detail ?? e.code)));
           setErrorCode(`${code} (${e.status})`);
         }
       } else if (e instanceof Error && e.message === 'not_an_image') {

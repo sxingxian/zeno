@@ -15,6 +15,8 @@ export interface ApiClient {
   patch<T>(path: string, body?: unknown): Promise<T>;
   del<T>(path: string, body?: unknown): Promise<T>;
   upload<T>(path: string, form: FormData): Promise<T>;
+  /** PUT a file as the raw request body (e.g. a profile picture). */
+  putFile<T>(path: string, file: Blob): Promise<T>;
   download(path: string): Promise<Blob>;
 }
 
@@ -38,12 +40,15 @@ export function createApi(
     const token = await getToken();
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
-    if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
+    const isFile = body instanceof Blob;
+    if (isFile) headers['Content-Type'] = (body as Blob).type || 'application/octet-stream';
+    else if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
     if (headersFor) Object.assign(headers, headersFor(path));
     const res = await fetch(`${baseUrl}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
+      body:
+        body === undefined ? undefined : isForm || isFile ? (body as FormData | Blob) : JSON.stringify(body),
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
     });
@@ -67,6 +72,7 @@ export function createApi(
     patch: (p, b) => request('PATCH', p, b ?? {}),
     del: (p, b) => request('DELETE', p, b),
     upload: (p, f) => request('POST', p, f, true),
+    putFile: (p, f) => request('PUT', p, f),
     download: (p) => request('GET', p, undefined, false, true),
   };
 }

@@ -6,9 +6,11 @@ import { sha256Hex } from '../lib/crypto';
 import { ApiError, forbidden, parseJson } from '../lib/http';
 import { burst } from '../lib/limits';
 import { modeForUser } from '../lib/pricing';
+import { AVATAR_BUCKET, AVATAR_MAX_BYTES, newAvatarPath, removeAvatars, signAvatars } from '../lib/avatars';
+import { sniffImage } from '../ocr/workers-ai';
 import { serviceClient, userClient } from '../lib/supabase';
 import { effectiveTier, loadEntitlement } from '../lib/tier';
-import { stopRenewal } from './billing';
+import { cancelForDeletion, stopRenewal } from './billing';
 
 export function meRoutes() {
   const app = new Hono<AppEnv>();
@@ -25,11 +27,16 @@ export function meRoutes() {
     const [profile, entitlement] = await Promise.all([
       userClient(c.env, user.token)
         .from('profiles')
-        .select('display_name, friend_code, currency, theme, app_icon, report_opt_in')
+        .select('display_name, friend_code, currency, theme, app_icon, report_opt_in, avatar_path')
         .eq('id', user.id)
         .maybeSingle(),
       loadEntitlement(c.env, user.id),
     ]);
+    const { avatar_path: avatarPath, ...profileRow } = (profile.data ?? {}) as Record<string, unknown>;
+    const avatarUrl =
+      typeof avatarPath === 'string'
+        ? ((await signAvatars(c.env, [avatarPath])).get(avatarPath) ?? null)
+        : null;
     return c.json({
       id: user.id,
       guest: false,
@@ -47,7 +54,7 @@ export function meRoutes() {
         : null,
       // Which Stripe mode this person's checkout uses (test only while staff rehearse, or if chosen for everyone).
       billingMode: await modeForUser(c.env, user.id),
-      profile: profile.data,
+      profile: profile.data ? { ...profileRow, avatar_url: avatarUrl } : null,
       limits: limits ?? [],
     });
   });
@@ -113,6 +120,49 @@ export function meRoutes() {
   });
 
   /**
+   * Profile picture. The app crops and re-encodes it (square, small JPEG or
+   * WebP, no metadata) before upload; here it is checked by its bytes, stored
+   * privately under a fresh name, and the old one removed.
+   */
+  app.put('/avatar', requireUser(), burst('SENSITIVE_BURST'), async (c) => {
+    const user = c.get('user');
+    await assertMfa(c.env, user);
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (bytes.length > AVATAR_MAX_BYTES) throw new ApiError(413, 'too_large');
+    const mime = sniffImage(bytes);
+    if (mime !== 'image/jpeg' && mime !== 'image/webp') throw new ApiError(415, 'unsupported_image');
+    const svc = serviceClient(c.env);
+    const path = newAvatarPath(user.id, mime === 'image/webp' ? 'webp' : 'jpg');
+    const { error: upErr } = await svc.storage.from(AVATAR_BUCKET).upload(path, bytes, {
+      contentType: mime,
+      cacheControl: '86400',
+      upsert: false,
+    });
+    if (upErr) {
+      console.error('avatar upload failed', upErr.message);
+      throw new ApiError(502, 'avatar_upload_failed');
+    }
+    const { error } = await svc.from('profiles').update({ avatar_path: path }).eq('id', user.id);
+    if (error) {
+      await svc.storage.from(AVATAR_BUCKET).remove([path]);
+      throw new ApiError(500, 'database_error');
+    }
+    c.executionCtx.waitUntil(removeAvatars(c.env, user.id, path).catch(() => undefined));
+    const url = (await signAvatars(c.env, [path])).get(path) ?? null;
+    return c.json({ avatarUrl: url });
+  });
+
+  app.delete('/avatar', requireUser(), burst('SENSITIVE_BURST'), async (c) => {
+    const user = c.get('user');
+    await assertMfa(c.env, user);
+    const svc = serviceClient(c.env);
+    const { error } = await svc.from('profiles').update({ avatar_path: null }).eq('id', user.id);
+    if (error) throw new ApiError(500, 'database_error');
+    await removeAvatars(c.env, user.id).catch(() => undefined);
+    return c.body(null, 204);
+  });
+
+  /**
    * Delete account and all data (PDPA). Requires AAL2 when an authenticator is
    * set up, and a fresh confirmation string. Bills you were added to stay with
    * their owners, with you shown by name only.
@@ -123,22 +173,20 @@ export function meRoutes() {
     const { confirm } = await parseJson(c, z.object({ confirm: z.literal('DELETE') }));
     if (confirm !== 'DELETE') throw forbidden();
     const svc = serviceClient(c.env);
-    const { data: ent } = await svc
-      .from('entitlements')
-      .select('stripe_subscription_id, status')
-      .eq('user_id', user.id)
-      .maybeSingle();
-    if (ent?.stripe_subscription_id && ['active', 'trialing', 'past_due'].includes(ent.status)) {
-      throw new ApiError(409, 'cancel_subscription_first');
-    }
+    // Any Plus subscription ends now; deletion stops if Stripe can't confirm it.
+    const subscription = await cancelForDeletion(c.env, user.id);
     await svc.from('audit_log').insert({
       actor_id: user.id,
       actor_role: 'user',
       action: 'account.delete',
       target_type: 'user',
+      reason: subscription === 'cancelled' ? 'Plus subscription cancelled with the account' : null,
       target_id: await sha256Hex(user.id),
       ip_hash: c.get('ipHash'),
     });
+    await removeAvatars(c.env, user.id).catch((e) =>
+      console.error('avatar cleanup failed', (e as Error).message),
+    );
     const { error } = await svc.auth.admin.deleteUser(user.id);
     if (error) throw new ApiError(500, 'delete_failed');
     return c.body(null, 204);

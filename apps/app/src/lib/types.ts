@@ -32,6 +32,8 @@ export interface Me {
     theme: 'system' | 'light' | 'dark';
     app_icon: string;
     report_opt_in: boolean;
+    /** Short-lived signed link to the profile picture, if one is set. */
+    avatar_url?: string | null;
   } | null;
   limits: ScanLimitRow[];
 }
@@ -62,6 +64,8 @@ export interface Person {
   friendId?: string;
   /** Email to invite after saving. */
   email?: string;
+  /** Profile picture (Zeno friends and linked accounts). Display only, never saved. */
+  avatarUrl?: string | null;
   /** Already linked to (or invited as) a Zeno account on the saved bill. */
   linked?: boolean;
 }
@@ -136,6 +140,15 @@ export interface BillDetail {
     fx_share_cents?: number | null;
     isMe: boolean;
     isLinked: boolean;
+    /** Profile picture of the Zeno account on this line, if any. */
+    avatarUrl?: string | null;
   }[];
   allocations: { bill_item_id: string; participant_id: string }[];
+}
+
+/** A Zeno friend (someone who accepted a bill from you, or whose bill you accepted). */
+export interface Friend {
+  id: string;
+  name: string;
+  avatarUrl?: string | null;
 }

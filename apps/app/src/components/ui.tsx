@@ -1,6 +1,6 @@
 import { Monkey } from '@zeno/ui';
 import { personColour } from '@zeno/tokens';
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from './Icon';
 
@@ -8,19 +8,26 @@ export function initialOf(name: string): string {
   return (name.trim()[0] ?? '?').toUpperCase();
 }
 
-/** Coloured initial. Colour is never the only cue: the name is always shown nearby. */
+/**
+ * Profile picture, or a coloured initial when there is none (or it fails to
+ * load). Colour is never the only cue: the name is always shown nearby.
+ */
 export function Avatar({
   name,
   colourIndex,
   size = 34,
+  src,
 }: {
   name: string;
   colourIndex: number;
   size?: number;
+  src?: string | null;
 }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  const showImg = !!src && broken !== src;
   return (
     <span
-      className="z-avatar"
+      className={`z-avatar${showImg ? ' z-avatar--img' : ''}`}
       aria-hidden="true"
       style={{
         width: size,
@@ -29,7 +36,21 @@ export function Avatar({
         background: `var(--z-p${(colourIndex % 6) + 1})`,
       }}
     >
-      {initialOf(name)}
+      {showImg ? (
+        <img
+          src={src}
+          alt=""
+          width={size}
+          height={size}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          draggable={false}
+          onError={() => setBroken(src)}
+        />
+      ) : (
+        initialOf(name)
+      )}
     </span>
   );
 }

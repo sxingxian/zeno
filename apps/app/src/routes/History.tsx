@@ -166,7 +166,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
     <div className="screen with-tabbar">
       <PageHeader title={sharedOnly ? 'Shared with you' : 'History'}>
         <Link to="/settings" aria-label="Account">
-          <Avatar name={name} colourIndex={0} size={40} />
+          <Avatar name={name} colourIndex={0} size={40} src={me?.profile?.avatar_url} />
         </Link>
       </PageHeader>
       <main className="screen-main history-main">

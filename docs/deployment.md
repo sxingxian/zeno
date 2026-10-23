@@ -42,7 +42,7 @@ Copy these from `supabase/config.toml`. The CLI applies them locally only.
 - **Multi-factor**: TOTP enrolment and verification on.
 - **Bot protection**: Cloudflare Turnstile, with the secret key from section 3.
 - **Email (SMTP)**: Resend, see section 1b.
-- **Email templates**: paste the files in `supabase/templates/` (each must keep `{{ .Token }}`; Zeno uses 6-digit codes, not links):
+- **Email templates**: paste the files in `supabase/templates/`. Confirm signup must keep `{{ .ConfirmationURL }}` (new accounts confirm with a link that opens `/auth/confirmed`, then sign in). The other three must keep `{{ .Token }}` (6-digit codes):
 
   | Template         | Subject                                 | File                  |
   | ---------------- | --------------------------------------- | --------------------- |
@@ -54,7 +54,8 @@ Copy these from `supabase/config.toml`. The CLI applies them locally only.
 How people sign in:
 
 - **Default:** email → 6-digit code by email.
-- **Fallback:** "Didn't get a code? Use your password." Everyone sets a password when they create an account (the confirmation code proves the email).
+- **Fallback:** "Didn't get a code? Use your password." Everyone sets a password when they create an account.
+- **New accounts:** email + password → a confirmation link by email → "Email confirmed" page → sign in. Signing in before confirming sends a fresh link.
 - **Optional:** an authenticator app as a second step (Account → Security). **Staff always use one.**
 - Forgot password: a 6-digit code by email, then a new password.
 
@@ -88,7 +89,7 @@ Same model as Zyra: live and test keys are both set, and the admin portal choose
 
 Staff join by invitation only. Create the first owner by hand:
 
-1. Create an account at `https://zenoapp.midnightpoetry.studio/signup` with the email you'll use for administration, and confirm it with the code.
+1. Create an account at `https://zenoapp.midnightpoetry.studio/signup` with the email you'll use for administration, and confirm it with the link in the email.
 2. Supabase → SQL editor (replace the email; it stops with an error if no account has that email):
 
    ```sql
@@ -244,6 +245,9 @@ Local emails (codes) appear in the mail viewer at http://127.0.0.1:54324.
 - `staff_check_failed`: `SUPABASE_SERVICE_ROLE_KEY` is wrong.
 - `anonymous_provider_disabled` (Start as a guest): turn on anonymous sign-ins (above).
 - Scanning shows its code under the message. `invalid_token`, `jwt_secret_*`, `token_wrong_project`: the sign-in settings above. `ocr_failed:ai_daily_limit`: the Workers AI free allowance (10,000 neurons a day) is used up; it resets at 00:00 UTC, or move the Cloudflare account to Workers Paid. `ocr_failed:ai_busy`: Workers AI was at capacity; try again. `ocr_failed:ai_unavailable`: check the `AI` binding on the zeno-api Worker and `OCR_MODEL`; the Worker's logs (Workers → zeno-api → Logs, search `ocr_failed`) show Cloudflare's exact message. `receipt_unreadable`: the photo itself couldn't be read. `internal_error`: the response includes a `requestId` to find in the logs. A scan only counts towards anyone's allowance once a receipt has been read; failed, timed-out and unreadable scans are never counted.
+- `ocr_failed:timeout`: no model returned a receipt within the 50-second budget. Each scan first asks `OCR_MODEL`; if it hasn't answered after 15 seconds (or fails), `OCR_FALLBACK_MODEL` reads the same photo in parallel and the first valid receipt wins, so only slow scans use extra neurons. Set `OCR_FALLBACK_MODEL` to an empty string to turn that off, or to another Workers AI vision model. Logs show `ocr_failed <model> <reason> <ms>`; Admin › Overview shows the median scan time.
+- **Profile photos** are stored in the private Storage bucket `avatars`, created by the migration (`20261023000900_avatars.sql`). Leave it private: the API hands out signed links that expire after 6 hours, and only to the person, their Zeno friends and people on a shared bill.
+- **Account deletion** cancels a Stripe subscription immediately (no proration, no refund) before the account is removed; if Stripe can't be reached, nothing is deleted and the person is asked to try again. App Store and Google Play subscriptions must be cancelled by the person in their store first.
 - `turnstile_failed` / `captcha_failed` (Start as a guest): in Cloudflare → Turnstile, the widget's hostnames must include `zenoapp.midnightpoetry.studio` and `zeno.midnightpoetry.studio`; the app's `VITE_TURNSTILE_SITE_KEY` and Supabase's Bot protection secret must come from that same widget.
 
 After changing a Worker secret or variable, Cloudflare uses it on the next request; after changing a `VITE_` build variable, re-run that Worker's build.

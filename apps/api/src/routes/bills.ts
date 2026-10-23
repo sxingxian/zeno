@@ -17,6 +17,7 @@ import { esc, layout, sendEmail } from '../lib/email';
 import { ApiError, badRequest, notFound, parseJson, parseQuery } from '../lib/http';
 import { burst } from '../lib/limits';
 import { serviceClient, userClient } from '../lib/supabase';
+import { avatarsFor } from '../lib/avatars';
 
 const ParticipantInput = z.object({
   /** Existing participant id when editing a saved bill (keeps links and invites). */
@@ -282,6 +283,11 @@ export function billRoutes() {
       ? await db.from('bill_allocations').select('bill_item_id, participant_id').in('bill_item_id', itemIds)
       : { data: [] };
     const me = c.get('user').id;
+    // Pictures of the Zeno accounts on this bill (everyone here can already see their names).
+    const avatars = await avatarsFor(
+      c.env,
+      (participants.data ?? []).map((p) => p.user_id as string).filter(Boolean),
+    );
     return c.json({
       bill,
       isOwner: bill.owner_id === me,
@@ -292,6 +298,7 @@ export function billRoutes() {
         user_id: undefined,
         isMe: p.user_id === me,
         isLinked: p.user_id != null,
+        avatarUrl: p.user_id ? (avatars.get(p.user_id) ?? null) : null,
       })),
       allocations: allocations.data ?? [],
     });
@@ -503,12 +510,16 @@ export function participantRoutes() {
     if (error) rpcError(error);
     const ids = (rows ?? []).map((r) => (r.user_a === user.id ? r.user_b : r.user_a));
     if (ids.length === 0) return c.json({ friends: [] });
-    const { data: profiles } = await serviceClient(c.env)
-      .from('profiles')
-      .select('id, display_name')
-      .in('id', ids);
+    const [{ data: profiles }, avatars] = await Promise.all([
+      serviceClient(c.env).from('profiles').select('id, display_name').in('id', ids),
+      avatarsFor(c.env, ids),
+    ]);
     return c.json({
-      friends: (profiles ?? []).map((p) => ({ id: p.id, name: p.display_name ?? 'Zeno friend' })),
+      friends: (profiles ?? []).map((p) => ({
+        id: p.id,
+        name: p.display_name ?? 'Zeno friend',
+        avatarUrl: avatars.get(p.id) ?? null,
+      })),
     });
   });
 

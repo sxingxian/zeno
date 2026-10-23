@@ -3070,3 +3070,43 @@ html[data-platform='ios'] .tab-scan {
 html {
   touch-action: manipulation;
 }
+
+/* Profile photo (Settings › Profile) */
+.profile-photo {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+.profile-photo-pic {
+  position: relative;
+  flex: none;
+}
+.profile-photo-busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(255 253 248 / 0.6);
+}
+.profile-photo-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.profile-photo-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width: 360px) {
+  .profile-photo {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .profile-photo-actions {
+    justify-content: center;
+  }
+}

@@ -113,6 +113,10 @@ export function extractJson(result: AiResult): unknown {
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    if (ms <= 0) {
+      reject(new Error('timeout'));
+      return;
+    }
     const t = setTimeout(() => reject(new Error('timeout')), ms);
     p.then(
       (v) => {
@@ -127,104 +131,190 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-/**
- * Some vision models reject JSON mode when an image is attached. Once that
- * happens, this Worker instance stops asking, which saves a full round trip
- * (often several seconds) on every later scan.
- */
-const jsonModeRejected = new Set<string>();
+function responseText(result: AiResult): string {
+  return typeof result === 'object' && result && 'response' in result
+    ? String(result.response ?? '')
+    : String(result ?? '');
+}
 
+type Parsed = ReturnType<typeof parseModelReceipt>;
+interface Attempt {
+  model: string;
+  parsed: Parsed | null;
+  error: unknown;
+}
+
+export interface OcrTiming {
+  /** Longest a whole scan may take, all attempts included. */
+  budgetMs: number;
+  /** Start the fallback model when the main one hasn't answered by then. */
+  hedgeAfterMs: number;
+  /** Only try the slower transcribe-then-structure pass with at least this much time left. */
+  secondPassMinMs: number;
+}
+
+const DEFAULT_TIMING: OcrTiming = { budgetMs: 50_000, hedgeAfterMs: 15_000, secondPassMinMs: 15_000 };
+
+/**
+ * Reads a receipt within a fixed time budget:
+ * 1. The main vision model (OCR_MODEL) reads the photo straight to JSON.
+ * 2. If it hasn't answered after a few seconds, or fails, a second vision
+ *    model (OCR_FALLBACK_MODEL) reads the same photo in parallel; the first
+ *    valid receipt wins. Slow scans cost a little extra; normal ones don't.
+ * 3. If neither returns usable JSON and time is left, the text is transcribed
+ *    and structured by a text model in JSON mode.
+ * JSON mode is not used for the vision calls: constrained decoding with an
+ * image attached is markedly slower on Workers AI, and the reply is validated
+ * by parseModelReceipt either way.
+ */
 export class WorkersAiOcr implements OcrProvider {
+  private readonly timing: OcrTiming;
+
   constructor(
     private readonly env: Env,
-    private readonly timeoutMs = 45_000,
-  ) {}
+    timing: Partial<OcrTiming> = {},
+  ) {
+    this.timing = { ...DEFAULT_TIMING, ...timing };
+  }
 
-  private run(model: string, input: Record<string, unknown>): Promise<AiResult> {
+  private run(model: string, input: Record<string, unknown>, ms: number): Promise<AiResult> {
     // The Ai binding's types are model-specific; inputs are validated by the platform.
     const ai = this.env.AI as unknown as { run(m: string, i: Record<string, unknown>): Promise<AiResult> };
-    return withTimeout(ai.run(model, input), this.timeoutMs);
+    return withTimeout(
+      Promise.resolve().then(() => ai.run(model, input)),
+      ms,
+    );
+  }
+
+  private read(model: string, messages: unknown[], deadline: number): Promise<Attempt> {
+    return this.run(model, { messages, max_tokens: 2048, temperature: 0 }, deadline - Date.now()).then(
+      (r) => ({ model, parsed: parseModelReceipt(extractJson(r)), error: null }),
+      (error: unknown) => ({ model, parsed: null, error }),
+    );
+  }
+
+  /** Main model, hedged by the fallback model; resolves with the first valid read, else the most useful failure. */
+  private race(messages: unknown[], deadline: number): Promise<Attempt> {
+    const primary = this.env.OCR_MODEL;
+    const fallback = (this.env.OCR_FALLBACK_MODEL ?? '').trim();
+    const hedge = fallback && fallback !== primary ? fallback : null;
+    return new Promise<Attempt>((resolve) => {
+      const outcomes: Attempt[] = [];
+      let pending = 0;
+      let done = false;
+      let hedged = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (a: Attempt) => {
+        done = true;
+        if (timer) clearTimeout(timer);
+        resolve(a);
+      };
+      const launch = (model: string) => {
+        pending += 1;
+        void this.read(model, messages, deadline).then((a) => {
+          pending -= 1;
+          outcomes.push(a);
+          if (done) return;
+          if (a.parsed?.ok) return finish(a);
+          // The daily allowance is per account: another model would fail the same way.
+          if (hedge && !hedged && !(a.error && classifyAiError(a.error) === 'ai_daily_limit')) {
+            hedged = true;
+            if (timer) clearTimeout(timer);
+            launch(hedge);
+            return;
+          }
+          if (pending === 0) {
+            // Prefer a model that answered (unreadable) over one that errored; else the main model's error.
+            finish(outcomes.find((o) => o.parsed) ?? outcomes.find((o) => o.model === primary) ?? a);
+          }
+        });
+      };
+      launch(primary);
+      if (hedge) {
+        timer = setTimeout(() => {
+          if (!done && !hedged) {
+            hedged = true;
+            launch(hedge);
+          }
+        }, this.timing.hedgeAfterMs);
+      }
+    });
   }
 
   async extract(image: Uint8Array, mime: SupportedMime): Promise<OcrOutcome> {
-    const model = this.env.OCR_MODEL;
     const started = Date.now();
+    const deadline = started + this.timing.budgetMs;
     const dataUrl = `data:${mime};base64,${toBase64(image)}`;
-    const messages = [
-      { role: 'system', content: SYSTEM },
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: 'Read this receipt and return the JSON.' },
-          { type: 'image_url', image_url: { url: dataUrl } },
-        ],
-      },
-    ];
+    const photo = {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Read this receipt and return the JSON.' },
+        { type: 'image_url', image_url: { url: dataUrl } },
+      ],
+    };
+    const messages = [{ role: 'system', content: SYSTEM }, photo];
 
-    let raw: unknown = null;
+    let model = this.env.OCR_MODEL;
     try {
-      if (jsonModeRejected.has(model)) {
-        raw = extractJson(await this.run(model, { messages, max_tokens: 2048, temperature: 0 }));
-      } else {
-        try {
-          raw = extractJson(
-            await this.run(model, {
-              messages,
-              response_format: { type: 'json_schema', json_schema: RECEIPT_JSON_SCHEMA },
-              max_tokens: 2048,
-              temperature: 0,
-            }),
-          );
-        } catch (e) {
-          const kind = classifyAiError(e);
-          // Only a refusal of JSON mode is worth retrying here; limits and timeouts are not.
-          if (kind !== 'ai_unavailable') throw e;
-          jsonModeRejected.add(model);
-          raw = extractJson(await this.run(model, { messages, max_tokens: 2048, temperature: 0 }));
-        }
-      }
-
-      let parsed = parseModelReceipt(raw);
-      if (!parsed.ok) {
-        // Second pass: transcribe as text with the vision model, structure with a text model in JSON mode.
-        const transcript = await this.run(model, {
-          messages: [
+      const first = await this.race(messages, deadline);
+      model = first.model;
+      let parsed = first.parsed;
+      if (!parsed?.ok && first.error == null && deadline - Date.now() >= this.timing.secondPassMinMs) {
+        // A model answered but not with a usable receipt: transcribe, then structure with a text model.
+        const transcript = responseText(
+          await this.run(
+            model,
             {
-              role: 'system',
-              content: 'Transcribe the receipt text line by line, exactly as printed. No commentary.',
-            },
-            messages[1],
-          ],
-          max_tokens: 2048,
-          temperature: 0,
-        });
-        const text =
-          typeof transcript === 'object' && transcript && 'response' in transcript
-            ? String(transcript.response ?? '')
-            : String(transcript ?? '');
-        if (text.trim().length > 0) {
-          raw = extractJson(
-            await this.run(this.env.OCR_STRUCTURE_MODEL, {
               messages: [
-                { role: 'system', content: SYSTEM },
-                { role: 'user', content: `Receipt text:\n${text.slice(0, 8000)}` },
+                {
+                  role: 'system',
+                  content: 'Transcribe the receipt text line by line, exactly as printed. No commentary.',
+                },
+                photo,
               ],
-              response_format: { type: 'json_schema', json_schema: RECEIPT_JSON_SCHEMA },
               max_tokens: 2048,
               temperature: 0,
-            }),
+            },
+            deadline - Date.now(),
+          ),
+        );
+        if (transcript.trim().length > 0) {
+          parsed = parseModelReceipt(
+            extractJson(
+              await this.run(
+                this.env.OCR_STRUCTURE_MODEL,
+                {
+                  messages: [
+                    { role: 'system', content: SYSTEM },
+                    { role: 'user', content: `Receipt text:\n${transcript.slice(0, 8000)}` },
+                  ],
+                  response_format: { type: 'json_schema', json_schema: RECEIPT_JSON_SCHEMA },
+                  max_tokens: 2048,
+                  temperature: 0,
+                },
+                deadline - Date.now(),
+              ),
+            ),
           );
-          parsed = parseModelReceipt(raw);
         }
       }
       const latencyMs = Date.now() - started;
-      if (!parsed.ok) return { ok: false, reason: 'unreadable', model, latencyMs };
-      return { ok: true, receipt: parsed.receipt, check: checkArithmetic(parsed.receipt), model, latencyMs };
+      if (parsed?.ok) {
+        return {
+          ok: true,
+          receipt: parsed.receipt,
+          check: checkArithmetic(parsed.receipt),
+          model,
+          latencyMs,
+        };
+      }
+      if (first.error != null && !parsed) throw first.error;
+      return { ok: false, reason: 'unreadable', model, latencyMs };
     } catch (e) {
       const latencyMs = Date.now() - started;
       const detail = classifyAiError(e);
       // For Cloudflare logs: the model and the platform's error text only, never the image.
-      console.error('ocr_failed', model, detail, String((e as Error)?.message ?? e).slice(0, 300));
+      console.error('ocr_failed', model, detail, latencyMs, String((e as Error)?.message ?? e).slice(0, 300));
       return { ok: false, reason: detail === 'timeout' ? 'timeout' : 'error', detail, model, latencyMs };
     }
   }

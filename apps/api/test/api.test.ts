@@ -279,6 +279,238 @@ describe('ocr helpers', () => {
   });
 });
 
+describe('ocr speed', () => {
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const good = JSON.stringify({
+    merchant: 'Cafe',
+    items: [{ name: 'Kopi', qty: 1, total: '2.50' }],
+    total: '2.50',
+  });
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it('races the fallback model when the main one is slow, and takes the first good read', async () => {
+    const seen: string[] = [];
+    const ocr = new WorkersAiOcr(
+      {
+        ...({} as Env),
+        OCR_MODEL: 'slow',
+        OCR_FALLBACK_MODEL: 'fast',
+        OCR_STRUCTURE_MODEL: 't',
+        AI: {
+          run: async (m: string, input: Record<string, unknown>) => {
+            seen.push(m);
+            expect(input.response_format).toBeUndefined(); // no JSON mode for vision calls
+            if (m === 'slow') await wait(500);
+            return { response: good };
+          },
+        } as unknown as Ai,
+      },
+      { hedgeAfterMs: 20, budgetMs: 2000 },
+    );
+    const t0 = Date.now();
+    const out = await ocr.extract(jpeg, 'image/jpeg');
+    expect(out).toMatchObject({ ok: true, model: 'fast' });
+    expect(Date.now() - t0).toBeLessThan(400);
+    expect(seen).toEqual(['slow', 'fast']);
+  });
+
+  it('only uses the fallback when needed, and gives up within the time budget', async () => {
+    const seen: string[] = [];
+    const quick = new WorkersAiOcr(
+      {
+        ...({} as Env),
+        OCR_MODEL: 'main',
+        OCR_FALLBACK_MODEL: 'fast',
+        OCR_STRUCTURE_MODEL: 't',
+        AI: { run: async (m: string) => (seen.push(m), { response: good }) } as unknown as Ai,
+      },
+      { hedgeAfterMs: 200 },
+    );
+    expect(await quick.extract(jpeg, 'image/jpeg')).toMatchObject({ ok: true, model: 'main' });
+    expect(seen).toEqual(['main']);
+
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stuck = new WorkersAiOcr(
+      {
+        ...({} as Env),
+        OCR_MODEL: 'main',
+        OCR_FALLBACK_MODEL: 'fast',
+        OCR_STRUCTURE_MODEL: 't',
+        AI: { run: () => new Promise(() => {}) } as unknown as Ai,
+      },
+      { hedgeAfterMs: 10, budgetMs: 80 },
+    );
+    const t0 = Date.now();
+    expect(await stuck.extract(jpeg, 'image/jpeg')).toMatchObject({ ok: false, reason: 'timeout' });
+    expect(Date.now() - t0).toBeLessThan(300);
+    errors.mockRestore();
+  });
+});
+
+describe('account deletion', () => {
+  const USER = '00000000-0000-0000-0000-00000000000a';
+  async function del() {
+    return createApp().request(
+      '/v1/me',
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: 'DELETE' }),
+      },
+      env({ STRIPE_SECRET_KEY: 'sk_live_x' }),
+      ctx,
+    );
+  }
+  function base(ent: Record<string, unknown> | null) {
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    routes['GET /rest/v1/entitlements'] = () => ent;
+    routes['POST /rest/v1/audit_log'] = () => null;
+    routes[`POST /storage/v1/object/list/avatars`] = () => [{ name: '0123456789abcdef0123456789abcdef.jpg' }];
+    routes['DELETE /storage/v1/object/avatars'] = () => [];
+    routes[`DELETE /auth/v1/admin/users/${USER}`] = () => ({});
+  }
+
+  it('cancels a Stripe subscription straight away, then deletes the account and photo', async () => {
+    base({
+      source: 'stripe',
+      status: 'active',
+      lifetime: false,
+      stripe_subscription_id: 'sub_1',
+      stripe_mode: 'live',
+    });
+    routes['GET /v1/subscriptions/sub_1'] = () => ({
+      id: 'sub_1',
+      object: 'subscription',
+      status: 'active',
+      metadata: {},
+    });
+    routes['POST /v1/subscriptions/sub_1'] = () => ({
+      id: 'sub_1',
+      object: 'subscription',
+      status: 'active',
+    });
+    routes['DELETE /v1/subscriptions/sub_1'] = () => ({
+      id: 'sub_1',
+      object: 'subscription',
+      status: 'canceled',
+    });
+    const res = await del();
+    expect(res.status).toBe(204);
+    const order = calls.filter((c) => /subscriptions|admin\/users|storage/.test(c));
+    expect(order).toEqual([
+      'GET /v1/subscriptions/sub_1',
+      'POST /v1/subscriptions/sub_1',
+      'DELETE /v1/subscriptions/sub_1',
+      'POST /storage/v1/object/list/avatars',
+      'DELETE /storage/v1/object/avatars',
+      `DELETE /auth/v1/admin/users/${USER}`,
+    ]);
+  });
+
+  it('keeps the account when Stripe cannot confirm the cancellation', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    base({
+      source: 'stripe',
+      status: 'active',
+      lifetime: false,
+      stripe_subscription_id: 'sub_2',
+      stripe_mode: 'live',
+    });
+    routes['GET /v1/subscriptions/sub_2'] = () => {
+      throw new Error('network down');
+    };
+    const res = await del();
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ error: 'subscription_cancel_failed' });
+    expect(calls).not.toContain(`DELETE /auth/v1/admin/users/${USER}`);
+    errors.mockRestore();
+  });
+
+  it('asks people billed by an app store to cancel there first', async () => {
+    base({
+      source: 'app_store',
+      status: 'active',
+      lifetime: false,
+      stripe_subscription_id: null,
+      stripe_mode: null,
+    });
+    const res = await del();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'cancel_store_subscription_first' });
+  });
+});
+
+describe('profile photos', () => {
+  async function put(bytes: Uint8Array, type = 'image/jpeg') {
+    return createApp().request(
+      '/v1/me/avatar',
+      {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': type },
+        body: bytes,
+      },
+      env(),
+      ctx,
+    );
+  }
+  it('stores a small JPEG privately and returns a signed link', async () => {
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    let uploaded = '';
+    routes['PATCH /rest/v1/profiles'] = () => null;
+    routes['POST /storage/v1/object/list/avatars'] = () => [];
+    const img = new Uint8Array(2000);
+    img.set([0xff, 0xd8, 0xff, 0xe0]);
+    const res0 = await (async () => {
+      // Upload path is random: accept any object under the user's folder.
+      const realFetch = globalThis.fetch;
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit = {}) => {
+        const url = new URL(
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+        );
+        if (url.pathname.startsWith('/storage/v1/object/avatars/') && init.method === 'POST') {
+          uploaded = url.pathname;
+          return new Response(JSON.stringify({ Key: url.pathname }), { status: 200 });
+        }
+        if (url.pathname === '/storage/v1/object/sign/avatars') {
+          const { paths } = JSON.parse(String(init.body)) as { paths: string[] };
+          return new Response(
+            JSON.stringify(paths.map((p) => ({ path: p, signedURL: `/object/sign/avatars/${p}?token=t` }))),
+            { status: 200 },
+          );
+        }
+        return realFetch(input, init);
+      });
+      return put(img);
+    })();
+    expect(res0.status).toBe(200);
+    expect(uploaded).toMatch(
+      /^\/storage\/v1\/object\/avatars\/0{8}-0{4}-0{4}-0{4}-0{11}a\/[0-9a-f]{32}\.jpg$/,
+    );
+    const body = (await res0.json()) as { avatarUrl: string };
+    expect(body.avatarUrl).toContain('/storage/v1/object/sign/avatars/');
+  });
+
+  it('rejects files that are not small JPEG or WebP images', async () => {
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    const png = new Uint8Array(500);
+    png.set([0x89, 0x50, 0x4e, 0x47]);
+    expect((await put(png, 'image/png')).status).toBe(415);
+    const big = new Uint8Array(61 * 1024);
+    big.set([0xff, 0xd8, 0xff]);
+    expect((await put(big)).status).toBe(413);
+  });
+
+  it('is not available to guests', async () => {
+    const res = await createApp().request(
+      '/v1/me/avatar',
+      { method: 'DELETE', headers: { Authorization: `Bearer ${await token({ is_anonymous: true })}` } },
+      env(),
+      ctx,
+    );
+    expect(res.status).toBe(403);
+  });
+});
+
 describe('reports', () => {
   it('neutralises spreadsheet formulas in CSV', () => {
     const csv = toCsv([

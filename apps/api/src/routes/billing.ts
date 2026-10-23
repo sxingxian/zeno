@@ -65,6 +65,11 @@ export async function syncSubscription(env: Env, sub: Stripe.Subscription, mode:
     .eq('user_id', userId)
     .maybeSingle();
   if (readErr) throw new ApiError(500, 'database_error');
+  if (!current) {
+    // The account was deleted (its subscription was cancelled as part of that): nothing to mirror.
+    const { data: profile } = await svc.from('profiles').select('id').eq('id', userId).maybeSingle();
+    if (!profile) return;
+  }
   // Lifetime members keep Plus whatever happens to an old subscription.
   if (current?.lifetime) return;
   const currentLive = !!current && LIVE.has(current.status);
@@ -117,6 +122,42 @@ export async function stopRenewal(env: Env, userId: string): Promise<void> {
   } catch (e) {
     // Lifetime stands either way; the owner can cancel by hand from Stripe.
     console.error('stop renewal failed', subId, (e as Error).message);
+  }
+}
+
+/**
+ * Before an account is deleted: end any Stripe subscription straight away so
+ * nobody is charged for an account that no longer exists. App Store and
+ * Google Play subscriptions can only be cancelled by the person in their store.
+ * Throws when Stripe can't be reached, so the account isn't deleted while a
+ * subscription would keep billing.
+ */
+export async function cancelForDeletion(env: Env, userId: string): Promise<'none' | 'cancelled'> {
+  const { data, error } = await serviceClient(env)
+    .from('entitlements')
+    .select('source, status, lifetime, stripe_subscription_id, stripe_mode')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw new ApiError(500, 'database_error');
+  if (!data) return 'none';
+  if (!data.lifetime && (data.source === 'app_store' || data.source === 'play') && LIVE.has(data.status)) {
+    throw new ApiError(409, 'cancel_store_subscription_first');
+  }
+  const subId = data.stripe_subscription_id;
+  if (!subId) return 'none';
+  const mode: StripeMode = data.stripe_mode === 'test' ? 'test' : 'live';
+  if (!stripeKey(env, mode)) throw new ApiError(503, 'subscription_cancel_failed');
+  try {
+    const stripe = stripeClient(env, mode);
+    const sub = await stripe.subscriptions.retrieve(subId);
+    if (sub.status === 'canceled' || sub.status === 'incomplete_expired') return 'none';
+    await stripe.subscriptions.update(subId, { metadata: { ...sub.metadata, zeno_note: 'account deleted' } });
+    await stripe.subscriptions.cancel(subId, { invoice_now: false, prorate: false });
+    return 'cancelled';
+  } catch (e) {
+    if ((e as { code?: string }).code === 'resource_missing') return 'none';
+    console.error('cancel for deletion failed', subId, (e as Error).message);
+    throw new ApiError(502, 'subscription_cancel_failed');
   }
 }
 

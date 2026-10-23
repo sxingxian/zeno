@@ -9,7 +9,7 @@ import { computeShares, toBillInput, useDraft, type Draft } from '../lib/draft';
 import { config } from '../lib/config';
 import { downloadBlob } from '../lib/format';
 import { saveLocalBill } from '../lib/guest-store';
-import { useSession } from '../lib/session';
+import { useMyAvatar, useSession } from '../lib/session';
 import {
   renderShareImage,
   shareCaption,
@@ -70,6 +70,7 @@ export async function saveDraft(
 export function Share() {
   const { draft, update, clear } = useDraft();
   const { signedIn } = useSession();
+  const myAvatar = useMyAvatar();
   const navigate = useNavigate();
   const [size, setSize] = useState<ShareSize>('chat');
   const [preview, setPreview] = useState<{ url: string; blob: Blob } | null>(null);
@@ -249,7 +250,12 @@ export function Share() {
                         : 'Name only · saved on this phone';
               return (
                 <li key={s.index} className="owe-row">
-                  <Avatar name={p.name} colourIndex={p.colourIndex} size={30} />
+                  <Avatar
+                    name={p.name}
+                    colourIndex={p.colourIndex}
+                    size={30}
+                    src={p.isOwner ? myAvatar : p.avatarUrl}
+                  />
                   <span className="owe-text">
                     <strong>
                       {p.isOwner ? `${p.name} (you)` : p.name}

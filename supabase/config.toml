@@ -247,8 +247,9 @@ otp_expiry = 600
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
 
-# Every Zeno email carries a 6-digit code ({{ .Token }}) that the app asks for;
-# there are no magic links. Copy these into Dashboard → Authentication → Emails too.
+# Sign-in, reset and change emails carry a 6-digit code ({{ .Token }}). Confirm
+# signup carries a link ({{ .ConfirmationURL }}) that lands on /auth/confirmed,
+# after which the person signs in. Copy these into Dashboard → Authentication → Emails too.
 [auth.email.template.magic_link]
 subject = "Your Zeno sign-in code"
 content_path = "./supabase/templates/sign-in-code.html"

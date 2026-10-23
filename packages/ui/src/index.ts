@@ -9,7 +9,8 @@ export { applyTheme, readTheme, effectiveTheme, type ThemePreference } from './t
 export const ERROR_COPY: Record<string, string> = {
   scan_limit_reached: "You've used all your scans for now.",
   receipt_unreadable: "Zeno couldn't read that receipt. Try a flatter, brighter photo.",
-  ocr_failed: 'Reading the receipt took too long. Please try again.',
+  ocr_failed: 'Zeno couldn’t read the receipt just now. Please try again, or type it in.',
+  ocr_timeout: 'Reading the receipt took too long. Try again with the receipt flat, filling the frame, in good light.',
   image_too_large: 'That photo is too large. Try again with a smaller one.',
   unsupported_image: 'Please use a JPEG, PNG or WebP photo.',
   challenge_failed: 'Please complete the check and try again.',
@@ -25,7 +26,11 @@ export const ERROR_COPY: Record<string, string> = {
   promo_invalid: "That code isn't valid.",
   promo_already_used: "You've already used that code.",
   plus_required: 'This needs Zeno Plus.',
-  cancel_subscription_first: 'Cancel your Plus subscription first, then delete your account.',
+  cancel_store_subscription_first:
+    'Your Plus subscription is billed by the App Store or Google Play. Cancel it there first, then delete your account.',
+  avatar_upload_failed: 'Your photo couldn’t be saved just now. Please try again.',
+  subscription_cancel_failed:
+    'We couldn’t cancel your Plus subscription just now, so your account wasn’t deleted. Please try again in a minute.',
   billing_not_configured: 'Payments are not set up yet.',
   price_not_set: 'Plus isn’t on sale just yet. Please check back soon.',
   lifetime_not_on_sale: 'Lifetime Plus isn’t on sale right now.',

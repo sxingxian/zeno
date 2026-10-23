@@ -19,7 +19,7 @@ import {
   SettingsHome,
 } from './routes/Settings';
 import { Share } from './routes/Share';
-import { SignIn } from './routes/SignIn';
+import { EmailConfirmed, SignIn } from './routes/SignIn';
 import { Split } from './routes/Split';
 import { Welcome } from './routes/Welcome';
 
@@ -61,11 +61,20 @@ function AppRoutes() {
 
   if (!ready) return <Spinner label="Starting Zeno" />;
 
+  // A confirmation link that fell back to the Site URL: show the confirmed page.
+  if (
+    window.location.pathname === '/' &&
+    /[?&#](code|error_code)=/.test(window.location.search + window.location.hash)
+  ) {
+    return <EmailConfirmed />;
+  }
+
   if (needsMfa) {
     return (
       <Routes>
         <Route path="/signin" element={<SignIn />} />
         <Route path="/signup" element={<SignIn mode="signup" />} />
+        <Route path="/auth/confirmed" element={<EmailConfirmed />} />
         <Route path="*" element={<Navigate to="/signin" replace />} />
       </Routes>
     );
@@ -77,6 +86,7 @@ function AppRoutes() {
         <Routes>
           <Route path="/signin" element={<SignIn />} />
           <Route path="/signup" element={<SignIn mode="signup" />} />
+          <Route path="/auth/confirmed" element={<EmailConfirmed />} />
           <Route path="/invite" element={<Invite />} />
           <Route element={<DesktopLayout />}>
             <Route path="/overview" element={<Overview />} />
@@ -97,6 +107,7 @@ function AppRoutes() {
       <Routes>
         <Route path="/signin" element={<SignIn />} />
         <Route path="/signup" element={<SignIn mode="signup" />} />
+        <Route path="/auth/confirmed" element={<EmailConfirmed />} />
         <Route path="/invite" element={<Invite />} />
         {signedIn && <Route path="/settings/plan" element={<PlanSettings />} />}
         <Route path="*" element={<DesktopGate />} />
@@ -109,6 +120,7 @@ function AppRoutes() {
       <Route path="/" element={<Welcome />} />
       <Route path="/signin" element={<SignIn />} />
       <Route path="/signup" element={<SignIn mode="signup" />} />
+      <Route path="/auth/confirmed" element={<EmailConfirmed />} />
       <Route path="/invite" element={<Invite />} />
       {flowRoutes()}
       <Route path="/history" element={<History />} />

@@ -182,6 +182,7 @@ export function fromBillDetail(b: BillDetail): Draft {
       isOwner: p.isMe && b.isOwner,
       paid: !!p.paid_at,
       linked: p.isLinked,
+      avatarUrl: p.avatarUrl ?? null,
     })),
     allocations,
     mode: b.bill.split_mode,

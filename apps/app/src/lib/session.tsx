@@ -129,3 +129,8 @@ export function useSession(): SessionState {
   if (!v) throw new Error('useSession outside SessionProvider');
   return v;
 }
+
+/** The signed-in person's own profile picture link, if they set one. */
+export function useMyAvatar(): string | null {
+  return useSession().me?.profile?.avatar_url ?? null;
+}

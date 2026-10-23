@@ -41,6 +41,12 @@ export interface AuthFlowProps {
   onExit?: () => void;
   /** Extra tip under the sign-in code (screen variant). */
   codeTip?: ReactNode;
+  /**
+   * Where the "confirm your email" link lands after Supabase confirms the
+   * address (must be in Supabase Auth's redirect URLs). New accounts confirm
+   * by link, then sign in.
+   */
+  emailRedirectTo?: string;
 }
 
 const STEP_LABEL: Record<AuthStep, string> = {
@@ -48,7 +54,7 @@ const STEP_LABEL: Record<AuthStep, string> = {
   code: 'Step 2 of 2 · Confirm it’s you',
   password: 'Sign in with your password',
   signup: 'Step 1 of 2 · Create your account',
-  'signup-code': 'Step 2 of 2 · Confirm your email',
+  'signup-code': 'Step 2 of 2 · Check your email',
   forgot: 'Step 1 of 2 · Reset your password',
   reset: 'Step 2 of 2 · Choose a new password',
 };
@@ -274,6 +280,7 @@ export function AuthFlow({
   art,
   onExit,
   codeTip,
+  emailRedirectTo,
 }: AuthFlowProps) {
   const [step, setStep] = useState<AuthStep>(initial);
   const [email, setEmail] = useState('');
@@ -366,13 +373,15 @@ export function AuthFlow({
       });
       if (err) {
         if (err.code === 'email_not_confirmed') {
-          setError('Please confirm your email first. We’ve sent you a new code.');
           await supabase.auth.resend({
             type: 'signup',
             email: cleanEmail,
-            options: { captchaToken: await captcha() },
+            options: { captchaToken: await captcha(), emailRedirectTo },
           });
+          setPassword('');
           setStep('signup-code');
+          setCooldown(60);
+          setNote('Your email isn’t confirmed yet. We’ve sent a new link.');
           return;
         }
         setError(
@@ -397,7 +406,7 @@ export function AuthFlow({
       const { data, error: err } = await supabase.auth.signUp({
         email: cleanEmail,
         password,
-        options: { captchaToken: await captcha() },
+        options: { captchaToken: await captcha(), emailRedirectTo },
       });
       if (err) throw err;
       setPassword('');
@@ -412,32 +421,16 @@ export function AuthFlow({
     });
   };
 
-  const verifySignup = (e: FormEvent) => {
-    e.preventDefault();
-    return run(async () => {
-      const { error: err } = await supabase.auth.verifyOtp({
-        email: cleanEmail,
-        token: code,
-        type: 'signup',
-      });
-      if (err) {
-        setError('That code didn’t work. Use the newest email, or send a new code.');
-        return;
-      }
-      await onSignedIn();
-    });
-  };
-
   const resendSignup = () =>
     run(async () => {
       const { error: err } = await supabase.auth.resend({
         type: 'signup',
         email: cleanEmail,
-        options: { captchaToken: await captcha() },
+        options: { captchaToken: await captcha(), emailRedirectTo },
       });
       if (err) throw err;
       setCooldown(60);
-      setNote('A new code is on its way.');
+      setNote('A new link is on its way.');
     });
 
   // ---- Forgot password
@@ -499,7 +492,7 @@ export function AuthFlow({
     </label>
   );
 
-  const resendLine = (onResend: () => void, extra?: ReactNode) => (
+  const resendLine = (onResend: () => void, extra?: ReactNode, what = 'code') => (
     <p className={`z-muted z-small${screen ? '' : ' z-center'}`}>
       Didn’t get it?{' '}
       {cooldown > 0 ? (
@@ -508,7 +501,7 @@ export function AuthFlow({
         </span>
       ) : (
         <button type="button" className="z-link" onClick={onResend} disabled={busy}>
-          Send a new code
+          Send a new {what}
         </button>
       )}
       {extra}
@@ -698,25 +691,29 @@ export function AuthFlow({
       {step === 'signup-code' && (
         <AuthScreen
           {...frame}
-          onSubmit={verifySignup}
+          onSubmit={(e) => {
+            e.preventDefault();
+            go('password');
+          }}
           actions={
             <>
-              {primary('Confirm and continue', 'Checking…', code.length !== 6)}
-              {secondary('I already have an account', () => go('signin'))}
+              {primary('I’ve confirmed it · sign in', 'Opening…', false)}
+              {secondary('Use a different email', () => go('signup'))}
             </>
           }
         >
           {heading(
             'Confirm your email',
             <>
-              We sent a 6-digit code to <strong>{maskEmail(cleanEmail)}</strong>. If this address already has
-              an account, sign in instead.
+              We sent a link to <strong>{maskEmail(cleanEmail)}</strong>. Open the email and tap{' '}
+              <strong>Confirm my email</strong>, then come back here and sign in with your email and password.
             </>,
           )}
-          <div>
-            <CodeField id="auth-signup-code" label="Confirmation code" value={code} onChange={setCode} />
-            {resendLine(resendSignup)}
-          </div>
+          <p className="z-muted z-small">
+            No email after a minute? Check spam or promotions. If this address already has an account, just
+            sign in.
+          </p>
+          {resendLine(resendSignup, undefined, 'link')}
           {messages}
         </AuthScreen>
       )}

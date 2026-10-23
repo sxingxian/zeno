@@ -5,8 +5,8 @@ import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, FlowHeader, Sheet, initialOf, tintVar } from '../components/ui';
 import { api } from '../lib/clients';
 import { computeShares, useDraft, type Draft } from '../lib/draft';
-import { useSession } from '../lib/session';
-import type { Person } from '../lib/types';
+import { useMyAvatar, useSession } from '../lib/session';
+import type { Friend, Person } from '../lib/types';
 import { useReceiptTax } from '../lib/tax';
 import { formatRate } from '@zeno/core';
 
@@ -14,6 +14,7 @@ const MAX_PEOPLE = 30;
 
 export function Split() {
   const { draft, update } = useDraft();
+  const myAvatar = useMyAvatar();
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
@@ -79,7 +80,12 @@ export function Split() {
                 onClick={() => setEditing(s.index)}
                 aria-label={`${s.person.name}, ${owed(s)}. Edit`}
               >
-                <Avatar name={s.person.name} colourIndex={s.person.colourIndex} size={30} />
+                <Avatar
+                  name={s.person.name}
+                  colourIndex={s.person.colourIndex}
+                  size={30}
+                  src={s.person.isOwner ? myAvatar : s.person.avatarUrl}
+                />
                 <span className="person-chip-text">
                   <strong>{s.person.isOwner ? 'You' : s.person.name}</strong>
                   <span>{owed(s)}</span>
@@ -258,7 +264,7 @@ function AddPersonSheet({
   const [tab, setTab] = useState<'name' | 'friend'>('name');
   const [name, setName] = useState('');
   const [colour, setColour] = useState(0);
-  const [friends, setFriends] = useState<{ id: string; name: string }[] | null>(null);
+  const [friends, setFriends] = useState<Friend[] | null>(null);
   const [query, setQuery] = useState('');
   const [email, setEmail] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -277,7 +283,7 @@ function AddPersonSheet({
   useEffect(() => {
     if (!open || !signedIn || tab !== 'friend' || friends) return;
     api
-      .get<{ friends: { id: string; name: string }[] }>('/v1/friends')
+      .get<{ friends: Friend[] }>('/v1/friends')
       .then((r) => setFriends(r.friends))
       .catch(() => setFriends([]));
   }, [open, signedIn, tab, friends]);
@@ -377,7 +383,7 @@ function AddPersonSheet({
                 colour += 1;
               };
               for (const f of (friends ?? []).filter((f) => picked.has(f.id)))
-                add({ name: f.name.slice(0, 40), friendId: f.id });
+                add({ name: f.name.slice(0, 40), friendId: f.id, avatarUrl: f.avatarUrl ?? null });
               if (em) add({ name: nameFromEmail(em), email: em });
               close();
             }}
@@ -421,7 +427,12 @@ function AddPersonSheet({
                           })
                         }
                       >
-                        <Avatar name={f.name} colourIndex={(nextColour(draft) + k) % 6} size={38} />
+                        <Avatar
+                          name={f.name}
+                          colourIndex={(nextColour(draft) + k) % 6}
+                          size={38}
+                          src={f.avatarUrl}
+                        />
                         <span className="friend-text">
                           <strong>{f.name}</strong>
                           <span>Zeno friend · gets a request when you save</span>
