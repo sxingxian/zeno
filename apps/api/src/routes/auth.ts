@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Env } from '../env';
-import { hmacHex, safeEqual } from '../lib/crypto';
+import { hmacHex, safeEqual, secretOr } from '../lib/crypto';
 import { esc, sendEmail } from '../lib/email';
 import { ApiError, badRequest, parseJson, tooMany } from '../lib/http';
 import { burst, clientIp } from '../lib/limits';
@@ -32,11 +32,12 @@ const Email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 const SendBody = z.object({ email: Email, captchaToken: z.string().max(4096).optional() });
 const VerifyBody = z.object({ email: Email, code: z.string().regex(/^\d{6}$/) });
 
-/** Secret for code and address HMACs: its own setting, or derived from IP_HASH_SECRET. */
+/** Key for code and address HMACs: CODE_HMAC_SECRET, else IP_HASH_SECRET, else derived. */
 async function codeSecret(env: Env): Promise<string> {
   const own = env.CODE_HMAC_SECRET?.trim();
   if (own) return own;
-  return hmacHex(env.IP_HASH_SECRET, 'zeno:sign-in-codes:v1');
+  if (env.IP_HASH_SECRET?.trim()) return hmacHex(env.IP_HASH_SECRET.trim(), 'zeno:sign-in-codes:v1');
+  return secretOr(undefined, env, 'sign-in-codes');
 }
 
 export const emailHash = async (secret: string, email: string) => hmacHex(secret, `email:${email}`);

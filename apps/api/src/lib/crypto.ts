@@ -42,3 +42,20 @@ export function safeEqual(a: string, b: string): boolean {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+
+/**
+ * A Worker secret, or, when it isn't set, a key derived from the Supabase
+ * service-role key for that one purpose. The derived key can't be turned back
+ * into the service-role key, and is never predictable like a fixed fallback.
+ */
+export async function secretOr(
+  own: string | undefined,
+  env: { SUPABASE_SERVICE_ROLE_KEY: string },
+  purpose: string,
+): Promise<string> {
+  const v = own?.trim();
+  if (v) return v;
+  const base = (env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim();
+  if (!base) throw new Error('no_secret');
+  return hmacHex(base, `zeno:${purpose}:v1`);
+}

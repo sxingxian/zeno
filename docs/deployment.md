@@ -42,7 +42,7 @@ Copy these from `supabase/config.toml`. The CLI applies them locally only.
 - **Multi-factor**: TOTP enrolment and verification on.
 - **Bot protection**: Cloudflare Turnstile, with the secret key from section 3.
 - **Email (SMTP)**: Resend, see section 1b.
-- **Email templates**: paste the files in `supabase/templates/`. Confirm signup keeps `{{ .ConfirmationURL }}` (new accounts confirm with the link; it opens `/auth/confirmed`, then they sign in). The other three keep `{{ .Token }}` (6-digit codes). **Sign-in codes don't come from Supabase**: the Zeno API makes the code and emails it through Resend (as Zyra does), because Supabase sends its Confirm signup email instead of the code to anyone who hasn't confirmed yet. The Magic link template is only a fallback, used while `TURNSTILE_SECRET_KEY` isn't set on the API Worker (section 4).
+- **Email templates**: paste the files in `supabase/templates/`. Confirm signup keeps `{{ .ConfirmationURL }}` (new accounts confirm with the link; it opens `/auth/confirmed`, then they sign in). The other three keep `{{ .Token }}` (6-digit codes). **Sign-in codes don't come from Supabase**: the Zeno API makes the code and emails it through Resend (as Zyra does), because Supabase sends its Confirm signup email instead of the code to anyone who hasn't confirmed yet. Supabase is never asked for a sign-in code, so its Magic link template isn't used (keep it pasted anyway). If the API can't send codes (for example `TURNSTILE_SECRET_KEY` isn't set, section 4), the app says so and offers the password instead.
 
   | Template         | Subject                                 | File                  |
   | ---------------- | --------------------------------------- | --------------------- |
@@ -174,18 +174,18 @@ Deploy `zeno-api` first.
 
 `zeno-api` → Settings → Variables and secrets (runtime). `keep_vars` stops deploys from wiping them. Never put these in the repository or a build variable.
 
-| Name                                                   | Type             | Value                                                                                          |
-| ------------------------------------------------------ | ---------------- | ---------------------------------------------------------------------------------------------- |
-| `SUPABASE_URL`                                         | Text             | `https://<project-ref>.supabase.co`                                                            |
-| `SUPABASE_PUBLISHABLE_KEY`                             | Text             | Settings → API keys → Publishable key                                                          |
-| `SUPABASE_SERVICE_ROLE_KEY`                            | Secret           | Settings → API keys → Secret key                                                               |
-| `STRIPE_SECRET_KEY_LIVE`, `STRIPE_WEBHOOK_SECRET_LIVE` | Secret           | Section 1c                                                                                     |
-| `STRIPE_SECRET_KEY_TEST`, `STRIPE_WEBHOOK_SECRET_TEST` | Secret           | Section 1c                                                                                     |
-| `RESEND_API_KEY`                                       | Secret           | Section 1b                                                                                     |
-| `IP_HASH_SECRET`                                       | Secret           | 32+ random characters (`openssl rand -base64 32`); changing it resets guest per-network limits |
-| `TURNSTILE_SECRET_KEY`                                 | Secret           | The Turnstile widget's secret key (section 3). Needed for sign-in codes                        |
-| `CODE_HMAC_SECRET`                                     | Secret, optional | 32+ random characters. Keys the sign-in code hashes; derived from `IP_HASH_SECRET` if not set  |
-| `SUPABASE_JWT_SECRET`                                  | Secret, optional | Only for projects still on the legacy HS256 secret. New projects use JWKS automatically        |
+| Name                                                   | Type             | Value                                                                                                                          |
+| ------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `SUPABASE_URL`                                         | Text             | `https://<project-ref>.supabase.co`                                                                                            |
+| `SUPABASE_PUBLISHABLE_KEY`                             | Text             | Settings → API keys → Publishable key                                                                                          |
+| `SUPABASE_SERVICE_ROLE_KEY`                            | Secret           | Settings → API keys → Secret key                                                                                               |
+| `STRIPE_SECRET_KEY_LIVE`, `STRIPE_WEBHOOK_SECRET_LIVE` | Secret           | Section 1c                                                                                                                     |
+| `STRIPE_SECRET_KEY_TEST`, `STRIPE_WEBHOOK_SECRET_TEST` | Secret           | Section 1c                                                                                                                     |
+| `RESEND_API_KEY`                                       | Secret           | Section 1b                                                                                                                     |
+| `IP_HASH_SECRET`                                       | Secret           | 32+ random characters (`openssl rand -base64 32`); changing it resets guest per-network limits                                 |
+| `TURNSTILE_SECRET_KEY`                                 | Secret           | The Turnstile widget's secret key (section 3). Needed for sign-in codes                                                        |
+| `CODE_HMAC_SECRET`                                     | Secret, optional | 32+ random characters. Keys the sign-in code hashes; if not set, derived from `IP_HASH_SECRET`, else from the service-role key |
+| `SUPABASE_JWT_SECRET`                                  | Secret, optional | Only for projects still on the legacy HS256 secret. New projects use JWKS automatically                                        |
 
 Workers AI and the Rate Limiting bindings come from `wrangler.jsonc`; nothing to set. Exchange rates for currency conversion (`/v1/fx`) need no key either: reference rates from Frankfurter (central banks, by receipt date), falling back to ExchangeRate-API's daily market rate. Only the two currency codes and a date are sent, and answers are cached at the edge.
 

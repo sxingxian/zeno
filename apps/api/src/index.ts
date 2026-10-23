@@ -6,7 +6,7 @@ import { requestId } from 'hono/request-id';
 import { secureHeaders } from 'hono/secure-headers';
 import { ZodError } from 'zod';
 import type { AppEnv, Env } from './env';
-import { hmacHex } from './lib/crypto';
+import { hmacHex, secretOr } from './lib/crypto';
 import { ApiError } from './lib/http';
 import { burst, clientIp } from './lib/limits';
 import { lifetimeSale, loadPrices, publicPrices } from './lib/pricing';
@@ -57,7 +57,9 @@ export function createApp(
   });
   app.use('*', async (c, next) => {
     const ip = clientIp(c) ?? 'unknown';
-    c.set('ipHash', (await hmacHex(c.env.IP_HASH_SECRET || 'dev-only', ip)).slice(0, 32));
+    // IP_HASH_SECRET, else a key derived from the service-role key (never a fixed fallback).
+    const salt = await secretOr(c.env.IP_HASH_SECRET, c.env, 'ip-hash').catch(() => 'dev-only');
+    c.set('ipHash', (await hmacHex(salt, ip)).slice(0, 32));
     await next();
     if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
   });
@@ -129,7 +131,12 @@ export function createApp(
       missingSettings: missingSettings(env, '/v1/scans'),
       signInCodes: {
         turnstileSecretSet: !!env.TURNSTILE_SECRET_KEY?.trim(),
-        codeSecret: env.CODE_HMAC_SECRET?.trim() ? 'own setting' : 'derived from IP_HASH_SECRET',
+        codeSecret: env.CODE_HMAC_SECRET?.trim()
+          ? 'CODE_HMAC_SECRET'
+          : env.IP_HASH_SECRET?.trim()
+            ? 'derived from IP_HASH_SECRET'
+            : 'derived from the service-role key (fine; set CODE_HMAC_SECRET to use your own)',
+        ipHashSecretSet: !!env.IP_HASH_SECRET?.trim(),
         missing: missingSettings(env, '/v1/auth/code').filter((m) => !m.startsWith('SUPABASE_')),
       },
       // Names (never values) of every setting and binding this Worker can see.
@@ -280,7 +287,6 @@ export function missingSettings(env: Env, path: string): string[] {
   }
   if (path.startsWith('/v1/auth/')) {
     if (!has(env.RESEND_API_KEY)) missing.push('RESEND_API_KEY');
-    if (!has(env.CODE_HMAC_SECRET) && !has(env.IP_HASH_SECRET)) missing.push('CODE_HMAC_SECRET');
     if (path === '/v1/auth/code' && env.ENVIRONMENT === 'production' && !has(env.TURNSTILE_SECRET_KEY))
       missing.push('TURNSTILE_SECRET_KEY');
   }

@@ -16,6 +16,7 @@ import { toCsv } from '../src/reports';
 import { publicPrices, saleOpen } from '../src/lib/pricing';
 import { effectiveTier } from '../src/lib/tier';
 import { codeHash, emailHash, sixDigits } from '../src/routes/auth';
+import { secretOr } from '../src/lib/crypto';
 
 const SECRET = 'test-secret-test-secret-test-secret-123';
 const SUPABASE_URL = 'https://proj.supabase.co';
@@ -591,6 +592,27 @@ describe('sign-in codes', () => {
     expect(issued.p_code_hash).toBe(await codeHash('code-secret', 'alicia@example.com', code));
     expect(JSON.stringify(issued)).not.toContain(code);
     expect(JSON.stringify(issued)).not.toContain('alicia');
+  });
+
+  it('works with no code or IP secret set, using a key derived from the service-role key', async () => {
+    human();
+    routes['POST /rest/v1/rpc/find_confirmed_user_id_by_email'] = () => USER;
+    let issued: Record<string, unknown> = {};
+    routes['POST /rest/v1/rpc/issue_sign_in_code'] = (_u, init) => {
+      issued = JSON.parse(String(init.body));
+      return { status: 'ok' };
+    };
+    routes['POST /emails'] = () => ({ id: 'm1' });
+    const res = await post(
+      '/v1/auth/code',
+      { email: 'alicia@example.com', captchaToken: 't' },
+      { CODE_HMAC_SECRET: '', IP_HASH_SECRET: '' },
+    );
+    expect(res.status).toBe(200);
+    expect(issued.p_email_hash).toMatch(/^[0-9a-f]{64}$/);
+    const derived = await secretOr(undefined, { SUPABASE_SERVICE_ROLE_KEY: 'sk' }, 'sign-in-codes');
+    expect(issued.p_email_hash).toBe(await emailHash(derived, 'alicia@example.com'));
+    expect(derived).not.toBe('sk');
   });
 
   it('answers the same for an address with no account, and sends nothing', async () => {

@@ -5,11 +5,11 @@ import { useTurnstile } from './turnstile';
 /**
  * Zeno sign-in, shared by the app and the admin portal.
  *
- * Sign-in codes come from the Zeno API (`apiUrl`), which emails its own code
- * through Resend and checks Turnstile, as Zyra does. Supabase only sends its
- * own templates (a "Confirm signup" email to unconfirmed addresses), so it no
- * longer sends sign-in codes. Passwords, sign-up and resets stay on Supabase
- * Auth, which checks Turnstile for those.
+ * Sign-in codes come only from the Zeno API (`apiUrl`), which emails its own
+ * code through Resend and checks Turnstile, as Zyra does. Supabase is never
+ * asked to send one (it would send its magic-link or confirm email instead).
+ * Passwords, sign-up and resets stay on Supabase Auth, which checks Turnstile
+ * for those.
  *
  * - Sign in: a 6-digit email code by default; the password is the fallback
  *   when a code doesn't arrive.
@@ -53,11 +53,8 @@ export interface AuthFlowProps {
    * by link, then sign in.
    */
   emailRedirectTo?: string;
-  /**
-   * The Zeno API, which sends and checks sign-in codes. Without it (or while
-   * the API isn't set up for codes yet) codes come from Supabase as before.
-   */
-  apiUrl?: string;
+  /** The Zeno API, which sends and checks sign-in codes (Supabase never sends them). */
+  apiUrl: string;
 }
 
 /** POST to the Zeno API's sign-in code routes. */
@@ -319,8 +316,6 @@ export function AuthFlow({
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
-  // Who sends sign-in codes: the Zeno API, or Supabase as a fallback.
-  const [codeVia, setCodeVia] = useState<'api' | 'supabase'>(apiUrl ? 'api' : 'supabase');
   const { element, getToken } = useTurnstile(turnstileSiteKey, true);
 
   useEffect(() => {
@@ -363,45 +358,34 @@ export function AuthFlow({
     }
   }
 
-  // ---- Sign in with a code (default)
-  async function sendViaSupabase() {
-    const { error: err } = await supabase.auth.signInWithOtp({
-      email: cleanEmail,
-      options: { shouldCreateUser: false, captchaToken: await captcha() },
-    });
-    if (err && !isNoAccount(err)) throw err;
-    setCodeVia('supabase');
-    setCooldown(60);
-  }
+  // ---- Sign in with a code (default). Always from the Zeno API, never Supabase.
+  const codesUnavailable = 'Sign-in codes aren’t available right now. Please sign in with your password.';
 
   const sendCode = (e?: FormEvent) => {
     e?.preventDefault();
     if (!emailOk) return setError('Please enter a valid email address.');
     return run(async () => {
-      if (apiUrl && codeVia === 'api') {
-        const { status, data } = await postCode(apiUrl, 'code', {
-          email: cleanEmail,
-          captchaToken: await captcha(),
-        });
-        if (status === 503 && data.error === 'server_not_configured') {
-          await sendViaSupabase();
-        } else if (status === 429 && data.error === 'code_wait') {
-          // A code went out moments ago: it's still the one to use.
-          setCooldown(Number(data.retryAfter) || 30);
-          if (step === 'code') setNote('Your newest code still works. You can ask for another in a moment.');
-        } else if (status === 429 && data.error === 'too_many_codes') {
-          setError('That’s a lot of codes. Wait an hour, or sign in with your password.');
-          return;
-        } else if (status === 400 && data.error === 'captcha_failed') {
-          throw Object.assign(new Error('captcha'), { code: 'captcha_failed' });
-        } else if (status !== 200) {
-          throw Object.assign(new Error('send_failed'), { status, code: String(data.error ?? '') });
-        } else {
-          setCooldown(Number(data.resendIn) || 30);
-          if (step === 'code') setNote('A new code is on its way. Earlier codes no longer work.');
-        }
+      const { status, data } = await postCode(apiUrl, 'code', {
+        email: cleanEmail,
+        captchaToken: await captcha(),
+      });
+      if (status === 429 && data.error === 'code_wait') {
+        // A code went out moments ago: it's still the one to use.
+        setCooldown(Number(data.retryAfter) || 30);
+        if (step === 'code') setNote('Your newest code still works. You can ask for another in a moment.');
+      } else if (status === 429 && data.error === 'too_many_codes') {
+        setError('That’s a lot of codes. Wait an hour, or sign in with your password.');
+        return;
+      } else if (status === 400 && data.error === 'captcha_failed') {
+        throw Object.assign(new Error('captcha'), { code: 'captcha_failed' });
+      } else if (status === 503) {
+        setError(codesUnavailable);
+        return;
+      } else if (status !== 200) {
+        throw Object.assign(new Error('send_failed'), { status, code: String(data.error ?? '') });
       } else {
-        await sendViaSupabase();
+        setCooldown(Number(data.resendIn) || 30);
+        if (step === 'code') setNote('A new code is on its way. Earlier codes no longer work.');
       }
       setCode('');
       setStep('code');
@@ -411,33 +395,29 @@ export function AuthFlow({
   const verifyCode = (e: FormEvent) => {
     e.preventDefault();
     return run(async () => {
-      if (apiUrl && codeVia === 'api') {
-        const { status, data } = await postCode(apiUrl, 'code/verify', { email: cleanEmail, code });
-        if (status === 429 && data.error === 'too_many_attempts') {
-          setError('Too many tries for this code. Send a new code, or sign in with your password.');
-          return;
-        }
-        if (status !== 200 || typeof data.tokenHash !== 'string') {
-          if (status === 400 || status === 429) {
-            setError('That code didn’t work. Use the newest email, or sign in with your password.');
-            return;
-          }
-          throw Object.assign(new Error('verify_failed'), { status });
-        }
-        const { error: err } = await supabase.auth.verifyOtp({
-          token_hash: data.tokenHash,
-          type: data.type === 'signup' ? 'signup' : 'magiclink',
-        });
-        if (err) {
-          setError('That code didn’t work. Send a new code, or sign in with your password.');
-          return;
-        }
-        await onSignedIn();
+      const { status, data } = await postCode(apiUrl, 'code/verify', { email: cleanEmail, code });
+      if (status === 429 && data.error === 'too_many_attempts') {
+        setError('Too many tries for this code. Send a new code, or sign in with your password.');
         return;
       }
-      const { error: err } = await supabase.auth.verifyOtp({ email: cleanEmail, token: code, type: 'email' });
+      if (status === 503) {
+        setError(codesUnavailable);
+        return;
+      }
+      if (status !== 200 || typeof data.tokenHash !== 'string') {
+        if (status === 400 || status === 429) {
+          setError('That code didn’t work. Use the newest email, or sign in with your password.');
+          return;
+        }
+        throw Object.assign(new Error('verify_failed'), { status });
+      }
+      // A one-time token from the API (Supabase sends no email for it) becomes the session.
+      const { error: err } = await supabase.auth.verifyOtp({
+        token_hash: data.tokenHash,
+        type: data.type === 'signup' ? 'signup' : 'magiclink',
+      });
       if (err) {
-        setError('That code didn’t work. Use the newest email, or sign in with your password.');
+        setError('That code didn’t work. Send a new code, or sign in with your password.');
         return;
       }
       await onSignedIn();
