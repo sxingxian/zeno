@@ -1,7 +1,7 @@
 import { createApi, createBrowserSupabase } from '@zeno/ui';
 
 const url = import.meta.env.VITE_SUPABASE_URL ?? '';
-const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '';
+const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 export const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY ?? '';
 export const apiUrl = import.meta.env.VITE_API_URL || 'https://zenoapi.midnightpoetry.studio';
 

@@ -27,7 +27,7 @@
     // General API limit per user or IP
     { "name": "API_BURST", "namespace_id": "4102", "simple": { "limit": 120, "period": 60 } },
     // Sign-in sensitive routes (invites, promo codes)
-    { "name": "SENSITIVE_BURST", "namespace_id": "4103", "simple": { "limit": 10, "period": 60 } }
+    { "name": "SENSITIVE_BURST", "namespace_id": "4103", "simple": { "limit": 10, "period": 60 } },
   ],
   "vars": {
     "ENVIRONMENT": "production",
@@ -37,11 +37,11 @@
     "EMAIL_FROM": "Zeno <zeno-noreply@app.midnightpoetry.studio>",
     "EMAIL_REPLY_TO": "zeno-support@app.midnightpoetry.studio",
     "OCR_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct",
-    "OCR_STRUCTURE_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+    "OCR_STRUCTURE_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
   },
   "triggers": {
     // 03:10 Singapore time daily: retention purge. 09:10 on the 1st: monthly reports.
-    "crons": ["10 19 * * *", "10 1 1 * *"]
+    "crons": ["10 19 * * *", "10 1 1 * *"],
   },
-  "observability": { "enabled": true, "head_sampling_rate": 1 }
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
 }

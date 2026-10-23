@@ -122,6 +122,8 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
       signingKeys: signingKeys.length ? signingKeys : 'none published (project uses the legacy JWT secret)',
       legacyJwtSecretSet: !!env.SUPABASE_JWT_SECRET,
       missingSettings: missingSettings(env, '/v1/scans'),
+      // Names (never values) of every setting and binding this Worker can see.
+      settingsSeenByWorker: Object.keys(env).sort(),
       workersAiBound: !!env.AI,
       ocrModel: env.OCR_MODEL ?? null,
       tokenCheck:
@@ -255,9 +257,35 @@ export function missingSettings(env: Env, path: string): string[] {
 
 const app = createApp();
 
+/**
+ * Accept the setting names used by the Zyra project too (SUPABASE_ANON_KEY,
+ * SUPABASE_SECRET_KEY), so either naming works. Bindings pass through unchanged.
+ */
+export function withAliases(raw: Env): Env {
+  const r = raw as Env & Record<string, unknown>;
+  const pick = (...names: string[]) => {
+    for (const n of names) {
+      const v = r[n];
+      if (typeof v === 'string' && v.trim()) return { name: n, value: v };
+    }
+    return null;
+  };
+  const pub = pick('SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_ANON_KEY', 'SUPABASE_KEY');
+  const svc = pick('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_KEY');
+  const used = [pub, svc].filter(
+    (x) => x && !['SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY'].includes(x.name),
+  );
+  if (!used.length) return raw;
+  return Object.assign(Object.create(raw) as Env, raw, {
+    ...(pub ? { SUPABASE_PUBLISHABLE_KEY: pub.value } : {}),
+    ...(svc ? { SUPABASE_SERVICE_ROLE_KEY: svc.value } : {}),
+  });
+}
+
 export default {
-  fetch: app.fetch,
-  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+  fetch: (req: Request, env: Env, ctx: ExecutionContext) => app.fetch(req, withAliases(env), ctx),
+  async scheduled(controller: ScheduledController, rawEnv: Env, ctx: ExecutionContext) {
+    const env = withAliases(rawEnv);
     if (controller.cron === '10 1 1 * *') {
       ctx.waitUntil(sendMonthlyReports(env).then((n) => console.warn('reports_sent', n)));
       return;

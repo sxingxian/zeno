@@ -272,6 +272,22 @@ describe('http layer', () => {
     expect(await wrongSecret.json()).toMatchObject({ error: 'jwt_secret_mismatch' });
   });
 
+  it('accepts Zyra-style setting names (SUPABASE_ANON_KEY, SUPABASE_SECRET_KEY)', async () => {
+    const { withAliases } = await import('../src/index');
+    const zyra = withAliases(
+      env({
+        SUPABASE_PUBLISHABLE_KEY: '',
+        SUPABASE_SERVICE_ROLE_KEY: undefined as unknown as string,
+        ...({ SUPABASE_ANON_KEY: 'anon', SUPABASE_SECRET_KEY: 'secret' } as object),
+      }),
+    );
+    expect(zyra.SUPABASE_PUBLISHABLE_KEY).toBe('anon');
+    expect(zyra.SUPABASE_SERVICE_ROLE_KEY).toBe('secret');
+    expect(zyra.AI).toBeDefined();
+    const plain = env();
+    expect(withAliases(plain)).toBe(plain);
+  });
+
   it('names a missing Worker setting instead of crashing', async () => {
     const t = await token();
     const res = await createApp().request(
