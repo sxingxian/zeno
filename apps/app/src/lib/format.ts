@@ -28,6 +28,23 @@ export function formatDate(
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-SG', opts);
 }
 
+/** "12 Nov, 11:59 pm" in Singapore time. */
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d
+    .toLocaleString('en-SG', {
+      timeZone: 'Asia/Singapore',
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+    .replace(/\s?(am|pm)$/i, (m) => m.toLowerCase());
+}
+
 export function shortDay(iso: string | null | undefined): string {
   return formatDate(iso, { day: 'numeric', month: 'short' });
 }

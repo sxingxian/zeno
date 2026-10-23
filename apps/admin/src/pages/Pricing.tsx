@@ -1,11 +1,12 @@
 import { formatMoney, toCents } from '@zeno/core';
+import { DateTimeField, isoToSgt, sgtToIso } from '@zeno/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { Notice, PageTitle, ReasonDialog, fmtDateTime } from '../components';
 import { api } from '../lib/clients';
 import { can, useAdmin } from '../lib/admin';
 import { apiError } from '../lib/errors';
 
-type Period = 'monthly' | 'yearly';
+type Period = 'monthly' | 'yearly' | 'lifetime';
 type Mode = 'live' | 'test';
 type Audience = 'everyone' | 'staff';
 interface Row {
@@ -23,8 +24,13 @@ interface ModeStatus {
   pricesSynced: number;
   pricesTotal: number;
 }
+interface Sale {
+  startsAt: string;
+  endsAt: string | null;
+}
 interface State {
   prices: Row[];
+  lifetimeSale: Sale | null;
   stripe: { setting: { mode: Mode; audience: Audience }; modes: Record<Mode, ModeStatus> };
 }
 interface SaveResult {
@@ -33,22 +39,47 @@ interface SaveResult {
   failed?: string[];
 }
 
-const PERIODS: { id: Period; label: string; per: string }[] = [
-  { id: 'monthly', label: 'Monthly', per: 'a month' },
-  { id: 'yearly', label: 'Yearly', per: 'a year' },
+const PERIODS: { id: Period; label: string; per: string; help: string }[] = [
+  { id: 'monthly', label: 'Monthly', per: 'a month', help: 'Renews every month' },
+  { id: 'yearly', label: 'Yearly', per: 'a year', help: 'Renews every year' },
+  { id: 'lifetime', label: 'Lifetime', per: 'once', help: 'Paid once, only during the sale window' },
 ];
 const MODES: { id: Mode; label: string }[] = [
   { id: 'live', label: 'Live' },
   { id: 'test', label: 'Test' },
 ];
 
-type Pending = { kind: 'save' } | { kind: 'sync' } | { kind: 'mode'; mode: Mode; audience: Audience };
+type Pending =
+  | { kind: 'save' }
+  | { kind: 'sync' }
+  | { kind: 'mode'; mode: Mode; audience: Audience }
+  | { kind: 'sale'; window: Sale | null };
+
+/** Where the lifetime sale stands right now. */
+function saleState(sale: Sale | null, now = Date.now()) {
+  if (!sale) return { label: 'Not on sale', tone: 'z-chip--soft', open: false };
+  if (Date.parse(sale.startsAt) > now)
+    return { label: `Starts ${fmtDateTime(sale.startsAt)}`, tone: 'z-chip--warn', open: false };
+  if (sale.endsAt && Date.parse(sale.endsAt) <= now)
+    return { label: 'Ended', tone: 'z-chip--soft', open: false };
+  if (!sale.endsAt) return { label: 'On sale now · no end date', tone: 'z-chip--good', open: true };
+  const days = Math.ceil((Date.parse(sale.endsAt) - now) / 864e5);
+  return {
+    label: `On sale now · ends in ${days} day${days === 1 ? '' : 's'}`,
+    tone: 'z-chip--good',
+    open: true,
+  };
+}
 
 export function PricingPage() {
   const { role } = useAdmin();
   const owner = can(role, 'owner');
   const [state, setState] = useState<State | null>(null);
-  const [draft, setDraft] = useState<Record<Period, string>>({ monthly: '', yearly: '' });
+  const [draft, setDraft] = useState<Record<Period, string>>({ monthly: '', yearly: '', lifetime: '' });
+  const [saleDraft, setSaleDraft] = useState<{ start: string | null; end: string | null }>({
+    start: null,
+    end: null,
+  });
   const [modeDraft, setModeDraft] = useState<{ mode: Mode; audience: Audience }>({
     mode: 'live',
     audience: 'everyone',
@@ -62,10 +93,9 @@ export function PricingPage() {
     setState(s);
     setModeDraft(s.stripe.setting);
     const find = (p: Period) => s.prices.find((r) => r.period === p);
-    setDraft({
-      monthly: find('monthly') ? (find('monthly')!.amount_cents / 100).toFixed(2) : '',
-      yearly: find('yearly') ? (find('yearly')!.amount_cents / 100).toFixed(2) : '',
-    });
+    const show = (p: Period) => (find(p) ? (find(p)!.amount_cents / 100).toFixed(2) : '');
+    setDraft({ monthly: show('monthly'), yearly: show('yearly'), lifetime: show('lifetime') });
+    setSaleDraft({ start: isoToSgt(s.lifetimeSale?.startsAt), end: isoToSgt(s.lifetimeSale?.endsAt) });
   }
   useEffect(() => {
     load().catch((e) => setError(apiError(e)));
@@ -114,6 +144,13 @@ export function PricingPage() {
       );
   }
 
+  const sale = state?.lifetimeSale ?? null;
+  const ss = saleState(sale);
+  const lifetimeSet = !!state?.prices.some((r) => r.period === 'lifetime');
+  const saleChanged =
+    saleDraft.start !== isoToSgt(sale?.startsAt) || saleDraft.end !== isoToSgt(sale?.endsAt);
+  const saleInvalid = !!saleDraft.end && !!saleDraft.start && saleDraft.end <= saleDraft.start;
+
   const modeChip = !setting ? null : (
     <span className={`z-chip ${setting.mode === 'live' ? 'z-chip--good' : 'z-chip--warn'}`}>
       Checkout:{' '}
@@ -129,42 +166,58 @@ export function PricingPage() {
     <div className="page">
       <PageTitle
         title="Plus pricing"
-        sub="Set the price here and Zeno creates it in Stripe, in live and test mode. The landing page and the app show it within five minutes."
+        sub="Set prices here and Zeno creates them in Stripe, in live and test mode. The landing page and the app show them within five minutes. Prices include GST."
       >
         {modeChip}
       </PageTitle>
       <Notice error={error} ok={ok} />
-      <div className="grid2">
+      <div className="grid3">
         {PERIODS.map((p) => {
           const row = state?.prices.find((r) => r.period === p.id);
           return (
-            <section key={p.id} className="z-card z-stack">
-              <h2 className="card-title">{p.label}</h2>
-              <label className="z-field" htmlFor={`price-${p.id}`}>
-                Price (S$, GST included)
-                <div className="z-row">
-                  <span className="z-mono">S$</span>
-                  <input
-                    id={`price-${p.id}`}
-                    className="z-input num-input"
-                    inputMode="decimal"
-                    placeholder="Not set"
-                    disabled={!owner}
-                    value={draft[p.id]}
-                    onChange={(e) =>
-                      setDraft((d) => ({ ...d, [p.id]: e.target.value.replace(/[^\d.]/g, '').slice(0, 9) }))
-                    }
-                  />
-                  <span className="small z-muted">{p.per}</span>
-                </div>
-              </label>
-              {row ? (
-                <div className="small z-muted">
-                  <p>
-                    Now {formatMoney(row.amount_cents, row.currency)} {p.per} · changed{' '}
-                    {fmtDateTime(row.updated_at)}
-                  </p>
-                  <ul className="plain">
+            <section key={p.id} className="z-card price-card" aria-labelledby={`h-${p.id}`}>
+              <div className="z-between">
+                <h2 id={`h-${p.id}`} className="card-title">
+                  {p.label}
+                </h2>
+                {p.id === 'lifetime' && (
+                  <span className={`z-chip ${ss.tone}`}>
+                    {ss.open
+                      ? 'On sale'
+                      : sale && Date.parse(sale.startsAt) > Date.now()
+                        ? 'Scheduled'
+                        : 'Not on sale'}
+                  </span>
+                )}
+              </div>
+              <p className="price-now">
+                {row ? formatMoney(row.amount_cents, row.currency) : '—'}{' '}
+                <small>{row ? p.per : 'not set'}</small>
+              </p>
+              {owner && (
+                <label className="z-field" htmlFor={`price-${p.id}`}>
+                  New price
+                  <span className="money-input">
+                    <span className="cur">S$</span>
+                    <input
+                      id={`price-${p.id}`}
+                      className="z-input"
+                      inputMode="decimal"
+                      placeholder="0.00"
+                      value={draft[p.id]}
+                      onChange={(e) =>
+                        setDraft((d) => ({ ...d, [p.id]: e.target.value.replace(/[^\d.]/g, '').slice(0, 9) }))
+                      }
+                    />
+                    <span className="per">{p.per}</span>
+                  </span>
+                </label>
+              )}
+              <ul className="price-meta">
+                <li>{p.help}</li>
+                {row ? (
+                  <>
+                    <li>Changed {fmtDateTime(row.updated_at)}</li>
                     {MODES.map((m) => {
                       const id = m.id === 'test' ? row.stripe_price_id_test : row.stripe_price_id;
                       return (
@@ -173,18 +226,18 @@ export function PricingPage() {
                           {!modes?.[m.id].key ? (
                             'no key'
                           ) : id ? (
-                            <span className="z-mono">{id}</span>
+                            <code>{id}</code>
                           ) : (
                             <span className="warn">not in Stripe yet</span>
                           )}
                         </li>
                       );
                     })}
-                  </ul>
-                </div>
-              ) : (
-                <p className="small z-muted">Not set. People can’t buy this until it is.</p>
-              )}
+                  </>
+                ) : (
+                  <li>People can’t buy this until it’s set.</li>
+                )}
+              </ul>
             </section>
           );
         })}
@@ -192,7 +245,7 @@ export function PricingPage() {
       {saving != null && saving > 0 && (
         <p className="small z-muted">Yearly works out {saving}% cheaper than 12 months.</p>
       )}
-      <p className="z-note small">
+      <p className="small z-muted">
         Stripe prices can’t be edited, so a new price replaces the old one in each mode. People already on
         Plus keep the price they signed up with until they change plan.
       </p>
@@ -217,6 +270,88 @@ export function PricingPage() {
           {invalid && <span className="z-error">Prices must be between S$1 and S$100,000.</span>}
         </div>
       )}
+
+      <section className="z-card z-stack" aria-labelledby="h-sale">
+        <div className="z-between">
+          <h2 id="h-sale" className="card-title">
+            Lifetime sale window
+          </h2>
+          <span className={`z-chip ${ss.tone}`}>{ss.label}</span>
+        </div>
+        <p className="small z-muted">
+          Lifetime Plus can only be bought between these times (Singapore time). Outside the window it’s
+          hidden in the app and on the landing page, and checkout refuses it. Leave the end empty to keep it
+          open until you close it.
+        </p>
+        {owner ? (
+          <>
+            <div className="sale">
+              <div className="z-field">
+                <label htmlFor="sale-start">Starts</label>
+                <DateTimeField
+                  id="sale-start"
+                  label="Sale starts"
+                  value={saleDraft.start}
+                  timeZone="Asia/Singapore"
+                  zoneLabel="SGT"
+                  onChange={(v) => setSaleDraft((d) => ({ ...d, start: v }))}
+                />
+              </div>
+              <div className="z-field">
+                <label htmlFor="sale-end">Ends</label>
+                <DateTimeField
+                  id="sale-end"
+                  label="Sale ends"
+                  placeholder="No end date"
+                  value={saleDraft.end}
+                  min={saleDraft.start}
+                  timeZone="Asia/Singapore"
+                  zoneLabel="SGT"
+                  clearable
+                  onChange={(v) => setSaleDraft((d) => ({ ...d, end: v }))}
+                />
+              </div>
+              <div className="z-row">
+                <button
+                  type="button"
+                  className="z-btn z-btn--sm"
+                  disabled={!saleChanged || !saleDraft.start || saleInvalid || !lifetimeSet}
+                  onClick={() =>
+                    setPending({
+                      kind: 'sale',
+                      window: { startsAt: sgtToIso(saleDraft.start)!, endsAt: sgtToIso(saleDraft.end) },
+                    })
+                  }
+                >
+                  Save window
+                </button>
+                {sale && (
+                  <button
+                    type="button"
+                    className="z-btn z-btn--sm z-btn--quiet"
+                    onClick={() => setPending({ kind: 'sale', window: null })}
+                  >
+                    Close sale
+                  </button>
+                )}
+              </div>
+            </div>
+            {!lifetimeSet && <p className="small warn">Set and save the lifetime price first.</p>}
+            {saleInvalid && <p className="small warn">The sale must end after it starts.</p>}
+          </>
+        ) : (
+          <p className="small">
+            {sale
+              ? `${fmtDateTime(sale.startsAt)} to ${sale.endsAt ? fmtDateTime(sale.endsAt) : 'no end date'}`
+              : 'No sale window set.'}
+          </p>
+        )}
+        <p className="z-note small">
+          Lifetime buyers keep Plus for good. If they also have a subscription it stops renewing at the end of
+          the paid period. A full refund in Stripe takes lifetime away again. Lifetime can also be given with
+          a promo code or from Users.
+        </p>
+      </section>
 
       <section className="z-card z-stack" aria-labelledby="stripe-mode">
         <h2 id="stripe-mode" className="card-title">
@@ -329,26 +464,40 @@ export function PricingPage() {
             ? 'Save new prices'
             : pending?.kind === 'sync'
               ? 'Sync prices to Stripe'
-              : 'Change Stripe mode'
+              : pending?.kind === 'sale'
+                ? pending.window
+                  ? 'Set the lifetime sale'
+                  : 'Close the lifetime sale'
+                : 'Change Stripe mode'
         }
         confirmLabel={
           pending?.kind === 'save'
             ? 'Save and update Stripe'
             : pending?.kind === 'sync'
               ? 'Sync'
-              : 'Change mode'
+              : pending?.kind === 'sale'
+                ? pending.window
+                  ? 'Save window'
+                  : 'Close sale'
+                : 'Change mode'
         }
         summary={
           pending?.kind === 'save' ? (
             <ul className="small">
               {changes.map((c) => (
                 <li key={c.period}>
-                  {c.period === 'monthly' ? 'Monthly' : 'Yearly'}: {formatMoney(c.amountCents, 'SGD')}
+                  {PERIODS.find((p) => p.id === c.period)?.label}: {formatMoney(c.amountCents, 'SGD')}
                 </li>
               ))}
             </ul>
           ) : pending?.kind === 'sync' ? (
             <p className="small">Creates anything missing in Stripe, in every mode that has a key.</p>
+          ) : pending?.kind === 'sale' ? (
+            <p className="small">
+              {pending.window
+                ? `Lifetime Plus on sale from ${fmtDateTime(pending.window.startsAt)} to ${pending.window.endsAt ? fmtDateTime(pending.window.endsAt) : 'no end date'} (SGT).`
+                : 'Lifetime Plus stops being sold straight away. People who bought it keep it.'}
+            </p>
           ) : pending?.kind === 'mode' ? (
             <p className="small">
               New checkouts will use <strong>{pending.mode === 'live' ? 'Live' : 'Test'}</strong>
@@ -374,7 +523,10 @@ export function PricingPage() {
               );
             else if (pending.kind === 'sync')
               report(await api.post<SaveResult>('/v1/admin/prices/sync', { reason }), 'Sync finished.');
-            else {
+            else if (pending.kind === 'sale') {
+              await api.put('/v1/admin/lifetime-sale', { window: pending.window, reason });
+              setOk(pending.window ? 'Lifetime sale window saved.' : 'Lifetime sale closed.');
+            } else {
               await api.put('/v1/admin/stripe-mode', {
                 mode: pending.mode,
                 audience: pending.audience,

@@ -48,6 +48,28 @@ async function consume(
   return row;
 }
 
+/** Read-only: may this person scan now? Nothing is counted until a scan succeeds. */
+async function checkAllowed(
+  env: Env,
+  user: AuthUser,
+  tier: Tier,
+  platform: 'pwa' | 'ios' | 'android',
+  ipHash: string,
+) {
+  const isGuest = tier === 'guest';
+  const { data, error } = await serviceClient(env).rpc('scan_allowed', {
+    p_user_subject: user.id,
+    p_extra_subjects: isGuest ? [`ip:${ipHash}`] : null,
+    p_platform: platform,
+    p_tier: tier,
+    p_extra_daily_max: isGuest ? await guestIpCap(env) : null,
+  });
+  if (error) throw new ApiError(503, 'quota_unavailable');
+  const row = (Array.isArray(data) ? data[0] : data) as QuotaRow | undefined;
+  if (!row) throw new ApiError(503, 'quota_unavailable');
+  return row;
+}
+
 async function logEvent(
   env: Env,
   e: { user_id: string; platform: string; tier: Tier; outcome: string; model?: string; latency_ms?: number },
@@ -113,41 +135,45 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
     const mime = sniffImage(bytes);
     if (!mime) throw new ApiError(415, 'unsupported_image');
 
-    const quota = await consume(c.env, user, tier, 'pwa', c.get('ipHash'));
-    if (!quota.allowed) {
+    // 1. Check only. Nothing is counted yet, so a failed or abandoned scan is free.
+    const before = await checkAllowed(c.env, user, tier, 'pwa', c.get('ipHash'));
+    if (!before.allowed) {
       c.executionCtx.waitUntil(
         logEvent(c.env, { user_id: user.id, platform: 'pwa', tier, outcome: 'limited' }),
       );
-      throw new ApiError(429, 'scan_limit_reached', undefined, { quota: quotaBody(quota), tier });
+      throw new ApiError(429, 'scan_limit_reached', undefined, { quota: quotaBody(before), tier });
     }
 
+    // 2. Read the receipt.
     const result = await makeOcr(c.env).extract(bytes, mime);
     if (!result.ok) {
-      // Failed reads are not the user's fault: give the scan back.
-      const subjects = tier === 'guest' ? [user.id, `ip:${c.get('ipHash')}`] : [user.id];
       c.executionCtx.waitUntil(
-        Promise.all([
-          serviceClient(c.env).rpc('refund_scan', { p_subjects: subjects, p_platform: 'pwa' }),
-          logEvent(c.env, {
-            user_id: user.id,
-            platform: 'pwa',
-            tier,
-            outcome: result.reason === 'unreadable' ? 'unreadable' : 'error',
-            model: result.model,
-            latency_ms: result.latencyMs,
-          }),
-        ]).then(() => undefined),
+        logEvent(c.env, {
+          user_id: user.id,
+          platform: 'pwa',
+          tier,
+          outcome: result.reason === 'unreadable' ? 'unreadable' : 'error',
+          model: result.model,
+          latency_ms: result.latencyMs,
+        }),
       );
       throw new ApiError(
         422,
         result.reason === 'unreadable' ? 'receipt_unreadable' : 'ocr_failed',
         undefined,
         {
-          quota: quotaBody({ ...quota, used: Math.max(0, quota.used - 1) }),
+          quota: quotaBody(before),
           ...(result.reason !== 'unreadable' && result.detail ? { detail: result.detail } : {}),
         },
       );
     }
+
+    // 3. Count it now that it worked. If a parallel scan used the last one meanwhile,
+    //    this one is still returned (the work is done); the burst limit bounds this.
+    const quota = await consume(c.env, user, tier, 'pwa', c.get('ipHash')).catch(() => ({
+      ...before,
+      used: before.used + 1,
+    }));
 
     c.executionCtx.waitUntil(
       logEvent(c.env, {

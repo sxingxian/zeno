@@ -8,6 +8,7 @@ import { burst } from '../lib/limits';
 import { modeForUser } from '../lib/pricing';
 import { serviceClient, userClient } from '../lib/supabase';
 import { effectiveTier, loadEntitlement } from '../lib/tier';
+import { stopRenewal } from './billing';
 
 export function meRoutes() {
   const app = new Hono<AppEnv>();
@@ -41,6 +42,7 @@ export function meRoutes() {
             status: entitlement.status,
             currentPeriodEnd: entitlement.current_period_end,
             stripeMode: entitlement.stripe_mode ?? null,
+            lifetime: !!entitlement.lifetime,
           }
         : null,
       // Which Stripe mode this person's checkout uses (test only while staff rehearse, or if chosen for everyone).
@@ -152,9 +154,18 @@ export function meRoutes() {
       p_code_hash: await sha256Hex(code.toUpperCase()),
     });
     if (error) throw new ApiError(500, 'database_error');
-    const out = data as { ok: boolean; reason?: string };
+    const out = data as { ok: boolean; reason?: string; kind?: string };
     if (!out.ok)
-      throw new ApiError(400, out.reason === 'already_used' ? 'promo_already_used' : 'promo_invalid');
+      throw new ApiError(
+        400,
+        out.reason === 'already_used'
+          ? 'promo_already_used'
+          : out.reason === 'already_lifetime'
+            ? 'already_lifetime'
+            : 'promo_invalid',
+      );
+    // A lifetime code replaces any subscription: stop it renewing.
+    if (out.kind === 'lifetime') await stopRenewal(c.env, user.id);
     return c.json(out);
   });
 

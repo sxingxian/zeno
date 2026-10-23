@@ -10,6 +10,7 @@ import { burst } from '../lib/limits';
 import {
   billingSetting,
   configuredModes,
+  lifetimeSale,
   loadPrices,
   priceIdFor,
   stripeKey,
@@ -19,6 +20,7 @@ import {
   type StripeMode,
 } from '../lib/pricing';
 import { serviceClient } from '../lib/supabase';
+import { stopRenewal } from './billing';
 
 const Reason = z.string().trim().min(3).max(500);
 
@@ -43,6 +45,23 @@ function maskEmail(email: string | null | undefined): string | null {
   const [name, domain] = email.split('@');
   if (!name || !domain) return '•••';
   return `${name.slice(0, 1)}${'•'.repeat(Math.max(2, Math.min(6, name.length - 1)))}@${domain}`;
+}
+
+/**
+ * Emails of staff and other actors, for the staff list and audit log (owner and
+ * compliance only). Few distinct people, so looked up one by one, capped.
+ */
+async function emailsFor(env: Env, ids: (string | null)[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter((x): x is string => !!x))].slice(0, 25);
+  const svc = serviceClient(env);
+  const out = new Map<string, string>();
+  await Promise.all(
+    unique.map(async (id) => {
+      const { data } = await svc.auth.admin.getUserById(id).catch(() => ({ data: null }));
+      if (data?.user?.email) out.set(id, data.user.email);
+    }),
+  );
+  return out;
 }
 
 /**
@@ -218,10 +237,61 @@ export function adminRoutes() {
 
   // ---- Plus pricing: set here, mirrored to Stripe automatically
   app.get('/prices', requireAdmin(['owner', 'support', 'compliance', 'viewer']), async (c) => {
+    const prices = await loadPrices(c.env);
     return c.json({
-      prices: await loadPrices(c.env),
-      stripe: { setting: await billingSetting(c.env), modes: stripeStatus(c.env, await loadPrices(c.env)) },
+      prices,
+      lifetimeSale: await lifetimeSale(c.env),
+      stripe: { setting: await billingSetting(c.env), modes: stripeStatus(c.env, prices) },
     });
+  });
+
+  /**
+   * When Lifetime Plus can be bought. Checkout refuses outside this window and
+   * the app and landing page only show lifetime inside it. `null` closes it.
+   */
+  app.put('/lifetime-sale', requireAdmin(['owner']), async (c) => {
+    const body = await parseJson(
+      c,
+      z.object({
+        window: z
+          .object({
+            startsAt: z.string().datetime({ offset: true }),
+            endsAt: z.string().datetime({ offset: true }).nullable(),
+          })
+          .refine((w) => !w.endsAt || Date.parse(w.endsAt) > Date.parse(w.startsAt), {
+            message: 'The sale must end after it starts',
+          })
+          .nullable(),
+        reason: Reason,
+      }),
+    );
+    if (body.window) {
+      const lifetimePrice = (await loadPrices(c.env)).find((p) => p.period === 'lifetime');
+      if (!lifetimePrice) throw new ApiError(409, 'price_not_set', 'Set the lifetime price first');
+    }
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: body.window ? 'lifetime_sale.update' : 'lifetime_sale.close',
+      target_type: 'app_settings',
+      target_id: body.window ? `${body.window.startsAt}..${body.window.endsAt ?? 'open'}` : 'closed',
+      reason: body.reason,
+      ip_hash: c.get('ipHash'),
+    });
+    const svc = serviceClient(c.env);
+    const { error } = body.window
+      ? await svc.from('app_settings').upsert({
+          key: 'lifetime_sale',
+          value: {
+            starts_at: new Date(body.window.startsAt).toISOString(),
+            ends_at: body.window.endsAt ? new Date(body.window.endsAt).toISOString() : null,
+          },
+          updated_by: c.get('user').id,
+          updated_at: new Date().toISOString(),
+        })
+      : await svc.from('app_settings').delete().eq('key', 'lifetime_sale');
+    if (error) throw new ApiError(500, 'database_error');
+    return c.json({ ok: true, lifetimeSale: await lifetimeSale(c.env) });
   });
 
   /**
@@ -274,12 +344,12 @@ export function adminRoutes() {
         prices: z
           .array(
             z.object({
-              period: z.enum(['monthly', 'yearly']),
+              period: z.enum(['monthly', 'yearly', 'lifetime']),
               amountCents: z.number().int().min(100).max(10_000_000),
             }),
           )
           .min(1)
-          .max(2),
+          .max(3),
         reason: Reason,
       }),
     );
@@ -326,7 +396,7 @@ export function adminRoutes() {
       reason,
       ip_hash: c.get('ipHash'),
     });
-    return c.json(await pushPrices(c.env, ['monthly', 'yearly']));
+    return c.json(await pushPrices(c.env, ['monthly', 'yearly', 'lifetime']));
   });
 
   // ---- Users (support never sees receipt contents; emails masked unless owner/compliance)
@@ -356,7 +426,7 @@ export function adminRoutes() {
     const { data: ents } = ids.length
       ? await svc
           .from('entitlements')
-          .select('user_id, tier, source, status, current_period_end, stripe_mode')
+          .select('user_id, tier, source, status, current_period_end, stripe_mode, lifetime')
           .in('user_id', ids)
       : { data: [] };
     const byId = new Map((ents ?? []).map((e) => [e.user_id, e]));
@@ -386,29 +456,39 @@ export function adminRoutes() {
       z.object({
         tier: z.enum(['free', 'paid']),
         months: z.number().int().min(1).max(36).optional(),
+        /** Plus for good (partners, founders). Ignores months. */
+        lifetime: z.boolean().optional(),
         reason: Reason,
       }),
     );
+    const lifetime = body.tier === 'paid' && !!body.lifetime;
     await audit(c.env, {
       actor_id: c.get('user').id,
       actor_role: c.get('adminRole'),
       action: 'entitlement.set',
       target_type: 'user',
       target_id: id,
-      reason: `${body.tier}${body.months ? ` ${body.months}m` : ''}: ${body.reason}`,
+      reason: `${body.tier}${lifetime ? ' lifetime' : body.months ? ` ${body.months}m` : ''}: ${body.reason}`,
       ip_hash: c.get('ipHash'),
     });
     const end =
-      body.tier === 'paid' && body.months
+      body.tier === 'paid' && body.months && !lifetime
         ? new Date(Date.now() + body.months * 30 * 86400_000).toISOString()
         : null;
-    const { error } = await serviceClient(c.env)
-      .from('entitlements')
-      .upsert(
-        { user_id: id, tier: body.tier, source: 'admin', status: 'active', current_period_end: end },
-        { onConflict: 'user_id' },
-      );
+    const { error } = await serviceClient(c.env).from('entitlements').upsert(
+      {
+        user_id: id,
+        tier: body.tier,
+        source: 'admin',
+        status: 'active',
+        current_period_end: end,
+        lifetime,
+        lifetime_payment_ref: null,
+      },
+      { onConflict: 'user_id' },
+    );
     if (error) throw new ApiError(500, 'database_error');
+    if (lifetime) await stopRenewal(c.env, id);
     return c.json({ ok: true });
   });
 
@@ -454,8 +534,9 @@ export function adminRoutes() {
       z.object({
         label: z.string().trim().min(2).max(80),
         // 'bonus_scans' exists in the database enum for later; not offered until quotas support it.
-        kind: z.enum(['months_free', 'tier_upgrade']),
-        value: z.number().int().min(1).max(36),
+        kind: z.enum(['months_free', 'tier_upgrade', 'lifetime']),
+        // Months of Plus (ignored for lifetime).
+        value: z.number().int().min(1).max(36).default(1),
         maxRedemptions: z.number().int().min(1).max(100000).nullable().default(null),
         expiresAt: z.string().datetime().nullable().default(null),
         reason: Reason,
@@ -469,7 +550,7 @@ export function adminRoutes() {
         code_hint: `${code.slice(0, 7)}…`,
         label: body.label,
         kind: body.kind,
-        value: body.value,
+        value: body.kind === 'lifetime' ? 1 : body.value,
         max_redemptions: body.maxRedemptions,
         expires_at: body.expiresAt,
         created_by: c.get('user').id,
@@ -551,7 +632,16 @@ export function adminRoutes() {
       .limit(100);
     if (q.before) query = query.lt('id', q.before);
     const { data } = await query;
-    return c.json({ entries: data ?? [] });
+    const emails = await emailsFor(
+      c.env,
+      (data ?? []).map((e) => e.actor_id),
+    );
+    return c.json({
+      entries: (data ?? []).map((e) => ({
+        ...e,
+        actor_email: e.actor_id ? (emails.get(e.actor_id) ?? null) : null,
+      })),
+    });
   });
 
   // ---- Staff invites (owner only); first owner is created with SQL, see docs/deployment.md
@@ -600,7 +690,11 @@ export function adminRoutes() {
 
   app.get('/staff', requireAdmin(['owner']), async (c) => {
     const { data } = await serviceClient(c.env).from('admin_roles').select('user_id, role, created_at');
-    return c.json({ staff: data ?? [] });
+    const emails = await emailsFor(
+      c.env,
+      (data ?? []).map((r) => r.user_id),
+    );
+    return c.json({ staff: (data ?? []).map((r) => ({ ...r, email: emails.get(r.user_id) ?? null })) });
   });
 
   app.delete('/staff/:id', requireAdmin(['owner']), async (c) => {

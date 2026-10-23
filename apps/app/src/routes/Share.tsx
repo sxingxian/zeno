@@ -80,6 +80,7 @@ export function Share() {
       shares,
       payerName: draft.people[draft.payerIndex]?.name ?? null,
       even: draft.mode === 'even',
+      title: mealTitle(draft),
     };
   }, [draft]);
 

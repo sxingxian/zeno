@@ -9,7 +9,7 @@ import type { AppEnv, Env } from './env';
 import { hmacHex } from './lib/crypto';
 import { ApiError } from './lib/http';
 import { burst, clientIp } from './lib/limits';
-import { loadPrices, publicPrices } from './lib/pricing';
+import { lifetimeSale, loadPrices, publicPrices } from './lib/pricing';
 import { serviceClient, supabaseOrigin } from './lib/supabase';
 import { adminRoutes } from './routes/admin';
 import { billingRoutes, stripeWebhook } from './routes/billing';
@@ -141,10 +141,11 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
    */
   app.get('/v1/public/plans', burst('API_BURST'), async (c) => {
     const svc = serviceClient(c.env);
-    const [limits, prices, history] = await Promise.all([
+    const [limits, prices, history, sale] = await Promise.all([
       svc.from('scan_limits').select('tier, max_scans, period').eq('platform', 'pwa'),
       loadPrices(c.env),
       svc.from('app_settings').select('value').eq('key', 'history_days_free').maybeSingle(),
+      lifetimeSale(c.env).catch(() => null),
     ]);
     if (limits.error) throw new ApiError(503, 'unavailable');
     const days = Number(history.data?.value);
@@ -153,7 +154,7 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
       pwa: Object.fromEntries(
         (limits.data ?? []).map((r) => [r.tier, { max: r.max_scans, period: r.period }]),
       ),
-      prices: publicPrices(prices),
+      prices: publicPrices(prices, sale),
       historyDaysFree: Number.isInteger(days) && days > 0 ? days : null,
     });
   });

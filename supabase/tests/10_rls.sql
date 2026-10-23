@@ -129,6 +129,11 @@ do $$ begin
   raise exception 'FAILED: client called consume_scan';
 exception when insufficient_privilege then raise notice 'ok - consume_scan closed to clients';
 end $$;
+do $$ begin
+  perform public.scan_allowed('x', null, 'pwa', 'guest', null);
+  raise exception 'FAILED: client called scan_allowed';
+exception when insufficient_privilege then raise notice 'ok - scan_allowed closed to clients';
+end $$;
 
 -- MFA: once Alicia has a verified authenticator, aal1 sessions see nothing
 reset role;
@@ -145,11 +150,15 @@ select pg_temp.ok((select count(*) from public.bills) = 1, 'aal2 session allowed
 -- Quota: PWA guest default is 3 per month; IP subject capped per day
 reset role;
 set local role service_role;
+select pg_temp.ok((select allowed and used = 0 from public.scan_allowed('g1', array['ip:abc'], 'pwa', 'guest', 20)), 'check before a scan is allowed and counts nothing');
+select pg_temp.ok((select coalesce(max(count), 0) from public.scan_usage where subject = 'g1') = 0, 'checking does not count a scan');
 select pg_temp.ok((select allowed from public.consume_scan('g1', array['ip:abc'], 'pwa', 'guest', 20)), 'scan 1 allowed');
 select pg_temp.ok((select allowed from public.consume_scan('g1', array['ip:abc'], 'pwa', 'guest', 20)), 'scan 2 allowed');
 select pg_temp.ok((select used from public.consume_scan('g1', array['ip:abc'], 'pwa', 'guest', 20)) = 3, 'scan 3 allowed, used = 3');
 select pg_temp.ok((select not allowed from public.consume_scan('g1', array['ip:abc'], 'pwa', 'guest', 20)), 'scan 4 refused');
 select pg_temp.ok((select count from public.scan_usage where subject = 'g1') = 3, 'refused scan not counted');
+select pg_temp.ok((select not allowed from public.scan_allowed('g1', array['ip:abc'], 'pwa', 'guest', 20)), 'check refuses once the allowance is used');
+select pg_temp.ok((select not allowed from public.scan_allowed('g9', array['ip:abc'], 'pwa', 'guest', 3)), 'check refuses when the network cap is used');
 select pg_temp.ok((select not allowed from public.consume_scan('g2', array['ip:abc'], 'pwa', 'guest', 3)), 'shared IP cap refuses');
 select pg_temp.ok((select coalesce(max(count), 0) from public.scan_usage where subject = 'g2') = 0, 'all-or-nothing: user not charged when IP cap hit');
 select public.refund_scan(array['g1'], 'pwa');

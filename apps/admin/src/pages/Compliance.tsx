@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Notice, PageTitle, ReasonDialog, fmtDate, fmtDateTime } from '../components';
+import { ACTION_LABEL, Notice, PageTitle, ReasonDialog, fmtDate, fmtDateTime } from '../components';
+import { ROLE_LABEL, type Role } from '../lib/clients';
 import { api } from '../lib/clients';
 import { apiError } from '../lib/errors';
 
@@ -18,6 +19,7 @@ interface Entry {
   id: number;
   actor_id: string | null;
   actor_role: string | null;
+  actor_email?: string | null;
   action: string;
   target_type: string | null;
   target_id: string | null;
@@ -37,6 +39,11 @@ const STATUS: Record<Req['status'], { label: string; tone: string }> = {
   done: { label: 'Done', tone: 'z-chip--good' },
   rejected: { label: 'Closed', tone: '' },
 };
+
+function actionLabel(a: string): string {
+  if (a.startsWith('pdpa.')) return 'Updated a PDPA request';
+  return ACTION_LABEL[a] ?? a;
+}
 
 function csvCell(v: string): string {
   const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
@@ -69,12 +76,12 @@ export function CompliancePage() {
   }, []);
 
   function exportCsv() {
-    const head = ['time_sgt', 'actor_role', 'actor_id', 'action', 'target_type', 'target_id', 'reason'];
+    const head = ['time_sgt', 'actor_role', 'actor', 'action', 'target_type', 'target_id', 'reason'];
     const lines = log.map((e) =>
       [
         fmtDateTime(e.created_at),
         e.actor_role ?? '',
-        e.actor_id ?? '',
+        e.actor_email ?? e.actor_id ?? '',
         e.action,
         e.target_type ?? '',
         e.target_id ?? '',
@@ -101,7 +108,9 @@ export function CompliancePage() {
       <Notice error={error} />
       <div className="grid2 wide-left">
         <section className="z-card">
-          <h2 className="card-title">Requests from users</h2>
+          <div className="card-head">
+            <h2 className="card-title">Requests from users</h2>
+          </div>
           {reqs === null ? (
             <span className="z-spinner" role="status" aria-label="Loading" />
           ) : reqs.length === 0 ? (
@@ -124,7 +133,12 @@ export function CompliancePage() {
                       <tr
                         key={r.id}
                         aria-selected={selected?.id === r.id}
-                        className={selected?.id === r.id ? 'is-selected' : ''}
+                        className={`clickable${selected?.id === r.id ? ' is-selected' : ''}`}
+                        onClick={() => {
+                          setSelected(r);
+                          setNotes(r.notes ?? '');
+                          setNext(r.status === 'received' ? 'in_progress' : r.status);
+                        }}
                       >
                         <td>
                           <button
@@ -138,7 +152,7 @@ export function CompliancePage() {
                           >
                             {KIND[r.kind]}
                           </button>
-                          <span className="block tiny z-muted z-mono">{r.id.slice(0, 8)}</span>
+                          <span className="sub">{r.contact_email ?? 'Deleted account'}</span>
                         </td>
                         <td>{fmtDate(r.created_at)}</td>
                         <td className={overdue ? 'warn' : ''}>{r.closed_at ? '—' : fmtDate(r.due_at)}</td>
@@ -153,19 +167,14 @@ export function CompliancePage() {
             </div>
           )}
         </section>
-        <section className="z-card z-stack">
+        <section className="z-card z-stack detail">
           {selected ? (
             <>
               <h2 className="card-title">{KIND[selected.kind]}</h2>
               <p className="small z-muted">
                 From {selected.contact_email ?? 'a deleted account'} · received{' '}
                 {fmtDateTime(selected.created_at)}
-                {selected.user_id && (
-                  <>
-                    {' '}
-                    · user <span className="z-mono">{selected.user_id.slice(0, 8)}…</span>
-                  </>
-                )}
+                {selected.user_id && <> · account {selected.user_id.slice(0, 8)}…</>}
               </p>
               {selected.kind === 'deletion' && (
                 <p className="z-note small">
@@ -202,16 +211,16 @@ export function CompliancePage() {
               </button>
             </>
           ) : (
-            <p className="z-muted">Choose a request to see and update it.</p>
+            <p className="detail-empty">Choose a request to see and update it.</p>
           )}
         </section>
       </div>
       <section className="z-card">
-        <div className="z-between">
+        <div className="card-head">
           <h2 className="card-title">Audit log</h2>
           <button
             type="button"
-            className="z-btn z-btn--sm z-btn--quiet"
+            className="z-btn z-btn--xs z-btn--quiet"
             onClick={exportCsv}
             disabled={log.length === 0}
           >
@@ -234,14 +243,15 @@ export function CompliancePage() {
                 <tr key={e.id}>
                   <td className="nowrap">{fmtDateTime(e.created_at)}</td>
                   <td>
-                    <span className="small">{e.actor_role ?? 'system'}</span>
-                    {e.actor_id && (
-                      <span className="block tiny z-muted z-mono">{e.actor_id.slice(0, 8)}…</span>
-                    )}
+                    {e.actor_email ?? (e.actor_id ? `${e.actor_id.slice(0, 8)}…` : 'System')}
+                    <span className="sub">
+                      {e.actor_role ? (ROLE_LABEL[e.actor_role as Role] ?? e.actor_role) : 'Automatic'}
+                    </span>
                   </td>
-                  <td className="z-mono small">{e.action}</td>
+                  <td>{actionLabel(e.action)}</td>
                   <td className="small">
-                    {e.target_type ?? ''} <span className="z-mono tiny">{e.target_id ?? ''}</span>
+                    {e.target_type ?? ''}
+                    {e.target_id && <span className="sub">{e.target_id}</span>}
                   </td>
                   <td className="small">{e.reason ?? ''}</td>
                 </tr>

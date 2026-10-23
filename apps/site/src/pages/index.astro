@@ -240,15 +240,18 @@ const faqs: { q: string; a: string; link?: boolean }[] = [
           <header><strong>Midnight Poetry Cafe</strong><span class="muted">3 people</span></header>
           <div class="split-row">
             <span>Alicia</span><span class="track"><span class="bar p1"></span></span><span class="mono"
-              ><Amount value={55.93} client:visible /></span>
+              ><Amount value={55.93} client:visible /></span
+            >
           </div>
           <div class="split-row">
             <span>Ben</span><span class="track"><span class="bar p2"></span></span><span class="mono"
-              ><Amount value={36.51} client:visible /></span>
+              ><Amount value={36.51} client:visible /></span
+            >
           </div>
           <div class="split-row">
             <span>Chen</span><span class="track"><span class="bar p3"></span></span><span class="mono"
-              ><Amount value={37.05} client:visible /></span>
+              ><Amount value={37.05} client:visible /></span
+            >
           </div>
         </div>
       </div>
@@ -502,6 +505,7 @@ const faqs: { q: string; a: string; link?: boolean }[] = [
           <span class="plan-tag" data-price-pending hidden={!!(monthly || yearly)}
             >Monthly or yearly. See the price in the app.</span
           >
+          <p class="plan-life" data-lifetime hidden></p>
           <ul>
             <li>
               Everything in Free, with <span data-limit="paid">{limitText('paid', 'the most AI scans')}</span>

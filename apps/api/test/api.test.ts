@@ -12,6 +12,8 @@ import {
   type OcrProvider,
 } from '../src/ocr/workers-ai';
 import { toCsv } from '../src/reports';
+import { publicPrices, saleOpen } from '../src/lib/pricing';
+import { effectiveTier } from '../src/lib/tier';
 
 const SECRET = 'test-secret-test-secret-test-secret-123';
 const SUPABASE_URL = 'https://proj.supabase.co';
@@ -401,10 +403,18 @@ describe('scans', () => {
       current_period_end: null,
       stripe_customer_id: null,
     });
+    routes['POST /rest/v1/rpc/scan_allowed'] = () => [
+      {
+        ...quota,
+        used: quota.allowed ? quota.used - 1 : quota.used,
+        max_scans: 10,
+        period: 'month',
+        resets_on: '2026-11-01',
+      },
+    ];
     routes['POST /rest/v1/rpc/consume_scan'] = () => [
       { ...quota, max_scans: 10, period: 'month', resets_on: '2026-11-01' },
     ];
-    routes['POST /rest/v1/rpc/refund_scan'] = () => null;
     routes['POST /rest/v1/scan_events'] = () => null;
   }
 
@@ -459,7 +469,7 @@ describe('scans', () => {
     expect(calls).not.toContain('POST /rest/v1/rpc/consume_scan');
   });
 
-  it('gives the scan back when OCR fails', async () => {
+  it('never counts a scan that failed', async () => {
     mockDb({ allowed: true, used: 4 });
     const bad: OcrProvider = {
       extract: async () => ({ ok: false, reason: 'unreadable', model: 'm', latencyMs: 1 }),
@@ -475,7 +485,8 @@ describe('scans', () => {
     );
     await Promise.all(waits);
     expect(res.status).toBe(422);
-    expect(calls).toContain('POST /rest/v1/rpc/refund_scan');
+    expect(calls).toContain('POST /rest/v1/rpc/scan_allowed');
+    expect(calls).not.toContain('POST /rest/v1/rpc/consume_scan');
   });
 
   it('says why the reader failed', async () => {
@@ -756,6 +767,91 @@ describe('plus pricing', () => {
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ error: 'price_not_set' });
   });
+
+  it('makes lifetime a one-time Stripe price', async () => {
+    rows = [];
+    mockAdmin();
+    const res = await put([{ period: 'lifetime', amountCents: 9800 }]);
+    expect(res.status).toBe(200);
+    const body = decodeURIComponent(stripeCalls.find((c) => c.key === 'price')!.body);
+    expect(body).toContain('unit_amount=9800');
+    expect(body).not.toContain('recurring');
+  });
+
+  it('only sells lifetime inside the sale window', async () => {
+    const row = {
+      period: 'lifetime' as const,
+      amount_cents: 9800,
+      currency: 'SGD',
+      stripe_price_id: null,
+      stripe_price_id_test: null,
+      synced_at: null,
+      updated_at: '2026-10-01T00:00:00Z',
+    };
+    const now = Date.parse('2026-11-11T12:00:00+08:00');
+    const sale = { startsAt: '2026-11-11T00:00:00+08:00', endsAt: '2026-11-12T00:00:00+08:00' };
+    expect(saleOpen(sale, now)).toBe(true);
+    expect(saleOpen(sale, Date.parse('2026-11-12T00:00:00+08:00'))).toBe(false);
+    expect(saleOpen({ ...sale, endsAt: null }, now + 1e10)).toBe(true);
+    expect(saleOpen(null, now)).toBe(false);
+    expect(publicPrices([row], sale, now)).toEqual({
+      lifetime: { amountCents: 9800, currency: 'SGD', saleEndsAt: sale.endsAt },
+    });
+    expect(publicPrices([row], sale, now - 864e5)).toEqual({});
+
+    // Checkout refuses lifetime when no window is open, whatever the app shows.
+    rows = [row];
+    mockAdmin();
+    routes['GET /rest/v1/app_settings'] = () => null;
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    const t = await token();
+    const res = await createApp().request(
+      '/v1/billing/checkout',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ interval: 'lifetime' }),
+      },
+      env({ STRIPE_SECRET_KEY_LIVE: 'sk_live_123' }),
+      ctx,
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'lifetime_not_on_sale' });
+  });
+
+  it('refuses a sale window that ends before it starts', async () => {
+    rows = [];
+    mockAdmin();
+    const t = await token({ sub: OWNER, aal: 'aal2' });
+    const res = await createApp().request(
+      '/v1/admin/lifetime-sale',
+      {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          window: { startsAt: '2026-11-12T00:00:00+08:00', endsAt: '2026-11-11T00:00:00+08:00' },
+          reason: '11.11 sale',
+        }),
+      },
+      env(),
+      ctx,
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it('lifetime Plus never lapses', () => {
+    const past = '2020-01-01T00:00:00Z';
+    const base = {
+      tier: 'paid' as const,
+      source: 'stripe',
+      status: 'active',
+      current_period_end: past,
+      stripe_customer_id: null,
+    };
+    expect(effectiveTier(base)).toBe('free');
+    expect(effectiveTier({ ...base, lifetime: true })).toBe('paid');
+    expect(effectiveTier({ ...base, lifetime: true, status: 'canceled' })).toBe('free');
+  });
 });
 
 describe('body limits', () => {
@@ -767,7 +863,7 @@ describe('body limits', () => {
       source: null,
       current_period_end: null,
     });
-    routes['POST /rest/v1/rpc/consume_scan'] = () => [
+    routes['POST /rest/v1/rpc/scan_allowed'] = () => [
       { allowed: false, used: 10, max_scans: 10, period: 'month', resets_on: '2026-11-01' },
     ];
     routes['POST /rest/v1/scan_events'] = () => null;

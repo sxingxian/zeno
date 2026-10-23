@@ -4,7 +4,10 @@ import { config } from './config';
 
 export interface PublicPlans {
   pwa: Record<string, { max: number | null; period: string }>;
-  prices: Partial<Record<'monthly' | 'yearly', { amountCents: number; currency: string }>>;
+  prices: Partial<Record<'monthly' | 'yearly', { amountCents: number; currency: string }>> & {
+    /** Only present while the lifetime sale window is open. */
+    lifetime?: { amountCents: number; currency: string; saleEndsAt: string | null };
+  };
   /** How long Free keeps history (admin setting); null when not set. */
   historyDaysFree?: number | null;
 }
@@ -25,7 +28,7 @@ export function usePublicPlans(): PublicPlans | null {
   return plans;
 }
 
-export function priceLabel(p: PublicPlans | null, period: 'monthly' | 'yearly'): string | null {
+export function priceLabel(p: PublicPlans | null, period: 'monthly' | 'yearly' | 'lifetime'): string | null {
   const price = p?.prices?.[period];
   return price ? formatMoney(price.amountCents, price.currency) : null;
 }

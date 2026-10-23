@@ -1,5 +1,6 @@
 import type { Adjustment, AdjustmentKind, ParsedReceipt, ReceiptItem } from '@zeno/core';
 import { checkArithmetic, formatMoney, LIMITS, sum } from '@zeno/core';
+import { DateField, TimeField, todayIso } from '@zeno/ui';
 import { useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
@@ -122,27 +123,33 @@ export function Check() {
               onChange={(e) => setReceipt((rc) => ({ ...rc, merchant: e.target.value || null }))}
             />
           </label>
-          <div className="two-col">
-            <label className="z-field" htmlFor="date">
-              Receipt date
-              <input
+          <div className="two-col two-col--date">
+            <div className="z-field">
+              <label htmlFor="date">Receipt date</label>
+              <DateField
                 id="date"
-                type="date"
-                className="z-input"
-                value={r.date ?? ''}
-                onChange={(e) => setReceipt((rc) => ({ ...rc, date: e.target.value || null }))}
+                label="Receipt date"
+                value={r.date}
+                max={todayIso()}
+                presets={[
+                  { label: 'Today', value: todayIso() },
+                  { label: 'Yesterday', value: yesterdayIso() },
+                ]}
+                clearable
+                onChange={(v) => setReceipt((rc) => ({ ...rc, date: v }))}
               />
-            </label>
-            <label className="z-field" htmlFor="time">
-              Time
-              <input
+            </div>
+            <div className="z-field">
+              <label htmlFor="time">Time</label>
+              <TimeField
                 id="time"
-                type="time"
-                className="z-input"
-                value={r.time ?? ''}
-                onChange={(e) => setReceipt((rc) => ({ ...rc, time: e.target.value || null }))}
+                label="Receipt time"
+                value={r.time ?? null}
+                placeholder="Add time"
+                clearable
+                onChange={(v) => setReceipt((rc) => ({ ...rc, time: v }))}
               />
-            </label>
+            </div>
           </div>
           <p className="meta-line">
             {scanned && <>Scanned {scanned} · </>}
@@ -805,4 +812,9 @@ function RateInput({ id, value, onChange }: { id: string; value: string; onChang
       }}
     />
   );
+}
+
+function yesterdayIso(): string {
+  const [y, m, d] = todayIso().split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 }

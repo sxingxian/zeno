@@ -20,6 +20,8 @@ export interface Me {
     status: string;
     currentPeriodEnd: string | null;
     stripeMode?: 'live' | 'test' | null;
+    /** Lifetime Plus: never renews or ends. */
+    lifetime?: boolean;
   } | null;
   /** Stripe mode this person's checkout uses. */
   billingMode?: 'live' | 'test';

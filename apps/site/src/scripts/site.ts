@@ -160,7 +160,9 @@ if (persons.length) setMode('fair');
 // ---- Plans: prices and allowances come from the admin portal (via the API)
 type Plans = {
   pwa?: Record<string, { max: number | null; period: string }>;
-  prices?: Partial<Record<'monthly' | 'yearly', { amountCents: number; currency: string }>>;
+  prices?: Partial<Record<'monthly' | 'yearly', { amountCents: number; currency: string }>> & {
+    lifetime?: { amountCents: number; currency: string; saleEndsAt: string | null };
+  };
 };
 const priceEl = document.querySelector<HTMLElement>('[data-price]');
 const pendingEl = document.querySelector<HTMLElement>('[data-price-pending]');
@@ -207,6 +209,16 @@ if (limitEls.length || priceEl) {
         priceEl.dataset.monthly = fmtPrice(d.prices.monthly);
         priceEl.dataset.yearly = fmtPrice(d.prices.yearly);
         showPrice();
+      }
+      // Lifetime is only listed while its sale window is open.
+      const lifeEl = document.querySelector<HTMLElement>('[data-lifetime]');
+      const life = d.prices?.lifetime;
+      if (lifeEl && life) {
+        const until = life.saleEndsAt
+          ? ` · until ${new Date(life.saleEndsAt).toLocaleDateString('en-SG', { timeZone: 'Asia/Singapore', day: 'numeric', month: 'short' })}`
+          : '';
+        lifeEl.textContent = `Or ${fmtPrice(life)} once for lifetime Plus${until}`;
+        lifeEl.hidden = false;
       }
     })
     .catch(() => undefined);

@@ -1300,6 +1300,19 @@ p {
   font-family: var(--z-font-body);
   color: #4a453d;
 }
+.plan-life {
+  margin: 0;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #a04a2a 14%, transparent);
+  color: #a04a2a;
+  font-size: 13px;
+  font-weight: 600;
+}
+.plan-life[hidden] {
+  display: none;
+}
 .plan-price {
   font-family: var(--z-font-display);
   font-size: 48px;

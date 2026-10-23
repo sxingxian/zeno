@@ -48,6 +48,8 @@ export function Scan() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [still, setStill] = useState<{ url: string; fromCamera: boolean } | null>(null);
+  const [stage, setStage] = useState<'sending' | 'reading' | 'long'>('sending');
   const [limitOpen, setLimitOpen] = useState(false);
 
   useEffect(() => {
@@ -102,11 +104,18 @@ export function Scan() {
     };
   }, [session, startCamera, stopCamera]);
 
+  // Free the in-memory photo once it's no longer shown.
+  useEffect(() => {
+    if (!still) return;
+    return () => URL.revokeObjectURL(still.url);
+  }, [still]);
+
   if (ready && !session) return <Navigate to="/" replace />;
 
   const ownerName = me?.profile?.display_name?.split(' ')[0] || 'You';
   const outOfScans = quota?.remaining === 0;
-  const maxEdge = longBill ? 2800 : 2000;
+  // Smaller photos upload and read faster; 1600 px still keeps receipt text sharp.
+  const maxEdge = longBill ? 2400 : 1600;
 
   async function upload(getImage: () => Promise<Blob>) {
     setError(null);
@@ -116,8 +125,15 @@ export function Scan() {
       return;
     }
     setBusy(true);
+    setStage('sending');
+    const timers: number[] = [];
     try {
       const image = await getImage();
+      // Keep the photo on screen while it's read (in memory only; never saved).
+      setStill({ url: URL.createObjectURL(image), fromCamera: cam === 'live' });
+      video.current?.pause();
+      timers.push(window.setTimeout(() => setStage('reading'), 900));
+      timers.push(window.setTimeout(() => setStage('long'), 12_000));
       const form = new FormData();
       form.append('image', image, 'receipt.jpg');
       const res = await api.upload<ScanResponse>('/v1/scans', form);
@@ -126,6 +142,8 @@ export function Scan() {
       start(newDraft(res.receipt, res.check, ownerName));
       navigate('/check');
     } catch (e) {
+      setStill(null);
+      void video.current?.play().catch(() => undefined);
       if (e instanceof ApiRequestError) {
         if (e.code === 'scan_limit_reached') setLimitOpen(true);
         else {
@@ -150,6 +168,7 @@ export function Scan() {
         setErrorCode('network');
       }
     } finally {
+      timers.forEach((t) => window.clearTimeout(t));
       setBusy(false);
       if (nativeCamera.current) nativeCamera.current.value = '';
       if (library.current) library.current.value = '';
@@ -184,7 +203,11 @@ export function Scan() {
   }
 
   const status = busy
-    ? 'Zeno is reading the receipt…'
+    ? stage === 'sending'
+      ? 'Sending the photo…'
+      : stage === 'reading'
+        ? 'Zeno is reading the receipt…'
+        : 'Still reading · long receipts take a little longer'
     : cam === 'live'
       ? 'Fit the receipt in the frame · hold steady'
       : cam === 'starting'
@@ -194,6 +217,13 @@ export function Scan() {
   return (
     <div className={`scan-cam${longBill ? ' is-long' : ''}${busy ? ' is-busy' : ''}`}>
       <video ref={video} className="scan-video" playsInline muted aria-hidden="true" />
+      {still && (
+        <img
+          className={`scan-still${still.fromCamera ? '' : ' is-file'}`}
+          src={still.url}
+          alt="The receipt photo being read"
+        />
+      )}
 
       <header className="scan-top">
         <div className="scan-bar">

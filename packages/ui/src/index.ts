@@ -28,6 +28,8 @@ export const ERROR_COPY: Record<string, string> = {
   cancel_subscription_first: 'Cancel your Plus subscription first, then delete your account.',
   billing_not_configured: 'Payments are not set up yet.',
   price_not_set: 'Plus isn’t on sale just yet. Please check back soon.',
+  lifetime_not_on_sale: 'Lifetime Plus isn’t on sale right now.',
+  already_lifetime: 'You already have lifetime Plus.',
   network: "You're offline. Check your connection and try again.",
   // Server set-up problems: the code shown with the message names the setting.
   invalid_token: 'Zeno couldn’t confirm your sign-in. Please try again shortly.',
@@ -51,3 +53,16 @@ export const ERROR_COPY: Record<string, string> = {
 export function errorMessage(code: string | undefined | null): string {
   return (code && ERROR_COPY[code]) || 'Something went wrong. Please try again.';
 }
+export {
+  DateField,
+  TimeField,
+  DateTimeField,
+  formatDateLabel,
+  formatTimeLabel,
+  todayIso,
+  isoToSgt,
+  sgtToIso,
+  type DateFieldProps,
+  type TimeFieldProps,
+  type DateTimeFieldProps,
+} from './datetime';

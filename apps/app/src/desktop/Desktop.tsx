@@ -1,5 +1,5 @@
 import { formatMoney } from '@zeno/core';
-import { ApiRequestError, Logo, errorMessage } from '@zeno/ui';
+import { ApiRequestError, DateField, Logo, errorMessage } from '@zeno/ui';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router';
 import { Icon, type IconName } from '../components/Icon';
@@ -589,29 +589,27 @@ export function Reports() {
         <section className="z-card z-stack">
           <h2 className="card-title">New report</h2>
           <div className="two-col">
-            <label className="z-field" htmlFor="r-from">
-              From
-              <input
+            <div className="z-field">
+              <label htmlFor="r-from">From</label>
+              <DateField
                 id="r-from"
-                type="date"
-                className="z-input"
+                label="Report from"
                 value={from}
                 max={to}
-                onChange={(e) => setFrom(e.target.value)}
+                onChange={(v) => v && setFrom(v)}
               />
-            </label>
-            <label className="z-field" htmlFor="r-to">
-              To
-              <input
+            </div>
+            <div className="z-field">
+              <label htmlFor="r-to">To</label>
+              <DateField
                 id="r-to"
-                type="date"
-                className="z-input"
+                label="Report to"
                 value={to}
                 min={from}
                 max={today}
-                onChange={(e) => setTo(e.target.value)}
+                onChange={(v) => v && setTo(v)}
               />
-            </label>
+            </div>
           </div>
           <div className="chip-row">
             <button type="button" className="z-btn z-btn--sm z-btn--ghost" onClick={() => preset(1)}>

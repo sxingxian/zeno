@@ -6,7 +6,7 @@ import {
   mfaState,
   type ThemePreference,
 } from '@zeno/ui';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { Icon, type IconName } from '../components/Icon';
 import { CodeBoxes } from '@zeno/ui';
@@ -24,7 +24,7 @@ import {
 } from '../lib/icon';
 import { api, supabase } from '../lib/clients';
 import { config } from '../lib/config';
-import { downloadBlob, formatDate, maskEmail } from '../lib/format';
+import { downloadBlob, formatDate, formatDateTime, maskEmail } from '../lib/format';
 import { priceLabel, usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
 
@@ -602,8 +602,12 @@ export function PlanSettings() {
   const [note, setNote] = useState<string | null>(null);
   const checkout = params.get('checkout');
   const plans = usePublicPlans();
+  // Whether Plus was already on before checkout (so a lifetime upgrade waits for lifetime).
+  const wasPaid = useRef(me?.tier === 'paid');
   const monthly = priceLabel(plans, 'monthly');
   const yearly = priceLabel(plans, 'yearly');
+  const lifetime = priceLabel(plans, 'lifetime');
+  const saleEnds = plans?.prices?.lifetime?.saleEndsAt ?? null;
 
   useEffect(() => {
     if (checkout !== 'success') return;
@@ -612,9 +616,11 @@ export function PlanSettings() {
     const t = window.setInterval(async () => {
       n += 1;
       const m = await refreshMe();
-      if (m?.tier === 'paid' || n >= 6) {
+      const done = m?.tier === 'paid' && (!wasPaid.current || !!m.entitlement?.lifetime);
+      if (done || n >= 8) {
         window.clearInterval(t);
-        if (m?.tier === 'paid') setNote('Welcome to Plus.');
+        if (done)
+          setNote(m?.entitlement?.lifetime ? 'Lifetime Plus is yours. Thank you!' : 'Welcome to Plus.');
       }
     }, 2500);
     return () => window.clearInterval(t);
@@ -639,6 +645,34 @@ export function PlanSettings() {
   const paid = me?.tier === 'paid';
   const ent = me?.entitlement;
   const source = ent?.source;
+  const isLifetime = paid && !!ent?.lifetime;
+  const saleNote = saleEnds ? `On sale until ${formatDateTime(saleEnds)}.` : 'On sale for a limited time.';
+
+  const lifetimeOffer = lifetime && !isLifetime && (
+    <section className="z-card z-stack lifetime-card" aria-labelledby="lifetime-h">
+      <div className="z-between">
+        <p className="z-eyebrow">Lifetime Plus</p>
+        <span className="z-chip z-chip--warn">Limited time</span>
+      </div>
+      <h2 id="lifetime-h" className="z-display big-title">
+        Pay once, <em>keep Plus for good.</em>
+      </h2>
+      <p className="z-muted small">
+        {lifetime} once, GST included. {saleNote}
+        {paid &&
+          source === 'stripe' &&
+          ' Your subscription stops renewing at the end of the period you’ve paid for.'}
+      </p>
+      <button
+        type="button"
+        className="z-btn z-btn--block"
+        onClick={() => go('/v1/billing/checkout', { interval: 'lifetime' })}
+        disabled={busy}
+      >
+        Get lifetime for {lifetime}
+      </button>
+    </section>
+  );
 
   return (
     <div className="screen">
@@ -656,7 +690,25 @@ export function PlanSettings() {
         )}
         <ErrorNote message={error} />
 
-        {paid ? (
+        {isLifetime ? (
+          <section className="z-card z-stack">
+            <div className="z-between">
+              <h2 className="z-display big-title">Plus</h2>
+              <span className="z-chip z-chip--good">Lifetime</span>
+            </div>
+            <p className="z-muted">Yours for good. Nothing renews and nothing to manage.</p>
+            {source === 'stripe' && (
+              <button
+                type="button"
+                className="z-btn z-btn--block z-btn--quiet"
+                onClick={() => go('/v1/billing/portal', {})}
+                disabled={busy}
+              >
+                Receipts and billing details
+              </button>
+            )}
+          </section>
+        ) : paid ? (
           <section className="z-card z-stack">
             <div className="z-between">
               <h2 className="z-display big-title">Plus</h2>
@@ -724,6 +776,8 @@ export function PlanSettings() {
             </p>
           </section>
         )}
+
+        {lifetimeOffer}
 
         <form
           className="z-card z-stack"

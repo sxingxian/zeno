@@ -94,4 +94,21 @@ select pg_temp.ok((public.admin_overview() ->> 'paid_test')::int = 1, 'test purc
 select pg_temp.ok((select value ->> 'mode' from public.app_settings where key = 'stripe_mode') = 'live', 'checkout starts in live mode');
 select pg_temp.ok((public.purge_expired() ->> 'bills')::int = 0, 'purge keeps recent bills');
 
+
+-- Lifetime Plus
+insert into public.promo_codes (code_hash, code_hint, label, kind, value)
+values ('hl', 'ZEN…', 'Forever', 'lifetime', 1), ('h2', 'ZEN…', 'Two months', 'months_free', 2);
+select pg_temp.ok((public.redeem_promo('00000000-0000-0000-0000-00000000000b', 'hl') ->> 'ok')::boolean, 'lifetime promo redeems');
+select pg_temp.ok((select lifetime and tier = 'paid' and current_period_end is null and source = 'promo'
+  from public.entitlements where user_id = '00000000-0000-0000-0000-00000000000b'), 'lifetime promo grants Plus with no end date');
+select pg_temp.ok((public.redeem_promo('00000000-0000-0000-0000-00000000000b', 'h2') ->> 'reason') = 'already_lifetime', 'lifetime members are not given months');
+select pg_temp.ok((select redeemed_count from public.promo_codes where code_hash = 'h2') = 0, 'a refused code is not used up');
+select pg_temp.ok((select current_period_end is null from public.entitlements where user_id = '00000000-0000-0000-0000-00000000000b'), 'lifetime keeps no end date');
+select pg_temp.ok((public.admin_overview() ->> 'lifetime')::int = 1, 'overview counts lifetime members');
+do $$ begin
+  update public.entitlements set tier = 'free' where user_id = '00000000-0000-0000-0000-00000000000b';
+  raise exception 'lifetime without paid tier accepted';
+exception when check_violation then raise notice 'ok - lifetime always means the paid tier';
+end $$;
+
 rollback;

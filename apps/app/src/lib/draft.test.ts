@@ -131,7 +131,8 @@ describe('share image text', () => {
       payerName: 'Alicia Tan',
       even: false,
     });
-    expect(text).toContain('Ben: 36.51');
+    expect(text).toContain('Ben: S$36.51');
+    expect(text).toContain('settle up with Alicia');
     expect(text).not.toContain('Tan');
   });
 });

@@ -13,7 +13,9 @@ const ROLE_HELP: Record<Role, string> = {
 
 export function StaffPage() {
   const { session } = useAdmin();
-  const [staff, setStaff] = useState<{ user_id: string; role: Role; created_at: string }[] | null>(null);
+  const [staff, setStaff] = useState<
+    { user_id: string; role: Role; created_at: string; email: string | null }[] | null
+  >(null);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('support');
   const [pending, setPending] = useState<null | { type: 'invite' } | { type: 'remove'; id: string }>(null);
@@ -22,7 +24,9 @@ export function StaffPage() {
 
   const load = () =>
     api
-      .get<{ staff: { user_id: string; role: Role; created_at: string }[] }>('/v1/admin/staff')
+      .get<{ staff: { user_id: string; role: Role; created_at: string; email: string | null }[] }>(
+        '/v1/admin/staff',
+      )
       .then((r) => setStaff(r.staff))
       .catch((e) => setError(apiError(e)));
   useEffect(() => {
@@ -62,8 +66,9 @@ export function StaffPage() {
               <tbody>
                 {staff.map((s) => (
                   <tr key={s.user_id}>
-                    <td className="z-mono small">
-                      {s.user_id.slice(0, 8)}…{s.user_id === session?.user.id ? ' (you)' : ''}
+                    <td>
+                      <span className="ident">{s.email ?? `${s.user_id.slice(0, 8)}…`}</span>
+                      {s.user_id === session?.user.id && <span className="sub">You</span>}
                     </td>
                     <td>{ROLE_LABEL[s.role]}</td>
                     <td>{fmtDate(s.created_at)}</td>
@@ -71,7 +76,7 @@ export function StaffPage() {
                       {s.user_id !== session?.user.id && (
                         <button
                           type="button"
-                          className="z-btn z-btn--sm z-btn--quiet"
+                          className="z-btn z-btn--xs z-btn--quiet"
                           onClick={() => setPending({ type: 'remove', id: s.user_id })}
                         >
                           Remove

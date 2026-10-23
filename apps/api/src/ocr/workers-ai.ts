@@ -124,6 +124,13 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+/**
+ * Some vision models reject JSON mode when an image is attached. Once that
+ * happens, this Worker instance stops asking, which saves a full round trip
+ * (often several seconds) on every later scan.
+ */
+const jsonModeRejected = new Set<string>();
+
 export class WorkersAiOcr implements OcrProvider {
   constructor(
     private readonly env: Env,
@@ -153,19 +160,25 @@ export class WorkersAiOcr implements OcrProvider {
 
     let raw: unknown = null;
     try {
-      try {
-        raw = extractJson(
-          await this.run(model, {
-            messages,
-            response_format: { type: 'json_schema', json_schema: RECEIPT_JSON_SCHEMA },
-            max_tokens: 2048,
-            temperature: 0,
-          }),
-        );
-      } catch (e) {
-        if ((e as Error).message === 'timeout') throw e;
-        // Some models reject JSON mode with images; ask for JSON in the prompt instead.
+      if (jsonModeRejected.has(model)) {
         raw = extractJson(await this.run(model, { messages, max_tokens: 2048, temperature: 0 }));
+      } else {
+        try {
+          raw = extractJson(
+            await this.run(model, {
+              messages,
+              response_format: { type: 'json_schema', json_schema: RECEIPT_JSON_SCHEMA },
+              max_tokens: 2048,
+              temperature: 0,
+            }),
+          );
+        } catch (e) {
+          const kind = classifyAiError(e);
+          // Only a refusal of JSON mode is worth retrying here; limits and timeouts are not.
+          if (kind !== 'ai_unavailable') throw e;
+          jsonModeRejected.add(model);
+          raw = extractJson(await this.run(model, { messages, max_tokens: 2048, temperature: 0 }));
+        }
       }
 
       let parsed = parseModelReceipt(raw);

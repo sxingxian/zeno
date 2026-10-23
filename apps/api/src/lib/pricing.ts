@@ -3,7 +3,7 @@ import type { Env } from '../env';
 import { ApiError } from './http';
 import { serviceClient } from './supabase';
 
-export type Period = 'monthly' | 'yearly';
+export type Period = 'monthly' | 'yearly' | 'lifetime';
 export type StripeMode = 'test' | 'live';
 
 export interface PlanPrice {
@@ -132,7 +132,8 @@ async function productFor(env: Env, stripe: Stripe, mode: StripeMode): Promise<s
 export async function syncPrice(env: Env, row: PlanPrice, mode: StripeMode): Promise<string> {
   const stripe = stripeClient(env, mode);
   const currentId = priceIdFor(row, mode);
-  const interval = row.period === 'monthly' ? 'month' : 'year';
+  // Lifetime is a one-time price; monthly and yearly recur.
+  const interval = row.period === 'monthly' ? 'month' : row.period === 'yearly' ? 'year' : null;
 
   if (currentId) {
     try {
@@ -141,7 +142,7 @@ export async function syncPrice(env: Env, row: PlanPrice, mode: StripeMode): Pro
         p.active &&
         p.unit_amount === row.amount_cents &&
         p.currency === row.currency.toLowerCase() &&
-        p.recurring?.interval === interval;
+        (interval ? p.recurring?.interval === interval : p.type === 'one_time');
       if (same) return p.id;
     } catch (e) {
       if (!(e instanceof Stripe.errors.StripeInvalidRequestError)) throw e;
@@ -154,7 +155,7 @@ export async function syncPrice(env: Env, row: PlanPrice, mode: StripeMode): Pro
       product,
       currency: row.currency.toLowerCase(),
       unit_amount: row.amount_cents,
-      recurring: { interval },
+      ...(interval ? { recurring: { interval } } : {}),
       tax_behavior: 'inclusive',
       nickname: `Zeno Plus ${row.period}`,
       metadata: { zeno_plan: 'plus', zeno_period: row.period },
@@ -175,9 +176,46 @@ export async function syncPrice(env: Env, row: PlanPrice, mode: StripeMode): Pro
   return created.id;
 }
 
-/** Public view of the prices: only those that can actually be bought right now. */
-export function publicPrices(rows: PlanPrice[]) {
+// ---- Lifetime sale window (set by an owner; enforced at checkout)
+
+export interface LifetimeSale {
+  startsAt: string;
+  /** null = open-ended until an owner closes it */
+  endsAt: string | null;
+}
+
+export async function lifetimeSale(env: Env): Promise<LifetimeSale | null> {
+  const { data, error } = await serviceClient(env)
+    .from('app_settings')
+    .select('value')
+    .eq('key', 'lifetime_sale')
+    .maybeSingle();
+  if (error) throw new ApiError(500, 'database_error');
+  const v = (data?.value ?? null) as { starts_at?: unknown; ends_at?: unknown } | null;
+  if (!v || typeof v.starts_at !== 'string' || Number.isNaN(Date.parse(v.starts_at))) return null;
+  const endsAt = typeof v.ends_at === 'string' && !Number.isNaN(Date.parse(v.ends_at)) ? v.ends_at : null;
+  return { startsAt: v.starts_at, endsAt };
+}
+
+export function saleOpen(sale: LifetimeSale | null, now = Date.now()): boolean {
+  if (!sale) return false;
+  if (Date.parse(sale.startsAt) > now) return false;
+  return !sale.endsAt || Date.parse(sale.endsAt) > now;
+}
+
+/**
+ * Public view of the prices: only those that can actually be bought right now.
+ * Lifetime appears only while its sale window is open (with when it ends).
+ */
+export function publicPrices(rows: PlanPrice[], sale: LifetimeSale | null = null, now = Date.now()) {
   return Object.fromEntries(
-    rows.map((r) => [r.period, { amountCents: r.amount_cents, currency: r.currency }]),
+    rows
+      .filter((r) => r.period !== 'lifetime' || saleOpen(sale, now))
+      .map((r) => [
+        r.period,
+        r.period === 'lifetime'
+          ? { amountCents: r.amount_cents, currency: r.currency, saleEndsAt: sale?.endsAt ?? null }
+          : { amountCents: r.amount_cents, currency: r.currency },
+      ]),
   );
 }

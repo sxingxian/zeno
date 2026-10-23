@@ -7,7 +7,9 @@ import { ApiError, badRequest, parseJson } from '../lib/http';
 import { burst } from '../lib/limits';
 import {
   configuredModes,
+  lifetimeSale,
   loadPrices,
+  saleOpen,
   modeForUser,
   priceIdFor,
   stripeClient,
@@ -30,6 +32,18 @@ const STATUS_MAP: Record<string, 'active' | 'trialing' | 'past_due' | 'canceled'
 };
 
 const LIVE = new Set(['active', 'trialing', 'past_due']);
+
+/**
+ * Checkout sessions last up to 24 hours; when the sale ends sooner, the
+ * session expires with it (Stripe needs at least 30 minutes).
+ */
+function saleEndsSoon(sale: { endsAt: string | null } | null): { expires_at?: number } {
+  if (!sale?.endsAt) return {};
+  const end = Math.floor(Date.parse(sale.endsAt) / 1000);
+  const now = Math.floor(Date.now() / 1000);
+  if (end - now >= 24 * 3600) return {};
+  return { expires_at: Math.max(end, now + 31 * 60) };
+}
 const customerColumn = (mode: StripeMode) =>
   mode === 'test' ? 'stripe_customer_id_test' : 'stripe_customer_id';
 
@@ -47,10 +61,12 @@ export async function syncSubscription(env: Env, sub: Stripe.Subscription, mode:
   const svc = serviceClient(env);
   const { data: current, error: readErr } = await svc
     .from('entitlements')
-    .select('source, status, stripe_subscription_id')
+    .select('source, status, stripe_subscription_id, lifetime')
     .eq('user_id', userId)
     .maybeSingle();
   if (readErr) throw new ApiError(500, 'database_error');
+  // Lifetime members keep Plus whatever happens to an old subscription.
+  if (current?.lifetime) return;
   const currentLive = !!current && LIVE.has(current.status);
   if (!live && currentLive) {
     if (current.source !== 'stripe') return; // keep a staff or promo grant
@@ -75,6 +91,80 @@ export async function syncSubscription(env: Env, sub: Stripe.Subscription, mode:
   if (error) throw new ApiError(500, 'database_error');
 }
 
+/**
+ * After someone gets lifetime, stop any subscription renewing so they're not
+ * charged twice. It runs to the end of the period already paid for.
+ */
+export async function stopRenewal(env: Env, userId: string): Promise<void> {
+  const { data } = await serviceClient(env)
+    .from('entitlements')
+    .select('stripe_subscription_id, stripe_mode')
+    .eq('user_id', userId)
+    .maybeSingle();
+  const subId = data?.stripe_subscription_id;
+  if (!subId) return;
+  const mode: StripeMode = data.stripe_mode === 'test' ? 'test' : 'live';
+  if (!stripeKey(env, mode)) return;
+  try {
+    const stripe = stripeClient(env, mode);
+    const sub = await stripe.subscriptions.retrieve(subId);
+    if (LIVE.has(STATUS_MAP[sub.status] ?? 'expired') && !sub.cancel_at_period_end) {
+      await stripe.subscriptions.update(subId, {
+        cancel_at_period_end: true,
+        metadata: { ...sub.metadata, zeno_note: 'replaced by lifetime' },
+      });
+    }
+  } catch (e) {
+    // Lifetime stands either way; the owner can cancel by hand from Stripe.
+    console.error('stop renewal failed', subId, (e as Error).message);
+  }
+}
+
+/** Grant lifetime for a paid one-time Checkout session (idempotent). */
+async function grantLifetime(env: Env, s: Stripe.Checkout.Session, mode: StripeMode): Promise<void> {
+  const userId = s.metadata?.zeno_user_id ?? s.client_reference_id;
+  if (!userId || s.metadata?.zeno_kind !== 'lifetime' || s.payment_status !== 'paid') return;
+  const ref = typeof s.payment_intent === 'string' ? s.payment_intent : (s.payment_intent?.id ?? s.id);
+  const customer = typeof s.customer === 'string' ? s.customer : (s.customer?.id ?? null);
+  const { error } = await serviceClient(env)
+    .from('entitlements')
+    .upsert(
+      {
+        user_id: userId,
+        tier: 'paid',
+        source: 'stripe',
+        status: 'active',
+        current_period_end: null,
+        lifetime: true,
+        lifetime_payment_ref: ref,
+        stripe_mode: mode,
+        ...(customer ? { [customerColumn(mode)]: customer } : {}),
+      },
+      { onConflict: 'user_id' },
+    );
+  if (error) throw new ApiError(500, 'database_error');
+  await stopRenewal(env, userId);
+}
+
+/** A fully refunded lifetime purchase takes lifetime away again. */
+async function revokeLifetime(env: Env, charge: Stripe.Charge): Promise<void> {
+  if (!charge.refunded) return; // partial refunds keep lifetime
+  const ref = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
+  if (!ref) return;
+  const { error } = await serviceClient(env)
+    .from('entitlements')
+    .update({
+      lifetime: false,
+      lifetime_payment_ref: null,
+      tier: 'free',
+      status: 'canceled',
+      current_period_end: null,
+    })
+    .eq('lifetime_payment_ref', ref)
+    .eq('lifetime', true);
+  if (error) throw new ApiError(500, 'database_error');
+}
+
 export function billingRoutes() {
   const app = new Hono<AppEnv>();
 
@@ -82,7 +172,13 @@ export function billingRoutes() {
   app.post('/checkout', requireUser(), burst('SENSITIVE_BURST'), async (c) => {
     const user = c.get('user');
     await assertMfa(c.env, user);
-    const { interval } = await parseJson(c, z.object({ interval: z.enum(['monthly', 'yearly']) }));
+    const { interval } = await parseJson(
+      c,
+      z.object({ interval: z.enum(['monthly', 'yearly', 'lifetime']) }),
+    );
+    const lifetime = interval === 'lifetime';
+    // The sale window is checked here, not just hidden in the app.
+    if (lifetime && !saleOpen(await lifetimeSale(c.env))) throw badRequest('lifetime_not_on_sale');
     const mode = await modeForUser(c.env, user.id);
     if (!stripeKey(c.env, mode)) throw new ApiError(503, 'billing_not_configured');
     // The price is set by an owner in the admin portal and mirrored to Stripe.
@@ -93,10 +189,13 @@ export function billingRoutes() {
     const svc = serviceClient(c.env);
     const { data: ent } = await svc
       .from('entitlements')
-      .select('stripe_customer_id, stripe_customer_id_test, stripe_subscription_id, tier, status')
+      .select('stripe_customer_id, stripe_customer_id_test, stripe_subscription_id, tier, status, lifetime')
       .eq('user_id', user.id)
       .maybeSingle();
-    if (ent?.stripe_subscription_id && LIVE.has(ent.status)) throw badRequest('already_subscribed');
+    if (ent?.lifetime) throw badRequest('already_lifetime');
+    // Subscribers may still move to lifetime (their subscription then stops renewing).
+    if (!lifetime && ent?.stripe_subscription_id && LIVE.has(ent.status))
+      throw badRequest('already_subscribed');
 
     const stripe = stripeClient(c.env, mode);
     let customer: string | null =
@@ -120,6 +219,27 @@ export function billingRoutes() {
         .from('entitlements')
         .upsert({ user_id: user.id, [customerColumn(mode)]: customer }, { onConflict: 'user_id' });
     }
+    const back = {
+      success_url: `${c.env.APP_ORIGIN}/settings/plan?checkout=success`,
+      cancel_url: `${c.env.APP_ORIGIN}/settings/plan?checkout=cancelled`,
+    };
+    if (lifetime) {
+      const meta = { zeno_user_id: user.id, zeno_mode: mode, zeno_kind: 'lifetime' };
+      const session = await stripe.checkout.sessions.create({
+        mode: 'payment',
+        customer,
+        line_items: [{ price, quantity: 1 }],
+        allow_promotion_codes: true,
+        client_reference_id: user.id,
+        metadata: meta,
+        payment_intent_data: { metadata: meta },
+        invoice_creation: { enabled: true },
+        // Checkout itself refuses payment once the window has closed.
+        ...saleEndsSoon(await lifetimeSale(c.env)),
+        ...back,
+      });
+      return c.json({ url: session.url });
+    }
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
       customer,
@@ -127,8 +247,7 @@ export function billingRoutes() {
       allow_promotion_codes: true,
       client_reference_id: user.id,
       subscription_data: { metadata: { zeno_user_id: user.id, zeno_mode: mode } },
-      success_url: `${c.env.APP_ORIGIN}/settings/plan?checkout=success`,
-      cancel_url: `${c.env.APP_ORIGIN}/settings/plan?checkout=cancelled`,
+      ...back,
     });
     return c.json({ url: session.url });
   });
@@ -205,9 +324,18 @@ export function stripeWebhook() {
         const s = event.data.object;
         if (s.mode === 'subscription' && typeof s.subscription === 'string') {
           await syncSubscription(c.env, await stripe.subscriptions.retrieve(s.subscription), mode);
+        } else if (s.mode === 'payment') {
+          await grantLifetime(c.env, s, mode);
         }
         break;
       }
+      // Bank transfers and PayNow can confirm later than the session completes.
+      case 'checkout.session.async_payment_succeeded':
+        await grantLifetime(c.env, event.data.object, mode);
+        break;
+      case 'charge.refunded':
+        await revokeLifetime(c.env, event.data.object);
+        break;
       case 'customer.subscription.created':
       case 'customer.subscription.updated':
       case 'customer.subscription.deleted':
