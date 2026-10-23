@@ -143,8 +143,8 @@ const faqs: { q: string; a: string; link?: boolean }[] = [
           <HeroTitle client:load />
         </div>
         <p class="hero-copy" data-reveal>
-          Snap any receipt. Zeno reads every line, shares the GST, service charge and discounts by what each
-          person ordered, and sends everyone their part.
+          Snap any receipt. Zeno reads every line, shares the <span data-tax>GST</span>, service charge and
+          discounts by what each person ordered, and sends everyone their part.
         </p>
         <div class="hero-ctas" data-reveal>
           <a class="btn btn--ink" href={`${APP_URL}/scan`}>Scan your first receipt</a>
@@ -381,7 +381,7 @@ const faqs: { q: string; a: string; link?: boolean }[] = [
         <h2 id="fair-title" class="serif section-title">Even splits aren't <em>fair</em> splits.</h2>
         <p class="section-copy">
           Ben only had chicken rice. Why should he pay for the grilled fish? Zeno shares every item, the 10%
-          discount, the service charge and the GST by what each person actually ordered.
+          discount, the service charge and the <span data-tax>GST</span> by what each person actually ordered.
         </p>
         <div class="seg fair-seg" role="group" aria-label="Compare" data-fair-toggle>
           <button type="button" aria-pressed="false" data-mode="even">Split evenly</button>

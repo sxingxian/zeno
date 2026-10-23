@@ -27,6 +27,7 @@ import { config } from '../lib/config';
 import { downloadBlob, formatDate, formatDateTime, maskEmail } from '../lib/format';
 import { priceLabel, usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
+import { priceTaxNote, useCountry, useTaxName } from '../lib/tax';
 
 function apiError(e: unknown): string {
   return errorMessage(e instanceof ApiRequestError ? e.code : 'network');
@@ -607,6 +608,8 @@ export function PlanSettings() {
   const monthly = priceLabel(plans, 'monthly');
   const yearly = priceLabel(plans, 'yearly');
   const lifetime = priceLabel(plans, 'lifetime');
+  const country = useCountry();
+  const taxNote = priceTaxNote(useTaxName(), country);
   const saleEnds = plans?.prices?.lifetime?.saleEndsAt ?? null;
 
   useEffect(() => {
@@ -658,7 +661,7 @@ export function PlanSettings() {
         Pay once, <em>keep Plus for good.</em>
       </h2>
       <p className="z-muted small">
-        {lifetime} once, GST included. {saleNote}
+        {lifetime} once, {taxNote}. {saleNote}
         {paid &&
           source === 'stripe' &&
           ' Your subscription stops renewing at the end of the period you’ve paid for.'}
@@ -772,7 +775,7 @@ export function PlanSettings() {
             <p className="z-muted tiny">
               {plans && !monthly && !yearly
                 ? 'Plus isn’t on sale just yet. Please check back soon.'
-                : 'Prices include GST. You pay on Stripe’s secure checkout page. Cancel any time.'}
+                : `Prices are in S$, ${taxNote}. You pay on Stripe’s secure checkout page. Cancel any time.`}
             </p>
           </section>
         )}

@@ -747,6 +747,7 @@ describe('plus pricing', () => {
     routes['GET /rest/v1/app_settings'] = () => ({ value: 90 });
     const pub = await createApp().request('/v1/public/plans', {}, env(), ctx);
     expect(await pub.json()).toEqual({
+      country: null,
       pwa: { guest: { max: 3, period: 'month' } },
       prices: { yearly: { amountCents: 4800, currency: 'SGD' } },
       historyDaysFree: 90,

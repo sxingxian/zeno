@@ -11,6 +11,8 @@ import { usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
 import type { MyBill, Quota } from '../lib/types';
 import { quotaText } from './Scan';
+import { useCountry } from '../lib/tax';
+import { receiptTaxName } from '@zeno/core';
 
 interface Row {
   id: string;
@@ -39,6 +41,7 @@ const OTHER = { icon: 'receipt' as IconName, tint: 'var(--z-p6-tint)' };
 export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
   const { ready, session, signedIn, isGuest, me } = useSession();
   const plans = usePublicPlans();
+  const country = useCountry();
   const [bills, setBills] = useState<MyBill[] | null>(null);
   const [local, setLocal] = useState<LocalBill[] | null>(null);
   const [quota, setQuota] = useState<Quota | null>(null);
@@ -231,7 +234,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
               </span>
             </div>
             <p className="z-muted small">
-              Your items plus your part of the fees and GST.{' '}
+              Your items plus your part of the fees and {receiptTaxName(b.currency, country)}.{' '}
               <Link to={`/bills/${b.bill_id}`}>See the bill</Link>. Accept to keep it in your history; only
               your share counts toward your spending.
             </p>

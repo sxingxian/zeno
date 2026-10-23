@@ -149,8 +149,11 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
     ]);
     if (limits.error) throw new ApiError(503, 'unavailable');
     const days = Number(history.data?.value);
-    c.header('Cache-Control', 'public, max-age=300');
+    // Visitor's country from Cloudflare, so pages can use the local name for tax (GST, VAT…).
+    const cc = String((c.req.raw as Request & { cf?: { country?: string } }).cf?.country ?? '');
+    c.header('Cache-Control', 'private, max-age=300');
     return c.json({
+      country: /^[A-Z]{2}$/.test(cc) && cc !== 'XX' && cc !== 'T1' ? cc : null,
       pwa: Object.fromEntries(
         (limits.data ?? []).map((r) => [r.tier, { max: r.max_scans, period: r.period }]),
       ),

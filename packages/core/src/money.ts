@@ -56,6 +56,11 @@ export function formatMoney(cents: Cents, currency = 'SGD', opts: { symbol?: boo
   return `${sign}${symbol}${grouped}${fraction}`;
 }
 
+/** The currency's symbol, e.g. "S$", "£", or the code when there isn't one. */
+export function currencySymbol(currency = 'SGD'): string {
+  return (SYMBOLS[currency.toUpperCase()] ?? currency.toUpperCase()).trim();
+}
+
 /** Plain amount without symbol, e.g. "12.30" (used on receipts and share images). */
 export function formatAmount(cents: Cents, currency = 'SGD'): string {
   return formatMoney(cents, currency, { symbol: false });

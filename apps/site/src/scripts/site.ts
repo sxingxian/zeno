@@ -2,6 +2,7 @@ import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
 import { API_URL } from '../data/site';
+import { taxName } from '@zeno/core';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -159,6 +160,7 @@ if (persons.length) setMode('fair');
 
 // ---- Plans: prices and allowances come from the admin portal (via the API)
 type Plans = {
+  country?: string | null;
   pwa?: Record<string, { max: number | null; period: string }>;
   prices?: Partial<Record<'monthly' | 'yearly', { amountCents: number; currency: string }>> & {
     lifetime?: { amountCents: number; currency: string; saleEndsAt: string | null };
@@ -200,6 +202,13 @@ if (limitEls.length || priceEl) {
     .then((r) => (r.ok ? (r.json() as Promise<Plans>) : null))
     .then((d) => {
       if (!d) return;
+      // The connection's country (Cloudflare) beats the browser's guess.
+      if (d.country) {
+        const name = taxName(d.country);
+        document.querySelectorAll<HTMLElement>('[data-tax]').forEach((el) => {
+          if (el.textContent !== name) el.textContent = name;
+        });
+      }
       limitEls.forEach((el) => {
         const l = d.pwa?.[el.dataset.limit ?? ''];
         if (!l) return;

@@ -7,6 +7,7 @@ import { api } from '../lib/clients';
 import { computeShares, useDraft, type Draft } from '../lib/draft';
 import { useSession } from '../lib/session';
 import type { Person } from '../lib/types';
+import { useReceiptTax } from '../lib/tax';
 
 const MAX_PEOPLE = 30;
 
@@ -16,6 +17,7 @@ export function Split() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const result = useMemo(() => (draft ? computeShares(draft) : null), [draft]);
+  const tax = useReceiptTax(draft?.receipt.currency).name;
   if (!draft || !result) return <Navigate to="/scan" replace />;
 
   const cur = draft.receipt.currency;
@@ -193,7 +195,7 @@ export function Split() {
         <p className="z-muted tiny">
           Total {formatMoney(draft.receipt.totalCents, cur)}
           {draft.mode === 'items'
-            ? ' · discount, service charge and GST shared in proportion to each person’s items.'
+            ? ` · discount, service charge and ${tax} shared in proportion to each person’s items.`
             : ''}
         </p>
         <button

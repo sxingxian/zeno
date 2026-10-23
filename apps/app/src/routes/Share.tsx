@@ -12,6 +12,7 @@ import { saveLocalBill } from '../lib/guest-store';
 import { useSession } from '../lib/session';
 import { renderShareImage, shareText, type ShareImageInput, type ShareSize } from '../lib/share-image';
 import type { BillDetail } from '../lib/types';
+import { useReceiptTax } from '../lib/tax';
 
 function fileName(d: Draft): string {
   const base = (d.receipt.merchant ?? 'bill')
@@ -68,6 +69,7 @@ export function Share() {
   const [preview, setPreview] = useState<{ url: string; blob: Blob } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const tax = useReceiptTax(draft?.receipt.currency).name;
 
   const input = useMemo<ShareImageInput | null>(() => {
     if (!draft) return null;
@@ -81,8 +83,9 @@ export function Share() {
       payerName: draft.people[draft.payerIndex]?.name ?? null,
       even: draft.mode === 'even',
       title: mealTitle(draft),
+      feesLabel: `Discount, service & ${tax}`,
     };
-  }, [draft]);
+  }, [draft, tax]);
 
   useEffect(() => {
     if (!input) return;

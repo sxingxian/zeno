@@ -167,6 +167,9 @@ importers:
       '@gsap/react':
         specifier: 2.1.2
         version: 2.1.2(gsap@3.15.0)(react@19.3.1)
+      '@zeno/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@zeno/tokens':
         specifier: workspace:*
         version: link:../../packages/tokens

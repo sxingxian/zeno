@@ -1,6 +1,7 @@
 import type { Adjustment, AdjustmentKind, ParsedReceipt, ReceiptItem } from '@zeno/core';
-import { checkArithmetic, formatMoney, LIMITS, sum } from '@zeno/core';
+import { checkArithmetic, currencySymbol, formatMoney, LIMITS, sum } from '@zeno/core';
 import { DateField, TimeField, todayIso } from '@zeno/ui';
+import { useReceiptTax } from '../lib/tax';
 import { useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
@@ -9,15 +10,16 @@ import { FlowHeader, Sheet } from '../components/ui';
 import { useDraft } from '../lib/draft';
 import { CATEGORIES } from '../lib/format';
 
-const KIND_LABEL: Record<AdjustmentKind, string> = {
+/** Charge names; tax uses its local name (GST, VAT, SST, sales tax…). */
+const kindLabels = (tax: string): Record<AdjustmentKind, string> => ({
   discount: 'Discount',
   service: 'Service charge',
-  tax: 'GST',
+  tax,
   rounding: 'Rounding',
   other: 'Other',
-};
+});
 
-/** What a percentage applies to: discounts on items; service after discounts; GST after service. */
+/** What a percentage applies to: discounts on items; service after discounts; tax after service. */
 function baseFor(kind: AdjustmentKind, r: ParsedReceipt, exclude: number): number {
   const items = sum(r.items.map((i) => i.totalCents));
   const of = (k: AdjustmentKind) =>
@@ -28,7 +30,7 @@ function baseFor(kind: AdjustmentKind, r: ParsedReceipt, exclude: number): numbe
   return items;
 }
 
-/** After items change, percentage charges follow: discounts, then service, then GST. */
+/** After items change, percentage charges follow: discounts, then service, then tax. */
 function withRates(rc: ParsedReceipt): ParsedReceipt {
   let out = rc;
   for (const kind of ['discount', 'service', 'tax'] as const) {
@@ -49,6 +51,7 @@ export function Check() {
   const navigate = useNavigate();
   const [itemEdit, setItemEdit] = useState<number | null>(null);
   const [adjEdit, setAdjEdit] = useState<number | null>(null);
+  const KIND_LABEL = kindLabels(useReceiptTax(draft?.receipt.currency).label);
 
   const check = useMemo(() => (draft ? checkArithmetic(draft.receipt) : null), [draft]);
   if (!draft || !check) return <Navigate to="/scan" replace />;
@@ -451,6 +454,7 @@ function AdjustmentSheet({
   onSave: (a: Adjustment) => void;
   onDelete: () => void;
 }) {
+  const KIND_LABEL = kindLabels(useReceiptTax(currency).label);
   return (
     <Sheet open={!!adj} onClose={onClose} title={adj ? KIND_LABEL[adj.kind] : 'Charge'}>
       {adj && (
@@ -480,6 +484,7 @@ function AdjustmentForm({
   onSave: (a: Adjustment) => void;
   onDelete: () => void;
 }) {
+  const KIND_LABEL = kindLabels(useReceiptTax(currency).label);
   const [kind, setKind] = useState<AdjustmentKind>(adj.kind);
   const [label, setLabel] = useState(adj.label);
   const [mode, setMode] = useState<'pct' | 'amt'>(
@@ -608,7 +613,7 @@ function discountLabel(a: Adjustment | null): string {
 }
 
 /**
- * Discounts, service charge, GST and tip edited in place, as in the mockup.
+ * Discounts, service charge, tax and tip edited in place, as in the mockup.
  * Each standard row binds to the first charge of its kind (created when a
  * value is entered, removed when cleared). Anything else on the receipt
  * (rounding, extra charges) is listed below with its own editor.
@@ -625,6 +630,7 @@ function FeesCard({
   onAddOther: () => void;
 }) {
   const cur = r.currency;
+  const taxLabel = useReceiptTax(cur).label;
   const find = (pred: (a: Adjustment) => boolean) => r.adjustments.findIndex(pred);
   const idx = {
     discount: find((a) => a.kind === 'discount'),
@@ -661,7 +667,7 @@ function FeesCard({
     if (!Number.isFinite(rate)) return;
     const base = baseFor(kind, r, i);
     const amount = Math.round((base * rate) / 100);
-    const fallback = kind === 'discount' ? 'Discount' : kind === 'service' ? 'Service charge' : 'GST';
+    const fallback = kind === 'discount' ? 'Discount' : kind === 'service' ? 'Service charge' : taxLabel;
     const prev = i >= 0 ? stripRate(r.adjustments[i]!.label) : '';
     put(i, {
       kind,
@@ -694,7 +700,7 @@ function FeesCard({
               %
             </button>
             <button type="button" aria-pressed={discMode === 'amt'} onClick={() => setDiscMode('amt')}>
-              S$
+              {currencySymbol(cur)}
             </button>
           </div>
           {discMode === 'pct' ? (
@@ -737,7 +743,8 @@ function FeesCard({
         </div>
 
         <label htmlFor="fee-gst">
-          GST<span>On subtotal + service charge</span>
+          {taxLabel}
+          <span>On subtotal + service charge</span>
         </label>
         <div className="fee-input">
           <RateInput id="fee-gst" value={rateText(idx.tax)} onChange={(t) => setRate('tax', idx.tax, t)} />
@@ -746,7 +753,7 @@ function FeesCard({
 
         <label htmlFor="fee-tip">Tip</label>
         <div className="fee-input">
-          <span className="unit">S$</span>
+          <span className="unit">{currencySymbol(cur)}</span>
           <MoneyInput
             id="fee-tip"
             cents={idx.tip >= 0 ? r.adjustments[idx.tip]!.amountCents : 0}
@@ -763,7 +770,7 @@ function FeesCard({
         <ul className="plain-list item-rows other-fees">
           {others.map(({ a, i }) => (
             <li key={i} className="item-row">
-              <span className="item-name">{a.label || KIND_LABEL[a.kind]}</span>
+              <span className="item-name">{a.label || kindLabels(taxLabel)[a.kind]}</span>
               <span className={`price ${a.amountCents < 0 ? 'good-ink' : ''}`}>
                 {formatMoney(a.amountCents, cur)}
               </span>

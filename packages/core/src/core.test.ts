@@ -95,3 +95,18 @@ describe('limit windows (Singapore time)', () => {
     expect(periodEnd('week', at)).toBe('2026-10-26');
   });
 });
+
+describe('tax names', () => {
+  it('uses the local name for sales tax', async () => {
+    const { taxName, taxLabel, receiptTaxName } = await import('./tax');
+    expect(taxName('SG')).toBe('GST');
+    expect(taxName('gb')).toBe('VAT');
+    expect(taxName('MY')).toBe('SST');
+    expect(taxLabel(taxName('US'))).toBe('Sales tax');
+    expect(taxName('HK')).toBe('tax');
+    expect(taxName(null)).toBe('tax');
+    // A receipt's own currency wins over where the person is.
+    expect(receiptTaxName('JPY', 'SG')).toBe('consumption tax');
+    expect(receiptTaxName(null, 'DE')).toBe('VAT');
+  });
+});

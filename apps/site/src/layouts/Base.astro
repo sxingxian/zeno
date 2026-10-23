@@ -8,9 +8,11 @@ interface Props {
   description?: string;
   path?: string;
 }
+import { TAX_BY_COUNTRY, TAX_ZONES } from '@zeno/core';
+
 const {
   title = 'Zeno — split the bill, item by item',
-  description = 'Snap a receipt and Zeno splits it fairly: every item, discount, service charge and GST shared by what each person ordered.',
+  description = 'Snap a receipt and Zeno splits it fairly: every item, discount, service charge and tax shared by what each person ordered.',
   path = '/',
 } = Astro.props;
 const url = new URL(path, Astro.site).toString();
@@ -48,7 +50,13 @@ const url = new URL(path, Astro.site).toString();
         } catch (e) {}
       })();
     </script>
-    <noscript><style>.split-parent{visibility:visible!important}</style></noscript>
+    <noscript
+      ><style>
+        .split-parent {
+          visibility: visible !important;
+        }
+      </style></noscript
+    >
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -57,6 +65,26 @@ const url = new URL(path, Astro.site).toString();
       <slot />
     </main>
     <Footer />
+    <script is:inline define:vars={{ taxes: TAX_BY_COUNTRY, zones: TAX_ZONES }}>
+      // Local name for tax (GST, VAT, sales tax…) from the browser's time zone, before
+      // first paint. site.ts corrects it if the API sees a different country. Hash-allowed.
+      (function () {
+        var els = document.querySelectorAll('[data-tax]');
+        if (!els.length) return;
+        var cc = null;
+        try {
+          var tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+          cc = zones[tz] || (/^Australia\//.test(tz) ? 'AU' : /^Europe\//.test(tz) ? 'FR' : null);
+        } catch (e) {}
+        if (!cc) {
+          var m = /-([A-Za-z]{2})(?:-|$)/.exec(navigator.language || '');
+          cc = m ? m[1].toUpperCase() : null;
+        }
+        if (!cc) return;
+        var name = taxes[cc] || 'tax';
+        for (var i = 0; i < els.length; i++) els[i].textContent = name;
+      })();
+    </script>
     <script>
       import '../scripts/site';
     </script>
