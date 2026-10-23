@@ -5,7 +5,16 @@
  */
 
 import { animate, cubicBezier, useInView } from 'motion/react';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 
 type Easing = 'easeOut' | 'linear' | 'expo' | 'spring';
 
@@ -67,7 +76,7 @@ const UNITS: [number, string][] = [
   [1e12, 'T'],
   [1e9, 'B'],
   [1e6, 'M'],
-  [1e3, 'K']
+  [1e3, 'K'],
 ];
 const SLOT_STYLE: CSSProperties = { display: 'inline-block', height: `${CELL}em`, lineHeight: `${CELL}em` };
 const SR_ONLY: CSSProperties = {
@@ -79,7 +88,7 @@ const SR_ONLY: CSSProperties = {
   overflow: 'hidden',
   clip: 'rect(0, 0, 0, 0)',
   whiteSpace: 'nowrap',
-  border: 0
+  border: 0,
 };
 
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
@@ -97,16 +106,18 @@ const makeSpring = (overshoot: number) => {
   const damped = Math.PI / 0.52;
   const natural = damped / Math.sqrt(1 - zeta * zeta);
   const raw = (t: number) =>
-    1 - Math.exp(-zeta * natural * t) * (Math.cos(damped * t) + ((zeta * natural) / damped) * Math.sin(damped * t));
+    1 -
+    Math.exp(-zeta * natural * t) *
+      (Math.cos(damped * t) + ((zeta * natural) / damped) * Math.sin(damped * t));
   const residual = 1 - raw(1);
   return (t: number) => (t >= 1 ? 1 : raw(t) + residual * t * t * t);
 };
 
 const EASINGS: Record<Easing, (t: number) => number> = {
-  linear: t => t,
+  linear: (t) => t,
   easeOut: cubicBezier(0.33, 1, 0.68, 1),
-  expo: t => (t >= 1 ? 1 : (1 - Math.pow(2, -10 * t)) / (1 - Math.pow(2, -10))),
-  spring: makeSpring(0.06)
+  expo: (t) => (t >= 1 ? 1 : (1 - Math.pow(2, -10 * t)) / (1 - Math.pow(2, -10))),
+  spring: makeSpring(0.06),
 };
 
 const getDecimalPlaces = (num: number): number => {
@@ -139,7 +150,8 @@ const splitNumber = (value: number, digits: number, size: number) => {
   return { negative: value < 0 && Number(fixed) !== 0, int, frac };
 };
 
-const group = (int: string, separator: string) => (separator ? int.replace(/\B(?=(\d{3})+(?!\d))/g, separator) : int);
+const group = (int: string, separator: string) =>
+  separator ? int.replace(/\B(?=(\d{3})+(?!\d))/g, separator) : int;
 
 const buildRoll = (
   a: number,
@@ -149,8 +161,8 @@ const buildRoll = (
     compact,
     decimals,
     places,
-    separator
-  }: { compact: boolean; decimals: number | undefined; places: number; separator: string }
+    separator,
+  }: { compact: boolean; decimals: number | undefined; places: number; separator: string },
 ): Roll => {
   const { size, label, digits } = scaleFor(b, compact, decimals, places);
   const pa = splitNumber(a, digits, size);
@@ -176,7 +188,7 @@ const buildRoll = (
       to: end ?? 0,
       enter: start === null,
       leave: end === null,
-      delta: 0
+      delta: 0,
     };
     slots.push(column);
     columns.push(column);
@@ -213,7 +225,7 @@ export default function CountUp({
   trigger = 'view',
   replayOnHover = false,
   onStart,
-  onEnd
+  onEnd,
 }: CountUpProps) {
   const ref = useRef<HTMLSpanElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
@@ -238,7 +250,7 @@ export default function CountUp({
       const body = `${parts.negative ? '-' : ''}${group(parts.int, separator)}${parts.frac ? `.${parts.frac}` : ''}`;
       return `${prefix}${body}${label}${suffix}`;
     },
-    [compact, decimals, places, separator, prefix, suffix]
+    [compact, decimals, places, separator, prefix, suffix],
   );
 
   const model = useMemo(() => {
@@ -260,7 +272,7 @@ export default function CountUp({
       mode,
       easing,
       duration: Math.max(0, duration),
-      delay
+      delay,
     };
   });
 
@@ -274,12 +286,12 @@ export default function CountUp({
   useEffect(() => {
     if (!active || !startWhen) return;
     startedRef.current = true;
-    setPlay(previous => ({
+    setPlay((previous) => ({
       id: (previous?.id || 0) + 1,
       from: valueRef.current,
       to: endValue,
       spin: false,
-      wait: true
+      wait: true,
     }));
   }, [active, startWhen, endValue]);
 
@@ -297,7 +309,7 @@ export default function CountUp({
       const cell = CELL * fontSize;
       const stagger = layout.length > 1 ? Math.min(STAGGER, (total * 0.4) / (layout.length - 1)) : 0;
       const span = Math.max(0.001, total - stagger * (layout.length - 1));
-      const columns = layout.map(column => {
+      const columns = layout.map((column) => {
         const box = slotRefs.current[column.slot];
         const strip = box?.firstChild as HTMLSpanElement | null;
         return {
@@ -305,7 +317,9 @@ export default function CountUp({
           box,
           strip,
           blur: filterRefs.current[column.index],
-          cells: strip ? Array.from(strip.childNodes, node => node.firstChild) : ([] as (ChildNode | null)[]),
+          cells: strip
+            ? Array.from(strip.childNodes, (node) => node.firstChild)
+            : ([] as (ChildNode | null)[]),
           width: box ? box.scrollWidth : 0,
           ease:
             live.easing === 'spring'
@@ -313,18 +327,23 @@ export default function CountUp({
               : ease,
           base: Math.floor(column.from),
           sigma: 0,
-          presence: column.enter ? 0 : 1
+          presence: column.enter ? 0 : 1,
         };
       });
       const marks = slots
         .map((slot, index) => ({ ...slot, node: slotRefs.current[index] }))
         .filter(
           (slot): slot is Mark & { node: HTMLSpanElement } =>
-            'char' in slot && !!slot.node && (!!slot.enter || !!slot.leave || slot.follow !== undefined)
+            'char' in slot && !!slot.node && (!!slot.enter || !!slot.leave || slot.follow !== undefined),
         )
-        .map(slot => ({ ...slot, width: slot.node.scrollWidth }));
+        .map((slot) => ({ ...slot, width: slot.node.scrollWidth }));
 
-      const fade = (node: HTMLSpanElement | null | undefined, width: number, presence: number, settled: boolean) => {
+      const fade = (
+        node: HTMLSpanElement | null | undefined,
+        width: number,
+        presence: number,
+        settled: boolean,
+      ) => {
         if (!node) return;
         node.style.width = settled ? '' : `${(presence * width).toFixed(2)}px`;
         node.style.opacity = settled ? '' : presence.toFixed(3);
@@ -347,7 +366,9 @@ export default function CountUp({
           const u0 = Math.max(0, u - 0.004);
           const u1 = Math.min(1, u + 0.004);
           const speed =
-            u1 > u0 ? (Math.abs(column.delta) * Math.abs(column.ease(u1) - column.ease(u0))) / (u1 - u0) / span : 0;
+            u1 > u0
+              ? (Math.abs(column.delta) * Math.abs(column.ease(u1) - column.ease(u0))) / (u1 - u0) / span
+              : 0;
           const sigma = u > 0 && u < 1 ? Math.min(cell * 0.05, (speed * cell) / 600) : 0;
           if (Math.abs(sigma - column.sigma) > 0.05 || (sigma === 0 && column.sigma !== 0)) {
             column.sigma = sigma;
@@ -366,7 +387,7 @@ export default function CountUp({
         });
 
         const overall = progress(t);
-        marks.forEach(mark => {
+        marks.forEach((mark) => {
           if (mark.follow !== undefined) {
             const column = columns[mark.follow];
             if (column && (column.enter || column.leave))
@@ -407,7 +428,7 @@ export default function CountUp({
       delay: play.wait ? live.delay : 0,
       ease: 'linear',
       onUpdate: render,
-      onComplete: finish
+      onComplete: finish,
     });
 
     return () => {
@@ -418,10 +439,10 @@ export default function CountUp({
 
   const replay = () => {
     if (!replayOnHover || runningRef.current || !startedRef.current) return;
-    setPlay(previous =>
+    setPlay((previous) =>
       mode === 'roll'
         ? { id: (previous?.id || 0) + 1, from: valueRef.current, to: valueRef.current, spin: true }
-        : { id: (previous?.id || 0) + 1, from: startValue, to: endValue, spin: false }
+        : { id: (previous?.id || 0) + 1, from: startValue, to: endValue, spin: false },
     );
   };
 
@@ -452,7 +473,7 @@ export default function CountUp({
                 return (
                   <span
                     key={index}
-                    ref={node => {
+                    ref={(node) => {
                       slotRefs.current[index] = node;
                     }}
                     style={{ ...SLOT_STYLE, overflow: 'hidden', ...collapsed }}
@@ -464,7 +485,7 @@ export default function CountUp({
               return (
                 <span
                   key={index}
-                  ref={node => {
+                  ref={(node) => {
                     slotRefs.current[index] = node;
                   }}
                   style={{ ...SLOT_STYLE, position: 'relative', overflow: 'hidden', ...collapsed }}
@@ -473,10 +494,10 @@ export default function CountUp({
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
-                      transform: `translateY(${-CELL}em)`
+                      transform: `translateY(${-CELL}em)`,
                     }}
                   >
-                    {[-1, 0, 1, 2].map(offset => (
+                    {[-1, 0, 1, 2].map((offset) => (
                       <span key={offset} style={{ height: `${CELL}em` }}>
                         {mod10(slot.from + offset)}
                       </span>
@@ -491,7 +512,7 @@ export default function CountUp({
           <span style={SR_ONLY}>{finalText}</span>
           <svg aria-hidden="true" width="0" height="0" style={{ position: 'absolute' }}>
             <defs>
-              {model.columns.map(column => (
+              {model.columns.map((column) => (
                 <filter
                   key={column.index}
                   id={`${uid}-${column.index}`}
@@ -502,7 +523,7 @@ export default function CountUp({
                   colorInterpolationFilters="sRGB"
                 >
                   <feGaussianBlur
-                    ref={node => {
+                    ref={(node) => {
                       filterRefs.current[column.index] = node;
                     }}
                     stdDeviation="0 0"

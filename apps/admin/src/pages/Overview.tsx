@@ -13,20 +13,32 @@ interface Overview {
   open_pdpa: number;
 }
 
-const OUTCOME: Record<string, string> = { ok: 'Read OK', needs_review: 'Read, totals to check', unreadable: 'Unreadable', limited: 'Over limit', error: 'Error' };
+const OUTCOME: Record<string, string> = {
+  ok: 'Read OK',
+  needs_review: 'Read, totals to check',
+  unreadable: 'Unreadable',
+  limited: 'Over limit',
+  error: 'Error',
+};
 
 export function OverviewPage() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    api.get<Overview>('/v1/admin/overview').then(setData).catch((e) => setError(apiError(e)));
+    api
+      .get<Overview>('/v1/admin/overview')
+      .then(setData)
+      .catch((e) => setError(apiError(e)));
   }, []);
   const scans = data ? Object.values(data.scans_today).reduce((a, b) => a + b, 0) : 0;
   const outcomes = data ? Object.entries(data.outcomes_7d) : [];
   const total7 = outcomes.reduce((a, [, n]) => a + n, 0);
   return (
     <div className="page">
-      <PageTitle title="Overview" sub="Live counts. No receipt contents are shown anywhere in the admin portal." />
+      <PageTitle
+        title="Overview"
+        sub="Live counts. No receipt contents are shown anywhere in the admin portal."
+      />
       <Notice error={error} />
       {data && (
         <>
@@ -38,13 +50,16 @@ export function OverviewPage() {
             <div className="z-card kpi">
               <span className="z-muted small">Plus subscribers</span>
               <span className="z-display kpi-value">{data.paid.toLocaleString('en-SG')}</span>
-              <span className="z-muted small">{data.users ? ((data.paid / data.users) * 100).toFixed(1) : '0'}% of accounts</span>
+              <span className="z-muted small">
+                {data.users ? ((data.paid / data.users) * 100).toFixed(1) : '0'}% of accounts
+              </span>
             </div>
             <div className="z-card kpi">
               <span className="z-muted small">Scans today (SGT)</span>
               <span className="z-display kpi-value">{scans.toLocaleString('en-SG')}</span>
               <span className="z-muted small">
-                PWA {data.scans_today.pwa ?? 0} · iOS {data.scans_today.ios ?? 0} · Android {data.scans_today.android ?? 0}
+                PWA {data.scans_today.pwa ?? 0} · iOS {data.scans_today.ios ?? 0} · Android{' '}
+                {data.scans_today.android ?? 0}
               </span>
             </div>
             <div className="z-card kpi">
@@ -82,13 +97,17 @@ export function OverviewPage() {
                 </table>
               )}
               <p className="z-muted small">
-                Median OCR time: {data.median_latency_ms_7d != null ? `${(data.median_latency_ms_7d / 1000).toFixed(1)} s` : '—'}
+                Median OCR time:{' '}
+                {data.median_latency_ms_7d != null
+                  ? `${(data.median_latency_ms_7d / 1000).toFixed(1)} s`
+                  : '—'}
               </p>
             </section>
             <section className="z-card z-stack">
               <h2 className="card-title">Needs attention</h2>
               <p>
-                <strong>{data.open_pdpa}</strong> open PDPA {data.open_pdpa === 1 ? 'request' : 'requests'}. Each must be answered within 30 days.
+                <strong>{data.open_pdpa}</strong> open PDPA {data.open_pdpa === 1 ? 'request' : 'requests'}.
+                Each must be answered within 30 days.
               </p>
             </section>
           </div>

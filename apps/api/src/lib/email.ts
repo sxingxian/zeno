@@ -14,7 +14,13 @@ export interface Email {
   attachments?: EmailAttachment[];
 }
 
-const escapeMap: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escapeMap: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
 export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (ch) => escapeMap[ch]!);
 }

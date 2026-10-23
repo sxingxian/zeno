@@ -7,9 +7,19 @@ export interface ModelReceipt {
   date?: string | null;
   time?: string | null;
   currency?: string | null;
-  items?: Array<{ name?: string; qty?: number | string; total?: string | number; unitPrice?: string | number | null }>;
+  items?: Array<{
+    name?: string;
+    qty?: number | string;
+    total?: string | number;
+    unitPrice?: string | number | null;
+  }>;
   subtotal?: string | number | null;
-  adjustments?: Array<{ kind?: string; label?: string; ratePercent?: number | null; amount?: string | number }>;
+  adjustments?: Array<{
+    kind?: string;
+    label?: string;
+    ratePercent?: number | null;
+    amount?: string | number;
+  }>;
   total?: string | number | null;
 }
 
@@ -74,8 +84,12 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
       if (amountCents != null && kind === 'discount' && amountCents > 0) amountCents = -amountCents;
       return {
         kind,
-        label: String(a?.label ?? kind).trim().slice(0, 60) || kind,
-        ratePercent: typeof a?.ratePercent === 'number' && Number.isFinite(a.ratePercent) ? a.ratePercent : null,
+        label:
+          String(a?.label ?? kind)
+            .trim()
+            .slice(0, 60) || kind,
+        ratePercent:
+          typeof a?.ratePercent === 'number' && Number.isFinite(a.ratePercent) ? a.ratePercent : null,
         amountCents,
       };
     })

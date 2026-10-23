@@ -16,7 +16,10 @@ function apiError(e: unknown): string {
 function safeStripeUrl(url: string): string | null {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:' && (u.hostname === 'checkout.stripe.com' || u.hostname === 'billing.stripe.com') ? u.toString() : null;
+    return u.protocol === 'https:' &&
+      (u.hostname === 'checkout.stripe.com' || u.hostname === 'billing.stripe.com')
+      ? u.toString()
+      : null;
   } catch {
     return null;
   }
@@ -78,11 +81,44 @@ export function SettingsHome() {
           </Link>
         )}
         <ul className="plain-list settings-list">
-          {signedIn && <SettingsLink to="/settings/profile" icon="user" title="Your name" sub={me?.profile?.display_name ?? 'Shown to people you split with'} />}
-          <SettingsLink to="/settings/appearance" icon="sun" title="Appearance" sub="Light or dark, and app icon" />
-          {signedIn && <SettingsLink to="/settings/security" icon="shield" title="Security" sub="Sign-in codes and authenticator app" />}
-          {signedIn && <SettingsLink to="/settings/plan" icon="receipt" title="Plan" sub={plan === 'Plus' ? 'Plus · active' : 'Free · upgrade to Plus'} />}
-          {signedIn && <SettingsLink to="/settings/data" icon="key" title="Your data and privacy" sub="Download, requests, delete account" />}
+          {signedIn && (
+            <SettingsLink
+              to="/settings/profile"
+              icon="user"
+              title="Your name"
+              sub={me?.profile?.display_name ?? 'Shown to people you split with'}
+            />
+          )}
+          <SettingsLink
+            to="/settings/appearance"
+            icon="sun"
+            title="Appearance"
+            sub="Light or dark, and app icon"
+          />
+          {signedIn && (
+            <SettingsLink
+              to="/settings/security"
+              icon="shield"
+              title="Security"
+              sub="Sign-in codes and authenticator app"
+            />
+          )}
+          {signedIn && (
+            <SettingsLink
+              to="/settings/plan"
+              icon="receipt"
+              title="Plan"
+              sub={plan === 'Plus' ? 'Plus · active' : 'Free · upgrade to Plus'}
+            />
+          )}
+          {signedIn && (
+            <SettingsLink
+              to="/settings/data"
+              icon="key"
+              title="Your data and privacy"
+              sub="Download, requests, delete account"
+            />
+          )}
         </ul>
         <ul className="plain-list settings-list">
           <li>
@@ -145,7 +181,14 @@ export function ProfileSettings() {
         >
           <label className="z-field" htmlFor="display-name">
             Name
-            <input id="display-name" className="z-input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+            <input
+              id="display-name"
+              className="z-input"
+              maxLength={60}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoComplete="name"
+            />
             <span className="z-help">People you split with see this name on bills you add them to.</span>
           </label>
           <ErrorNote message={error} />
@@ -222,7 +265,13 @@ export function AppearanceSettings() {
           <ul className="plain-list icon-grid" role="radiogroup" aria-label="App icon">
             {ICONS.map((i) => (
               <li key={i.id}>
-                <button type="button" role="radio" aria-checked={icon === i.id} className="icon-choice" onClick={() => chooseIcon(i.id)}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={icon === i.id}
+                  className="icon-choice"
+                  onClick={() => chooseIcon(i.id)}
+                >
                   <img src={`/icons/app-${i.id}.png`} alt="" width={64} height={64} loading="lazy" />
                   <span>{i.name}</span>
                   {i.note && <span className="z-muted tiny">{i.note}</span>}
@@ -232,8 +281,9 @@ export function AppearanceSettings() {
           </ul>
           <ErrorNote message={error} />
           <p className="z-note small">
-            Your phone sets the Home Screen icon when you add Zeno. To use a new icon there, remove Zeno and add it again. Bills in your account are kept;
-            guest bills on this phone are removed with it, so sign in first.
+            Your phone sets the Home Screen icon when you add Zeno. To use a new icon there, remove Zeno and
+            add it again. Bills in your account are kept; guest bills on this phone are removed with it, so
+            sign in first.
           </p>
         </section>
       </main>
@@ -278,7 +328,11 @@ export function SecuritySettings() {
       for (const f of list?.all ?? []) {
         if (f.status === 'unverified') await supabase.auth.mfa.unenroll({ factorId: f.id });
       }
-      const { data, error: err } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Zeno ${new Date().toISOString().slice(0, 10)}`, issuer: 'Zeno' });
+      const { data, error: err } = await supabase.auth.mfa.enroll({
+        factorType: 'totp',
+        friendlyName: `Zeno ${new Date().toISOString().slice(0, 10)}`,
+        issuer: 'Zeno',
+      });
       if (err || !data) throw err ?? new Error('enroll_failed');
       setEnroll({ factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret });
       setCode('');
@@ -298,7 +352,9 @@ export function SecuritySettings() {
       const { error: err } = await supabase.auth.mfa.challengeAndVerify({ factorId: enroll.factorId, code });
       if (err) throw err;
       setEnroll(null);
-      setDone('Authenticator app is on. Next time you sign in, Zeno asks for its code after your email code.');
+      setDone(
+        'Authenticator app is on. Next time you sign in, Zeno asks for its code after your email code.',
+      );
       await refresh();
     } catch {
       setError('That code didn’t work. Use the newest code in your app.');
@@ -341,8 +397,12 @@ export function SecuritySettings() {
           <div className="option-row">
             <Icon name="key" />
             <span className="settings-text">
-              <strong>Authenticator app {state?.enrolled && <span className="z-chip z-chip--good">On</span>}</strong>
-              <span className="z-muted small">A second step after the email code. Works offline. More secure.</span>
+              <strong>
+                Authenticator app {state?.enrolled && <span className="z-chip z-chip--good">On</span>}
+              </strong>
+              <span className="z-muted small">
+                A second step after the email code. Works offline. More secure.
+              </span>
             </span>
           </div>
         </section>
@@ -355,11 +415,22 @@ export function SecuritySettings() {
         ) : enroll ? (
           <form className="z-card z-stack" onSubmit={verify}>
             <p className="strong">1 · Scan with your authenticator</p>
-            <img className="qr" src={enroll.qr} alt="QR code to add Zeno to your authenticator app" width={180} height={180} />
+            <img
+              className="qr"
+              src={enroll.qr}
+              alt="QR code to add Zeno to your authenticator app"
+              width={180}
+              height={180}
+            />
             <p className="z-muted small">
-              Or enter the key: <code className="z-mono secret">{enroll.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
+              Or enter the key:{' '}
+              <code className="z-mono secret">{enroll.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
             </p>
-            <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={() => navigator.clipboard?.writeText(enroll.secret).catch(() => undefined)}>
+            <button
+              type="button"
+              className="z-btn z-btn--sm z-btn--quiet"
+              onClick={() => navigator.clipboard?.writeText(enroll.secret).catch(() => undefined)}
+            >
               <Icon name="copy" size={16} /> Copy key
             </button>
             <p className="strong">2 · Enter the 6-digit code it shows</p>
@@ -367,10 +438,16 @@ export function SecuritySettings() {
             <button className="z-btn z-btn--block" disabled={busy || code.length !== 6}>
               Turn on authenticator
             </button>
-            <p className="z-muted small">Tip: add Zeno to a second device too, in case you lose your phone.</p>
+            <p className="z-muted small">
+              Tip: add Zeno to a second device too, in case you lose your phone.
+            </p>
           </form>
         ) : state.enrolled ? (
-          <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={() => setConfirmOff(true)}>
+          <button
+            type="button"
+            className="z-btn z-btn--block z-btn--ghost"
+            onClick={() => setConfirmOff(true)}
+          >
             Turn off authenticator app
           </button>
         ) : (
@@ -381,7 +458,9 @@ export function SecuritySettings() {
 
         <section className="z-card z-stack">
           <h2 className="card-title">Sessions</h2>
-          <p className="z-muted small">Signed in somewhere you don’t recognise? Sign out on every device, including this one.</p>
+          <p className="z-muted small">
+            Signed in somewhere you don’t recognise? Sign out on every device, including this one.
+          </p>
           <button
             type="button"
             className="z-btn z-btn--block z-btn--ghost"
@@ -397,10 +476,19 @@ export function SecuritySettings() {
       <Sheet open={confirmOff} onClose={() => setConfirmOff(false)} title="Turn off the authenticator?">
         <div className="z-stack">
           <p>Sign-in will use an email code only. You can turn it back on any time.</p>
-          <button type="button" className="z-btn z-btn--block z-btn--danger" onClick={turnOff} disabled={busy}>
+          <button
+            type="button"
+            className="z-btn z-btn--block z-btn--danger"
+            onClick={turnOff}
+            disabled={busy}
+          >
             Turn off
           </button>
-          <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={() => setConfirmOff(false)}>
+          <button
+            type="button"
+            className="z-btn z-btn--block z-btn--ghost"
+            onClick={() => setConfirmOff(false)}
+          >
             Keep it on
           </button>
         </div>
@@ -458,24 +546,40 @@ export function PlanSettings() {
       <FlowHeader title="Plan" backTo="/settings" />
       <main className="screen-main narrow">
         {note && <p className="z-note z-note--good">{note}</p>}
-        {checkout === 'cancelled' && <p className="z-note">Checkout was cancelled. You haven’t been charged.</p>}
+        {checkout === 'cancelled' && (
+          <p className="z-note">Checkout was cancelled. You haven’t been charged.</p>
+        )}
         <ErrorNote message={error} />
 
         {paid ? (
           <section className="z-card z-stack">
             <div className="z-between">
               <h2 className="z-display big-title">Plus</h2>
-              <span className="z-chip z-chip--good">{ent?.status === 'past_due' ? 'Payment due' : 'Active'}</span>
+              <span className="z-chip z-chip--good">
+                {ent?.status === 'past_due' ? 'Payment due' : 'Active'}
+              </span>
             </div>
-            {ent?.currentPeriodEnd && <p className="z-muted">Renews or ends on {formatDate(ent.currentPeriodEnd)}.</p>}
+            {ent?.currentPeriodEnd && (
+              <p className="z-muted">Renews or ends on {formatDate(ent.currentPeriodEnd)}.</p>
+            )}
             {source === 'stripe' ? (
-              <button type="button" className="z-btn z-btn--block" onClick={() => go('/v1/billing/portal', {})} disabled={busy}>
+              <button
+                type="button"
+                className="z-btn z-btn--block"
+                onClick={() => go('/v1/billing/portal', {})}
+                disabled={busy}
+              >
                 Manage billing
               </button>
             ) : source === 'app_store' ? (
-              <p className="z-note small">Your Plus is billed through the App Store. Manage it in your iPhone’s Settings › Subscriptions.</p>
+              <p className="z-note small">
+                Your Plus is billed through the App Store. Manage it in your iPhone’s Settings ›
+                Subscriptions.
+              </p>
             ) : source === 'play' ? (
-              <p className="z-note small">Your Plus is billed through Google Play. Manage it in the Play Store › Subscriptions.</p>
+              <p className="z-note small">
+                Your Plus is billed through Google Play. Manage it in the Play Store › Subscriptions.
+              </p>
             ) : (
               <p className="z-note small">Your Plus came from a promo code. Nothing to manage.</p>
             )}
@@ -491,14 +595,26 @@ export function PlanSettings() {
               <li>History kept for longer</li>
             </ul>
             <div className="two-col">
-              <button type="button" className="z-btn" onClick={() => go('/v1/billing/checkout', { interval: 'monthly' })} disabled={busy}>
+              <button
+                type="button"
+                className="z-btn"
+                onClick={() => go('/v1/billing/checkout', { interval: 'monthly' })}
+                disabled={busy}
+              >
                 Monthly
               </button>
-              <button type="button" className="z-btn z-btn--ghost" onClick={() => go('/v1/billing/checkout', { interval: 'yearly' })} disabled={busy}>
+              <button
+                type="button"
+                className="z-btn z-btn--ghost"
+                onClick={() => go('/v1/billing/checkout', { interval: 'yearly' })}
+                disabled={busy}
+              >
                 Yearly
               </button>
             </div>
-            <p className="z-muted tiny">Prices are shown on the secure Stripe checkout page before you pay. Cancel any time.</p>
+            <p className="z-muted tiny">
+              Prices are shown on the secure Stripe checkout page before you pay. Cancel any time.
+            </p>
           </section>
         )}
 
@@ -561,7 +677,9 @@ export function DataSettings() {
           <section className="z-card z-row">
             <span className="settings-text">
               <strong>Monthly summary email</strong>
-              <span className="z-muted small">A PDF of last month’s spending on the 1st, to your account email.</span>
+              <span className="z-muted small">
+                A PDF of last month’s spending on the 1st, to your account email.
+              </span>
             </span>
             <button
               type="button"
@@ -583,7 +701,10 @@ export function DataSettings() {
 
         <section className="z-card z-stack">
           <h2 className="card-title">Download my data</h2>
-          <p className="z-muted small">A copy of everything Zeno holds about you, as a JSON file. Receipt photos are never stored, so none are included.</p>
+          <p className="z-muted small">
+            A copy of everything Zeno holds about you, as a JSON file. Receipt photos are never stored, so
+            none are included.
+          </p>
           <button
             type="button"
             className="z-btn z-btn--block z-btn--quiet"
@@ -617,7 +738,12 @@ export function DataSettings() {
           <h2 className="card-title">Ask us about your data</h2>
           <label className="z-field" htmlFor="pdpa-kind">
             Request
-            <select id="pdpa-kind" className="z-select" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+            <select
+              id="pdpa-kind"
+              className="z-select"
+              value={kind}
+              onChange={(e) => setKind(e.target.value as typeof kind)}
+            >
               <option value="correction">Correct my data</option>
               <option value="access">Explain how my data is used</option>
               <option value="withdrawal">Withdraw consent</option>
@@ -626,7 +752,13 @@ export function DataSettings() {
           </label>
           <label className="z-field" htmlFor="pdpa-notes">
             Details (optional)
-            <textarea id="pdpa-notes" className="z-textarea" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <textarea
+              id="pdpa-notes"
+              className="z-textarea"
+              maxLength={2000}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
           </label>
           <button className="z-btn z-btn--block z-btn--quiet">Send request</button>
         </form>
@@ -634,10 +766,14 @@ export function DataSettings() {
         <section className="z-card z-stack">
           <h2 className="card-title">Delete my account</h2>
           <p className="z-muted small">
-            Deletes your account and the bills you own. Bills other people added you to stay with them, with you shown by name only. If you have Plus through
-            Stripe, cancel it first.
+            Deletes your account and the bills you own. Bills other people added you to stay with them, with
+            you shown by name only. If you have Plus through Stripe, cancel it first.
           </p>
-          <button type="button" className="z-btn z-btn--block z-btn--danger" onClick={() => setDeleting(true)}>
+          <button
+            type="button"
+            className="z-btn z-btn--block z-btn--danger"
+            onClick={() => setDeleting(true)}
+          >
             Delete my account
           </button>
         </section>
@@ -660,11 +796,21 @@ export function DataSettings() {
           }}
         >
           <p>This can’t be undone. Type DELETE to confirm.</p>
-          <input className="z-input z-mono" aria-label="Type DELETE to confirm" autoCapitalize="characters" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          <input
+            className="z-input z-mono"
+            aria-label="Type DELETE to confirm"
+            autoCapitalize="characters"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+          />
           <button className="z-btn z-btn--block z-btn--danger" disabled={confirm !== 'DELETE'}>
             Delete forever
           </button>
-          <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={() => setDeleting(false)}>
+          <button
+            type="button"
+            className="z-btn z-btn--block z-btn--ghost"
+            onClick={() => setDeleting(false)}
+          >
             Keep my account
           </button>
         </form>

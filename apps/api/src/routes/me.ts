@@ -35,7 +35,11 @@ export function meRoutes() {
       aal: user.aal,
       tier: effectiveTier(entitlement),
       entitlement: entitlement
-        ? { source: entitlement.source, status: entitlement.status, currentPeriodEnd: entitlement.current_period_end }
+        ? {
+            source: entitlement.source,
+            status: entitlement.status,
+            currentPeriodEnd: entitlement.current_period_end,
+          }
         : null,
       profile: profile.data,
       limits: limits ?? [],
@@ -75,7 +79,11 @@ export function meRoutes() {
     const db = userClient(c.env, user.token);
     const [profile, entitlement, bills, items, participants, friends, reports] = await Promise.all([
       db.from('profiles').select('*').eq('id', user.id).maybeSingle(),
-      db.from('entitlements').select('tier, source, status, current_period_end').eq('user_id', user.id).maybeSingle(),
+      db
+        .from('entitlements')
+        .select('tier, source, status, current_period_end')
+        .eq('user_id', user.id)
+        .maybeSingle(),
       db.from('bills').select('*'),
       db.from('bill_items').select('*'),
       db.from('bill_participants').select('id, bill_id, display_name, invite_status, share_cents, paid_at'),
@@ -109,7 +117,11 @@ export function meRoutes() {
     const { confirm } = await parseJson(c, z.object({ confirm: z.literal('DELETE') }));
     if (confirm !== 'DELETE') throw forbidden();
     const svc = serviceClient(c.env);
-    const { data: ent } = await svc.from('entitlements').select('stripe_subscription_id, status').eq('user_id', user.id).maybeSingle();
+    const { data: ent } = await svc
+      .from('entitlements')
+      .select('stripe_subscription_id, status')
+      .eq('user_id', user.id)
+      .maybeSingle();
     if (ent?.stripe_subscription_id && ['active', 'trialing', 'past_due'].includes(ent.status)) {
       throw new ApiError(409, 'cancel_subscription_first');
     }
@@ -137,16 +149,21 @@ export function meRoutes() {
     });
     if (error) throw new ApiError(500, 'database_error');
     const out = data as { ok: boolean; reason?: string };
-    if (!out.ok) throw new ApiError(400, out.reason === 'already_used' ? 'promo_already_used' : 'promo_invalid');
+    if (!out.ok)
+      throw new ApiError(400, out.reason === 'already_used' ? 'promo_already_used' : 'promo_invalid');
     return c.json(out);
   });
 
   /** PDPA requests that need a human (correction, withdrawal of consent, questions). */
   app.post('/pdpa', requireUser(), burst('SENSITIVE_BURST'), async (c) => {
     const user = c.get('user');
+    await assertMfa(c.env, user);
     const body = await parseJson(
       c,
-      z.object({ kind: z.enum(['access', 'correction', 'deletion', 'withdrawal']), notes: z.string().trim().max(2000).optional() }),
+      z.object({
+        kind: z.enum(['access', 'correction', 'deletion', 'withdrawal']),
+        notes: z.string().trim().max(2000).optional(),
+      }),
     );
     const { error } = await serviceClient(c.env)
       .from('pdpa_requests')

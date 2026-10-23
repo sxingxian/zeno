@@ -16,9 +16,21 @@ interface Row {
 }
 
 const PLATFORMS: { id: Platform; title: string; note: string }[] = [
-  { id: 'pwa', title: 'Web app (PWA)', note: 'Read by Cloudflare Workers AI. Every scan costs compute, so keep these tighter.' },
-  { id: 'ios', title: 'iPhone app', note: 'Read on the phone with Apple’s RecognizeDocumentsRequest. No server OCR cost.' },
-  { id: 'android', title: 'Android app', note: 'Read on the phone with ML Kit Text Recognition. No server OCR cost.' },
+  {
+    id: 'pwa',
+    title: 'Web app (PWA)',
+    note: 'Read by Cloudflare Workers AI. Every scan costs compute, so keep these tighter.',
+  },
+  {
+    id: 'ios',
+    title: 'iPhone app',
+    note: 'Read on the phone with Apple’s RecognizeDocumentsRequest. No server OCR cost.',
+  },
+  {
+    id: 'android',
+    title: 'Android app',
+    note: 'Read on the phone with ML Kit Text Recognition. No server OCR cost.',
+  },
 ];
 const TIERS: { id: Tier; label: string }[] = [
   { id: 'guest', label: 'Guest' },
@@ -26,9 +38,24 @@ const TIERS: { id: Tier; label: string }[] = [
   { id: 'paid', label: 'Plus' },
 ];
 const SETTINGS: { key: string; label: string; help: string; unit: string }[] = [
-  { key: 'history_days_free', label: 'Free history kept for', help: 'Bills older than this are deleted nightly.', unit: 'days' },
-  { key: 'history_days_paid', label: 'Plus history kept for', help: 'Bills older than this are deleted nightly.', unit: 'days' },
-  { key: 'guest_ip_daily_scans', label: 'Guest scans per network per day', help: 'Extra ceiling across all guest sessions on one network (hashed IP).', unit: 'scans' },
+  {
+    key: 'history_days_free',
+    label: 'Free history kept for',
+    help: 'Bills older than this are deleted nightly.',
+    unit: 'days',
+  },
+  {
+    key: 'history_days_paid',
+    label: 'Plus history kept for',
+    help: 'Bills older than this are deleted nightly.',
+    unit: 'days',
+  },
+  {
+    key: 'guest_ip_daily_scans',
+    label: 'Guest scans per network per day',
+    help: 'Extra ceiling across all guest sessions on one network (hashed IP).',
+    unit: 'scans',
+  },
 ];
 
 const key = (r: { platform: Platform; tier: Tier }) => `${r.platform}:${r.tier}`;
@@ -67,9 +94,14 @@ export function LimitsPage() {
       }),
     [draft, saved],
   );
-  const changedSettings = SETTINGS.filter((s) => settingDraft[s.key] !== '' && Number(settingDraft[s.key]) !== settings[s.key]);
+  const changedSettings = SETTINGS.filter(
+    (s) => settingDraft[s.key] !== '' && Number(settingDraft[s.key]) !== settings[s.key],
+  );
   const invalid =
-    Object.values(draft).some((d) => d.max_scans != null && (!Number.isInteger(d.max_scans) || d.max_scans < 0 || d.max_scans > 100000)) ||
+    Object.values(draft).some(
+      (d) =>
+        d.max_scans != null && (!Number.isInteger(d.max_scans) || d.max_scans < 0 || d.max_scans > 100000),
+    ) ||
     changedSettings.some((s) => {
       const n = Number(settingDraft[s.key]);
       return !Number.isInteger(n) || n < 1 || n > 36500;
@@ -89,10 +121,16 @@ export function LimitsPage() {
       if (changedLimits.length) {
         await api.put('/v1/admin/limits', {
           reason,
-          limits: changedLimits.map((r) => ({ platform: r.platform, tier: r.tier, maxScans: r.max_scans, period: r.period })),
+          limits: changedLimits.map((r) => ({
+            platform: r.platform,
+            tier: r.tier,
+            maxScans: r.max_scans,
+            period: r.period,
+          })),
         });
       }
-      for (const s of changedSettings) await api.put(`/v1/admin/settings/${s.key}`, { value: Number(settingDraft[s.key]), reason });
+      for (const s of changedSettings)
+        await api.put(`/v1/admin/settings/${s.key}`, { value: Number(settingDraft[s.key]), reason });
       setConfirm(false);
       setOk('Saved. New scans use these limits within a minute.');
       await load();
@@ -104,7 +142,14 @@ export function LimitsPage() {
 
   return (
     <div className="page">
-      <PageTitle title="Scan limits and settings" sub={editable ? 'Each platform has its own limits. Changes are logged with your reason.' : 'Only an Owner can change these.'} />
+      <PageTitle
+        title="Scan limits and settings"
+        sub={
+          editable
+            ? 'Each platform has its own limits. Changes are logged with your reason.'
+            : 'Only an Owner can change these.'
+        }
+      />
       <Notice error={error} ok={ok} />
       {PLATFORMS.map((p) => (
         <section key={p.id} className="z-card z-stack" aria-labelledby={`h-${p.id}`}>
@@ -132,7 +177,14 @@ export function LimitsPage() {
                       disabled={!editable || unlimited}
                       value={unlimited ? '' : String(r?.max_scans ?? '')}
                       placeholder={unlimited ? '∞' : ''}
-                      onChange={(e) => set(p.id, t.id, { max_scans: e.target.value === '' ? 0 : Math.max(0, Math.floor(Number(e.target.value.replace(/\D/g, '')))) })}
+                      onChange={(e) =>
+                        set(p.id, t.id, {
+                          max_scans:
+                            e.target.value === ''
+                              ? 0
+                              : Math.max(0, Math.floor(Number(e.target.value.replace(/\D/g, '')))),
+                        })
+                      }
                     />
                     <span className="small z-muted">per</span>
                     <select
@@ -152,7 +204,13 @@ export function LimitsPage() {
                       type="checkbox"
                       disabled={!editable}
                       checked={unlimited}
-                      onChange={(e) => set(p.id, t.id, { max_scans: e.target.checked ? null : (saved.find((s) => key(s) === `${p.id}:${t.id}`)?.max_scans ?? 10) })}
+                      onChange={(e) =>
+                        set(p.id, t.id, {
+                          max_scans: e.target.checked
+                            ? null
+                            : (saved.find((s) => key(s) === `${p.id}:${t.id}`)?.max_scans ?? 10),
+                        })
+                      }
                     />{' '}
                     Unlimited
                   </label>
@@ -180,7 +238,9 @@ export function LimitsPage() {
                   inputMode="numeric"
                   disabled={!editable}
                   value={settingDraft[s.key] ?? ''}
-                  onChange={(e) => setSettingDraft((d) => ({ ...d, [s.key]: e.target.value.replace(/\D/g, '').slice(0, 5) }))}
+                  onChange={(e) =>
+                    setSettingDraft((d) => ({ ...d, [s.key]: e.target.value.replace(/\D/g, '').slice(0, 5) }))
+                  }
                 />
                 <span className="small z-muted">{s.unit}</span>
               </div>
@@ -188,18 +248,27 @@ export function LimitsPage() {
             </div>
           ))}
         </div>
-        <p className="z-muted small">Receipt images are never kept, whatever the setting. Weeks start on Monday; all periods use Singapore time.</p>
+        <p className="z-muted small">
+          Receipt images are never kept, whatever the setting. Weeks start on Monday; all periods use
+          Singapore time.
+        </p>
       </section>
       {editable && count > 0 && (
         <div className="savebar">
           <p>
-            {count} unsaved {count === 1 ? 'change' : 'changes'} · you’ll be asked for a reason, and the change is logged
+            {count} unsaved {count === 1 ? 'change' : 'changes'} · you’ll be asked for a reason, and the
+            change is logged
           </p>
           <div className="z-row">
             <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={() => load()}>
               Discard
             </button>
-            <button type="button" className="z-btn z-btn--sm" disabled={invalid} onClick={() => setConfirm(true)}>
+            <button
+              type="button"
+              className="z-btn z-btn--sm"
+              disabled={invalid}
+              onClick={() => setConfirm(true)}
+            >
               Review and save
             </button>
           </div>
@@ -212,7 +281,8 @@ export function LimitsPage() {
           <ul className="small">
             {changedLimits.map((r) => (
               <li key={key(r)}>
-                {PLATFORMS.find((p) => p.id === r.platform)?.title} · {TIERS.find((t) => t.id === r.tier)?.label}: {r.max_scans ?? 'unlimited'} per {r.period}
+                {PLATFORMS.find((p) => p.id === r.platform)?.title} ·{' '}
+                {TIERS.find((t) => t.id === r.tier)?.label}: {r.max_scans ?? 'unlimited'} per {r.period}
               </li>
             ))}
             {changedSettings.map((s) => (

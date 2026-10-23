@@ -51,7 +51,8 @@ export function formatMoney(cents: Cents, currency = 'SGD', opts: { symbol?: boo
   const fraction = digits ? '.' + String(abs % 10 ** digits).padStart(digits, '0') : '';
   const grouped = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const sign = cents < 0 ? '-' : '';
-  const symbol = opts.symbol === false ? '' : (SYMBOLS[currency.toUpperCase()] ?? currency.toUpperCase() + ' ');
+  const symbol =
+    opts.symbol === false ? '' : (SYMBOLS[currency.toUpperCase()] ?? currency.toUpperCase() + ' ');
   return `${sign}${symbol}${grouped}${fraction}`;
 }
 

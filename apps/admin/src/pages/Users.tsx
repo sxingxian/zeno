@@ -12,7 +12,13 @@ interface User {
   entitlement: { tier: string; source: string; status: string; current_period_end: string | null } | null;
 }
 
-const SOURCE: Record<string, string> = { stripe: 'Stripe', app_store: 'App Store', play: 'Google Play', promo: 'Promo', admin: 'Granted by staff' };
+const SOURCE: Record<string, string> = {
+  stripe: 'Stripe',
+  app_store: 'App Store',
+  play: 'Google Play',
+  promo: 'Promo',
+  admin: 'Granted by staff',
+};
 
 export function UsersPage() {
   const { role } = useAdmin();
@@ -51,8 +57,15 @@ export function UsersPage() {
         await api.post(`/v1/admin/users/${action.user.id}/reset-mfa`, { reason });
         setOk('Authenticator removed. They sign in with an email code and can set up a new one.');
       } else {
-        await api.post(`/v1/admin/users/${action.user.id}/entitlement`, action.kind === 'grant' ? { tier: 'paid', months, reason } : { tier: 'free', reason });
-        setOk(action.kind === 'grant' ? `Plus granted for ${months} month${months === 1 ? '' : 's'}.` : 'Moved to Free.');
+        await api.post(
+          `/v1/admin/users/${action.user.id}/entitlement`,
+          action.kind === 'grant' ? { tier: 'paid', months, reason } : { tier: 'free', reason },
+        );
+        setOk(
+          action.kind === 'grant'
+            ? `Plus granted for ${months} month${months === 1 ? '' : 's'}.`
+            : 'Moved to Free.',
+        );
       }
       setAction(null);
       await load(page, email.trim());
@@ -64,12 +77,26 @@ export function UsersPage() {
 
   return (
     <div className="page">
-      <PageTitle title="Users and subscriptions" sub={role === 'support' ? 'Emails are masked for the Support role. Every lookup is logged.' : 'Every lookup is logged.'} />
+      <PageTitle
+        title="Users and subscriptions"
+        sub={
+          role === 'support'
+            ? 'Emails are masked for the Support role. Every lookup is logged.'
+            : 'Every lookup is logged.'
+        }
+      />
       <form className="z-row search" onSubmit={search}>
         <label className="z-sr" htmlFor="q">
           Find by exact email
         </label>
-        <input id="q" className="z-input" type="email" placeholder="Find by exact email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input
+          id="q"
+          className="z-input"
+          type="email"
+          placeholder="Find by exact email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
         <button className="z-btn">Find</button>
         {email && (
           <button
@@ -105,7 +132,9 @@ export function UsersPage() {
               </thead>
               <tbody>
                 {users.map((u) => {
-                  const paid = u.entitlement?.tier === 'paid' && ['active', 'trialing', 'past_due'].includes(u.entitlement.status);
+                  const paid =
+                    u.entitlement?.tier === 'paid' &&
+                    ['active', 'trialing', 'past_due'].includes(u.entitlement.status);
                   return (
                     <tr key={u.id}>
                       <td>
@@ -113,26 +142,50 @@ export function UsersPage() {
                       </td>
                       <td>{fmtDate(u.createdAt)}</td>
                       <td>{fmtDate(u.lastSignInAt)}</td>
-                      <td>{paid ? <span className="z-chip z-chip--good">Plus</span> : <span className="z-chip">Free</span>}</td>
+                      <td>
+                        {paid ? (
+                          <span className="z-chip z-chip--good">Plus</span>
+                        ) : (
+                          <span className="z-chip">Free</span>
+                        )}
+                      </td>
                       <td className="small">
-                        {u.entitlement ? `${SOURCE[u.entitlement.source] ?? u.entitlement.source} · ${u.entitlement.status}` : '—'}
-                        {u.entitlement?.current_period_end && <span className="block z-muted tiny">until {fmtDate(u.entitlement.current_period_end)}</span>}
+                        {u.entitlement
+                          ? `${SOURCE[u.entitlement.source] ?? u.entitlement.source} · ${u.entitlement.status}`
+                          : '—'}
+                        {u.entitlement?.current_period_end && (
+                          <span className="block z-muted tiny">
+                            until {fmtDate(u.entitlement.current_period_end)}
+                          </span>
+                        )}
                       </td>
                       {owner && (
                         <td>
                           <div className="z-row wrap">
                             {paid ? (
                               u.entitlement?.source === 'admin' || u.entitlement?.source === 'promo' ? (
-                                <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={() => setAction({ kind: 'revoke', user: u })}>
+                                <button
+                                  type="button"
+                                  className="z-btn z-btn--sm z-btn--quiet"
+                                  onClick={() => setAction({ kind: 'revoke', user: u })}
+                                >
                                   Move to Free
                                 </button>
                               ) : null
                             ) : (
-                              <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={() => setAction({ kind: 'grant', user: u })}>
+                              <button
+                                type="button"
+                                className="z-btn z-btn--sm z-btn--quiet"
+                                onClick={() => setAction({ kind: 'grant', user: u })}
+                              >
                                 Grant Plus
                               </button>
                             )}
-                            <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={() => setAction({ kind: 'mfa', user: u })}>
+                            <button
+                              type="button"
+                              className="z-btn z-btn--sm z-btn--quiet"
+                              onClick={() => setAction({ kind: 'mfa', user: u })}
+                            >
                               Reset authenticator
                             </button>
                           </div>
@@ -173,20 +226,40 @@ export function UsersPage() {
           </div>
         )}
       </section>
-      <p className="z-muted small">Stripe, App Store and Google Play subscriptions are managed by their stores. Staff can only grant or remove Plus they granted.</p>
+      <p className="z-muted small">
+        Stripe, App Store and Google Play subscriptions are managed by their stores. Staff can only grant or
+        remove Plus they granted.
+      </p>
       <ReasonDialog
         open={!!action}
-        title={action?.kind === 'grant' ? 'Grant Plus' : action?.kind === 'revoke' ? 'Move to Free' : 'Reset authenticator'}
+        title={
+          action?.kind === 'grant'
+            ? 'Grant Plus'
+            : action?.kind === 'revoke'
+              ? 'Move to Free'
+              : 'Reset authenticator'
+        }
         danger={action?.kind === 'mfa'}
         confirmLabel={action?.kind === 'mfa' ? 'Remove authenticator' : 'Save'}
         summary={
           action?.kind === 'grant' ? (
             <label className="z-field" htmlFor="months">
               Months
-              <input id="months" className="z-input" type="number" min={1} max={36} value={months} onChange={(e) => setMonths(Math.min(36, Math.max(1, Number(e.target.value) || 1)))} />
+              <input
+                id="months"
+                className="z-input"
+                type="number"
+                min={1}
+                max={36}
+                value={months}
+                onChange={(e) => setMonths(Math.min(36, Math.max(1, Number(e.target.value) || 1)))}
+              />
             </label>
           ) : action?.kind === 'mfa' ? (
-            <p className="small">Only do this after checking who they are. They’ll sign in with an email code alone until they set up a new authenticator.</p>
+            <p className="small">
+              Only do this after checking who they are. They’ll sign in with an email code alone until they
+              set up a new authenticator.
+            </p>
           ) : null
         }
         onCancel={() => setAction(null)}

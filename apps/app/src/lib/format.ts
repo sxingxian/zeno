@@ -19,7 +19,10 @@ function parseDay(iso: string): Date {
   return iso.length === 10 ? new Date(`${iso}T00:00:00`) : new Date(iso);
 }
 
-export function formatDate(iso: string | null | undefined, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }): string {
+export function formatDate(
+  iso: string | null | undefined,
+  opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' },
+): string {
   if (!iso) return '';
   const d = parseDay(iso);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-SG', opts);
@@ -66,4 +69,12 @@ export function downloadBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-export const CATEGORIES = ['Dining', 'Groceries', 'Retail', 'Transport', 'Travel', 'Entertainment', 'Other'] as const;
+export const CATEGORIES = [
+  'Dining',
+  'Groceries',
+  'Retail',
+  'Transport',
+  'Travel',
+  'Entertainment',
+  'Other',
+] as const;

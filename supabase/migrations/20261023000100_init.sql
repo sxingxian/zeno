@@ -432,39 +432,31 @@ create policy "own friendships read" on public.friendships for select to authent
 create policy "own friendships delete" on public.friendships for delete to authenticated
   using ((select auth.uid()) in (user_a, user_b));
 
--- Bills: owners read/write; accepted participants read. Guests keep bills on device only.
-grant select, insert, update, delete on public.bills to authenticated;
+-- Bills: read-only to clients (owners and accepted participants). Every write goes
+-- through the API (save_bill, respond_to_bill, set_participant_paid), which
+-- computes shares and enforces invite consent. Owners may delete their own bills.
+-- Guests keep bills on device only.
+grant select, delete on public.bills to authenticated;
 create policy "bills read" on public.bills for select to authenticated
   using (public.can_read_bill(id));
-create policy "bills insert" on public.bills for insert to authenticated
-  with check (owner_id = (select auth.uid()) and public.is_permanent_user());
-create policy "bills update" on public.bills for update to authenticated
-  using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
 create policy "bills delete" on public.bills for delete to authenticated
   using (owner_id = (select auth.uid()));
 
-grant select, insert, update, delete on public.bill_items to authenticated;
+grant select on public.bill_items to authenticated;
 create policy "items read" on public.bill_items for select to authenticated using (public.can_read_bill(bill_id));
-create policy "items write" on public.bill_items for all to authenticated
-  using (public.owns_bill(bill_id)) with check (public.owns_bill(bill_id));
 
-grant select, insert, update, delete on public.bill_participants to authenticated;
+grant select on public.bill_participants to authenticated;
 create policy "participants read" on public.bill_participants for select to authenticated
   using (public.can_read_bill(bill_id));
-create policy "participants write" on public.bill_participants for all to authenticated
-  using (public.owns_bill(bill_id)) with check (public.owns_bill(bill_id));
 
-grant select, insert, delete on public.bill_allocations to authenticated;
+grant select on public.bill_allocations to authenticated;
 create policy "allocations read" on public.bill_allocations for select to authenticated
   using (exists (select 1 from public.bill_items i where i.id = bill_item_id and public.can_read_bill(i.bill_id)));
-create policy "allocations write" on public.bill_allocations for all to authenticated
-  using (exists (select 1 from public.bill_items i where i.id = bill_item_id and public.owns_bill(i.bill_id)))
-  with check (exists (select 1 from public.bill_items i where i.id = bill_item_id and public.owns_bill(i.bill_id)));
 
--- Reports: manage your own
-grant select, insert, update, delete on public.report_jobs to authenticated;
-create policy "own reports" on public.report_jobs for all to authenticated
-  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+-- Reports: read your own (created by the API)
+grant select on public.report_jobs to authenticated;
+create policy "own reports" on public.report_jobs for select to authenticated
+  using (user_id = (select auth.uid()));
 
 -- MFA is enforced on every personal table with restrictive policies.
 create policy "mfa profiles" on public.profiles as restrictive for all to authenticated using (public.mfa_satisfied());

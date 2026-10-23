@@ -100,7 +100,9 @@ export function Scan() {
             </div>
             <Monkey eyes="open" width={72} height={72} />
             <p className="z-display reading-title">Reading your receipt…</p>
-            <p className="z-muted small">This takes a few seconds. The photo is deleted as soon as it’s read.</p>
+            <p className="z-muted small">
+              This takes a few seconds. The photo is deleted as soon as it’s read.
+            </p>
           </div>
         ) : (
           <div className="z-stack scan-stack">
@@ -117,7 +119,9 @@ export function Scan() {
             {quota && (
               <p className={`quota-pill ${outOfScans ? 'is-out' : ''}`}>
                 {quotaText(quota, me?.tier)}
-                {quota.max != null && <span> · resets {formatDate(quota.resetsOn, { day: 'numeric', month: 'short' })}</span>}
+                {quota.max != null && (
+                  <span> · resets {formatDate(quota.resetsOn, { day: 'numeric', month: 'short' })}</span>
+                )}
               </p>
             )}
 
@@ -144,7 +148,11 @@ export function Scan() {
             {element}
             <ErrorNote message={error} />
 
-            <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={() => camera.current?.click()}>
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--lg"
+              onClick={() => camera.current?.click()}
+            >
               <Icon name="camera" /> Take a photo
             </button>
             <div className="two-col">
@@ -155,16 +163,25 @@ export function Scan() {
                 <Icon name="pencil" /> Type it in
               </button>
             </div>
-            <p className="z-muted small center">The photo is read, then deleted. Location data is removed first.</p>
+            <p className="z-muted small center">
+              The photo is read, then deleted. Location data is removed first.
+            </p>
           </div>
         )}
       </main>
 
-      <Sheet open={limitOpen} onClose={() => setLimitOpen(false)} title={isGuest ? 'That was your last guest scan' : 'No scans left for now'}>
+      <Sheet
+        open={limitOpen}
+        onClose={() => setLimitOpen(false)}
+        title={isGuest ? 'That was your last guest scan' : 'No scans left for now'}
+      >
         <div className="z-stack">
           {isGuest ? (
             <>
-              <p>Create a free account for more scans each month, and keep your bills safe if you change phones.</p>
+              <p>
+                Create a free account for more scans each month, and keep your bills safe if you change
+                phones.
+              </p>
               <Link to="/signin?next=/scan" className="z-btn z-btn--block">
                 Create a free account
               </Link>
@@ -173,8 +190,8 @@ export function Scan() {
           ) : (
             <>
               <p>
-                New scans arrive on {formatDate(quota?.resetsOn, { day: 'numeric', month: 'short' })}. You can still open, edit and share
-                every bill you’ve saved, or type a receipt in by hand.
+                New scans arrive on {formatDate(quota?.resetsOn, { day: 'numeric', month: 'short' })}. You can
+                still open, edit and share every bill you’ve saved, or type a receipt in by hand.
               </p>
               {me?.tier !== 'paid' && (
                 <Link to="/settings/plan" className="z-btn z-btn--block">

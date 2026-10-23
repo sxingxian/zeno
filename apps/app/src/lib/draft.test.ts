@@ -85,7 +85,14 @@ describe('draft maths', () => {
         created_at: '2026-10-23T12:00:00Z',
       },
       isOwner: true,
-      items: receipt.items.map((it, i) => ({ id: `i${i}`, position: i, name: it.name, qty: it.qty, total_cents: it.totalCents, unit_price_cents: null })),
+      items: receipt.items.map((it, i) => ({
+        id: `i${i}`,
+        position: i,
+        name: it.name,
+        qty: it.qty,
+        total_cents: it.totalCents,
+        unit_price_cents: null,
+      })),
       participants: ['Alicia', 'Ben', 'Chen'].map((n, i) => ({
         id: `p${i}`,
         position: i,
@@ -99,7 +106,9 @@ describe('draft maths', () => {
         isMe: i === 0,
         isLinked: i === 0,
       })),
-      allocations: kopi().allocations.flatMap((who, i) => who.map((p) => ({ bill_item_id: `i${i}`, participant_id: `p${p}` }))),
+      allocations: kopi().allocations.flatMap((who, i) =>
+        who.map((p) => ({ bill_item_id: `i${i}`, participant_id: `p${p}` })),
+      ),
     };
     const d = fromBillDetail(detail);
     expect(d.receipt.time).toBe('20:14');
@@ -113,7 +122,15 @@ describe('draft maths', () => {
 describe('share image text', () => {
   it('uses first names only', () => {
     expect(firstName('Alicia Tan')).toBe('Alicia');
-    const text = shareText({ merchant: 'Kopi & Co.', date: null, currency: 'SGD', totalCents: 12949, shares: computeShares(kopi()).shares, payerName: 'Alicia Tan', even: false });
+    const text = shareText({
+      merchant: 'Kopi & Co.',
+      date: null,
+      currency: 'SGD',
+      totalCents: 12949,
+      shares: computeShares(kopi()).shares,
+      payerName: 'Alicia Tan',
+      even: false,
+    });
     expect(text).toContain('Ben: 36.51');
     expect(text).not.toContain('Tan');
   });

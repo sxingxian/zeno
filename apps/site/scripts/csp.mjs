@@ -21,9 +21,18 @@ const styles = new Set();
 const attrs = new Set();
 for (const file of htmlFiles(DIST)) {
   const html = readFileSync(file, 'utf8');
-  for (const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)) if (m[1].trim()) scripts.add(hash(m[1]));
+  for (const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g))
+    if (m[1].trim()) scripts.add(hash(m[1]));
   for (const m of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) styles.add(hash(m[1]));
-  for (const m of html.matchAll(/\sstyle="([^"]*)"/g)) attrs.add(hash(m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')));
+  for (const m of html.matchAll(/\sstyle="([^"]*)"/g))
+    attrs.add(
+      hash(
+        m[1]
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'")
+          .replace(/&amp;/g, '&'),
+      ),
+    );
 }
 
 const styleSrc = ["'self'", ...styles, ...(attrs.size ? ["'unsafe-hashes'", ...attrs] : [])];
@@ -59,4 +68,6 @@ writeFileSync(
   Cache-Control: public, max-age=31536000, immutable
 `,
 );
-console.log(`csp: ${scripts.size} inline scripts, ${styles.size} inline styles, ${attrs.size} style attributes hashed`);
+console.log(
+  `csp: ${scripts.size} inline scripts, ${styles.size} inline styles, ${attrs.size} style attributes hashed`,
+);

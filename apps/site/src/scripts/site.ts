@@ -50,7 +50,9 @@ onScroll();
 // ---- Theme toggle (follows the system until chosen; remembered on this device)
 document.querySelector('[data-theme-toggle]')?.addEventListener('click', () => {
   const root = document.documentElement;
-  const current = root.getAttribute('data-theme') ?? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const current =
+    root.getAttribute('data-theme') ??
+    (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const next = current === 'dark' ? 'light' : 'dark';
   root.setAttribute('data-theme', next);
   try {
@@ -72,7 +74,8 @@ function selectTab(i: number, focus = false) {
     const panel = document.getElementById(`panel-${j}`);
     if (panel) {
       panel.hidden = !on;
-      if (on && !reduced) gsap.fromTo(panel, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power2.out' });
+      if (on && !reduced)
+        gsap.fromTo(panel, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power2.out' });
     }
   });
   if (focus) tabs[i]?.focus();
@@ -95,7 +98,9 @@ if (tabs.length) selectTab(0);
 
 // ---- Fair splits: even vs by item
 const money = (c: number) => `S$${(Math.abs(c) / 100).toFixed(2)}`;
-const fairButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-fair-toggle] [data-mode]'));
+const fairButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('[data-fair-toggle] [data-mode]'),
+);
 const persons = Array.from(document.querySelectorAll<HTMLElement>('[data-person]'));
 const verdict = document.querySelector('[data-verdict]');
 function setMode(mode: 'fair' | 'even') {
@@ -117,7 +122,12 @@ function setMode(mode: 'fair' | 'even') {
       if (reduced) amountEl.textContent = money(amt);
       else {
         const o = { v: from };
-        gsap.to(o, { v: amt, duration: 0.6, ease: 'power2.out', onUpdate: () => (amountEl.textContent = money(Math.round(o.v))) });
+        gsap.to(o, {
+          v: amt,
+          duration: 0.6,
+          ease: 'power2.out',
+          onUpdate: () => (amountEl.textContent = money(Math.round(o.v))),
+        });
       }
     }
     if (diff) {
@@ -136,10 +146,15 @@ function setMode(mode: 'fair' | 'even') {
     }
   });
   if (verdict) {
-    verdict.textContent = mode === 'fair' ? 'Each person pays for what they ordered, to the cent.' : `Even split: Ben and Chen overpay by ${money(over)} between them.`;
+    verdict.textContent =
+      mode === 'fair'
+        ? 'Each person pays for what they ordered, to the cent.'
+        : `Even split: Ben and Chen overpay by ${money(over)} between them.`;
   }
 }
-fairButtons.forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode === 'even' ? 'even' : 'fair')));
+fairButtons.forEach((b) =>
+  b.addEventListener('click', () => setMode(b.dataset.mode === 'even' ? 'even' : 'fair')),
+);
 if (persons.length) setMode('fair');
 
 // ---- Plans: monthly / yearly

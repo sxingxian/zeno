@@ -25,7 +25,11 @@ export const BUSINESS_TIME_ZONE = 'Asia/Singapore';
  * Start of the current limit window as YYYY-MM-DD in Singapore time.
  * Weeks start on Monday.
  */
-export function periodStart(period: LimitPeriod, now: Date = new Date(), timeZone = BUSINESS_TIME_ZONE): string {
+export function periodStart(
+  period: LimitPeriod,
+  now: Date = new Date(),
+  timeZone = BUSINESS_TIME_ZONE,
+): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
@@ -53,7 +57,11 @@ export interface LimitStatus {
 }
 
 /** Date the current window ends (exclusive), YYYY-MM-DD. */
-export function periodEnd(period: LimitPeriod, now: Date = new Date(), timeZone = BUSINESS_TIME_ZONE): string {
+export function periodEnd(
+  period: LimitPeriod,
+  now: Date = new Date(),
+  timeZone = BUSINESS_TIME_ZONE,
+): string {
   const start = periodStart(period, now, timeZone);
   const [y, m, d] = start.split('-').map(Number) as [number, number, number];
   const end =

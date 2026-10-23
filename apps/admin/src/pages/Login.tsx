@@ -1,6 +1,6 @@
-import { Monkey, mfaState } from '@zeno/ui';
+import { Monkey, mfaState, useTurnstile } from '@zeno/ui';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { api, supabase } from '../lib/clients';
+import { api, supabase, turnstileSiteKey } from '../lib/clients';
 import { useAdmin } from '../lib/admin';
 import { apiError } from '../lib/errors';
 
@@ -16,14 +16,25 @@ function Card({ children }: { children: ReactNode }) {
         </p>
         {children}
         <p className="auth-foot">
-          For authorised Zeno staff only. Every sign-in and action is logged. Lost your phone? Ask an Owner to reset your authenticator.
+          For authorised Zeno staff only. Every sign-in and action is logged. Lost your phone? Ask an Owner to
+          reset your authenticator.
         </p>
       </main>
     </div>
   );
 }
 
-function Code({ id, value, onChange, label }: { id: string; value: string; onChange: (v: string) => void; label: string }) {
+function Code({
+  id,
+  value,
+  onChange,
+  label,
+}: {
+  id: string;
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+}) {
   return (
     <label className="z-field" htmlFor={id}>
       {label}
@@ -42,59 +53,118 @@ function Code({ id, value, onChange, label }: { id: string; value: string; onCha
 }
 
 /** Email code sign-in. New accounts are only created through a staff invite. */
-export function EmailStep({ allowCreate = false, onDone, intro }: { allowCreate?: boolean; onDone: () => void; intro?: ReactNode }) {
+export function EmailStep({
+  allowCreate = false,
+  onDone,
+  intro,
+}: {
+  allowCreate?: boolean;
+  onDone: () => void;
+  intro?: ReactNode;
+}) {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { element, getToken } = useTurnstile(turnstileSiteKey, true);
 
-  async function send(e: FormEvent) {
-    e.preventDefault();
+  async function send(e?: FormEvent) {
+    e?.preventDefault();
     setBusy(true);
     setError(null);
-    const { error: err } = await supabase.auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { shouldCreateUser: allowCreate } });
+    let captchaToken: string | undefined;
+    try {
+      captchaToken = (await getToken()) || undefined;
+    } catch {
+      setBusy(false);
+      setError('Please complete the check and try again.');
+      return;
+    }
+    const { error: err } = await supabase.auth.signInWithOtp({
+      email: email.trim().toLowerCase(),
+      options: { shouldCreateUser: allowCreate, captchaToken },
+    });
     setBusy(false);
-    // Same message either way: never reveal whether an address is registered.
-    if (err && err.status === 429) setError('Too many tries. Please wait a minute.');
-    else setSent(true);
+    if (!err) {
+      setSent(true);
+      return;
+    }
+    // An address with no account gets the same answer as one with an account,
+    // so this form can't be used to find out who is staff.
+    const noAccount =
+      err.code === 'otp_disabled' ||
+      err.code === 'signup_disabled' ||
+      /signups? not allowed/i.test(err.message);
+    if (noAccount) setSent(true);
+    else if (err.status === 429) setError('Too many tries. Please wait a minute.');
+    else if (/captcha/i.test(err.message)) setError('Please complete the check and try again.');
+    else setError('We couldn’t send a code. Please try again.');
   }
 
   async function verify(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const { error: err } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code, type: 'email' });
+    const { error: err } = await supabase.auth.verifyOtp({
+      email: email.trim().toLowerCase(),
+      token: code,
+      type: 'email',
+    });
     setBusy(false);
     if (err) setError('That code didn’t work. Use the newest email.');
     else onDone();
   }
 
-  return sent ? (
-    <form className="z-stack auth-form" onSubmit={verify}>
-      <h1 className="z-display auth-title">Check your email</h1>
-      <p className="z-muted">If {email} is a staff account, a 6-digit code is on its way. It expires in 10 minutes.</p>
-      <Code id="email-code" label="Email code" value={code} onChange={setCode} />
-      {error && <p className="z-error" role="alert">{error}</p>}
-      <button className="z-btn z-btn--block" disabled={busy || code.length !== 6}>
-        Continue
-      </button>
-      <button type="button" className="z-btn z-btn--block z-btn--quiet" onClick={() => setSent(false)}>
-        Use a different email
-      </button>
-    </form>
-  ) : (
-    <form className="z-stack auth-form" onSubmit={send}>
-      {intro ?? <h1 className="z-display auth-title">Staff sign-in</h1>}
-      <label className="z-field" htmlFor="email">
-        Work email
-        <input id="email" className="z-input" type="email" autoComplete="username" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
-      </label>
-      {error && <p className="z-error" role="alert">{error}</p>}
-      <button className="z-btn z-btn--block" disabled={busy || !email}>
-        Email me a code
-      </button>
-    </form>
+  return (
+    <>
+      {element}
+      {sent ? (
+        <form className="z-stack auth-form" onSubmit={verify}>
+          <h1 className="z-display auth-title">Check your email</h1>
+          <p className="z-muted">
+            If {email} is a staff account, a 6-digit code is on its way. It expires in 10 minutes.
+          </p>
+          <Code id="email-code" label="Email code" value={code} onChange={setCode} />
+          {error && (
+            <p className="z-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button className="z-btn z-btn--block" disabled={busy || code.length !== 6}>
+            Continue
+          </button>
+          <button type="button" className="z-btn z-btn--block z-btn--quiet" onClick={() => setSent(false)}>
+            Use a different email
+          </button>
+        </form>
+      ) : (
+        <form className="z-stack auth-form" onSubmit={send}>
+          {intro ?? <h1 className="z-display auth-title">Staff sign-in</h1>}
+          <label className="z-field" htmlFor="email">
+            Work email
+            <input
+              id="email"
+              className="z-input"
+              type="email"
+              autoComplete="username"
+              required
+              maxLength={254}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+          {error && (
+            <p className="z-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button className="z-btn z-btn--block" disabled={busy || !email}>
+            Email me a code
+          </button>
+        </form>
+      )}
+    </>
   );
 }
 
@@ -124,7 +194,11 @@ function Challenge() {
       <h1 className="z-display auth-title">Welcome back</h1>
       <p className="z-muted">Enter the code from your authenticator app.</p>
       <Code id="totp" label="Authenticator code" value={code} onChange={setCode} />
-      {error && <p className="z-error" role="alert">{error}</p>}
+      {error && (
+        <p className="z-error" role="alert">
+          {error}
+        </p>
+      )}
       <button className="z-btn z-btn--block" disabled={busy || code.length !== 6}>
         Sign in
       </button>
@@ -145,8 +219,13 @@ function Enrol() {
   useEffect(() => {
     (async () => {
       const { data: list } = await supabase.auth.mfa.listFactors();
-      for (const f of list?.all ?? []) if (f.status === 'unverified') await supabase.auth.mfa.unenroll({ factorId: f.id });
-      const { data, error: err } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Zeno admin', issuer: 'Zeno Admin' });
+      for (const f of list?.all ?? [])
+        if (f.status === 'unverified') await supabase.auth.mfa.unenroll({ factorId: f.id });
+      const { data, error: err } = await supabase.auth.mfa.enroll({
+        factorType: 'totp',
+        friendlyName: 'Zeno admin',
+        issuer: 'Zeno Admin',
+      });
       if (err || !data) setError('Could not start set-up. Refresh to try again.');
       else setFactor({ id: data.id, qr: data.totp.qr_code, secret: data.totp.secret });
     })();
@@ -172,7 +251,13 @@ function Enrol() {
           <strong>Scan this code with your authenticator app</strong>
           {factor ? (
             <span className="qr-row">
-              <img src={factor.qr} alt="Authenticator set-up QR code" width={120} height={120} className="qr" />
+              <img
+                src={factor.qr}
+                alt="Authenticator set-up QR code"
+                width={120}
+                height={120}
+                className="qr"
+              />
               <span className="small">
                 Can’t scan? Enter this key:
                 <code className="z-mono secret">{factor.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
@@ -186,8 +271,14 @@ function Enrol() {
           <Code id="enrol-code" label="Enter the 6-digit code" value={code} onChange={setCode} />
         </li>
       </ol>
-      <p className="z-note small">Add the same key to a second device or your password manager, so a lost phone doesn’t lock you out.</p>
-      {error && <p className="z-error" role="alert">{error}</p>}
+      <p className="z-note small">
+        Add the same key to a second device or your password manager, so a lost phone doesn’t lock you out.
+      </p>
+      {error && (
+        <p className="z-error" role="alert">
+          {error}
+        </p>
+      )}
       <button className="z-btn z-btn--block" disabled={busy || !factor || code.length !== 6}>
         Verify and continue
       </button>
@@ -208,7 +299,9 @@ export function Login() {
       {stage === 'not-staff' && (
         <div className="z-stack auth-form">
           <h1 className="z-display auth-title">No admin access</h1>
-          <p className="z-muted">This account isn’t on the staff list. If you were invited, open the link in your invite email.</p>
+          <p className="z-muted">
+            This account isn’t on the staff list. If you were invited, open the link in your invite email.
+          </p>
           <button type="button" className="z-btn z-btn--block" onClick={signOut}>
             Sign out
           </button>
@@ -253,7 +346,10 @@ export function Accept() {
           intro={
             <>
               <h1 className="z-display auth-title">Join Zeno admin</h1>
-              <p className="z-muted">Sign in with the email address the invite was sent to. Next, you’ll set up an authenticator app.</p>
+              <p className="z-muted">
+                Sign in with the email address the invite was sent to. Next, you’ll set up an authenticator
+                app.
+              </p>
             </>
           }
         />

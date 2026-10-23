@@ -28,10 +28,14 @@ export async function verifyAccessToken(env: Env, token: string): Promise<AuthUs
   let payload: SupabaseClaims;
   try {
     if (env.SUPABASE_JWT_SECRET) {
-      ({ payload } = await jwtVerify<SupabaseClaims>(token, new TextEncoder().encode(env.SUPABASE_JWT_SECRET), {
-        ...options,
-        algorithms: ['HS256'],
-      }));
+      ({ payload } = await jwtVerify<SupabaseClaims>(
+        token,
+        new TextEncoder().encode(env.SUPABASE_JWT_SECRET),
+        {
+          ...options,
+          algorithms: ['HS256'],
+        },
+      ));
     } else {
       ({ payload } = await jwtVerify<SupabaseClaims>(token, jwks(env), {
         ...options,

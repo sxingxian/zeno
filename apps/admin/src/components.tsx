@@ -49,13 +49,24 @@ export function ReasonDialog({
         {summary}
         <label className="z-field" htmlFor="reason">
           Reason (saved in the audit log)
-          <textarea id="reason" className="z-textarea" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} required autoFocus />
+          <textarea
+            id="reason"
+            className="z-textarea"
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            required
+            autoFocus
+          />
         </label>
         <div className="z-row modal-actions">
           <button type="button" className="z-btn z-btn--quiet" onClick={onCancel}>
             Cancel
           </button>
-          <button className={`z-btn ${danger ? 'z-btn--danger' : ''}`} disabled={busy || reason.trim().length < 3}>
+          <button
+            className={`z-btn ${danger ? 'z-btn--danger' : ''}`}
+            disabled={busy || reason.trim().length < 3}
+          >
             {confirmLabel}
           </button>
         </div>
@@ -64,7 +75,15 @@ export function ReasonDialog({
   );
 }
 
-export function PageTitle({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
+export function PageTitle({
+  title,
+  sub,
+  children,
+}: {
+  title: string;
+  sub?: ReactNode;
+  children?: ReactNode;
+}) {
   return (
     <div className="page-head">
       <div>
@@ -94,10 +113,23 @@ export function Notice({ error, ok }: { error?: string | null; ok?: string | nul
 
 export function fmtDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleString('en-SG', { timeZone: 'Asia/Singapore', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  return new Date(iso).toLocaleString('en-SG', {
+    timeZone: 'Asia/Singapore',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
 }
 
 export function fmtDate(iso: string | null | undefined): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('en-SG', { timeZone: 'Asia/Singapore', day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date(iso).toLocaleDateString('en-SG', {
+    timeZone: 'Asia/Singapore',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
 }

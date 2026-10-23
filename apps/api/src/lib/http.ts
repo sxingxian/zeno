@@ -22,7 +22,8 @@ export const badRequest = (code = 'bad_request', message?: string) => new ApiErr
 export const unauthorized = (code = 'unauthorized') => new ApiError(401, code);
 export const forbidden = (code = 'forbidden') => new ApiError(403, code);
 export const notFound = (code = 'not_found') => new ApiError(404, code);
-export const tooMany = (code = 'rate_limited', extra?: Record<string, unknown>) => new ApiError(429, code, undefined, extra);
+export const tooMany = (code = 'rate_limited', extra?: Record<string, unknown>) =>
+  new ApiError(429, code, undefined, extra);
 
 export async function parseJson<T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T>> {
   let body: unknown;

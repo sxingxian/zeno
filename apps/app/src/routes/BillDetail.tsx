@@ -87,7 +87,12 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
         backTo={back}
         action={
           bill.isOwner ? (
-            <button type="button" className="z-icon-btn glass" aria-label="Edit bill" onClick={() => edit('/check')}>
+            <button
+              type="button"
+              className="z-icon-btn glass"
+              aria-label="Edit bill"
+              onClick={() => edit('/check')}
+            >
               <Icon name="pencil" />
             </button>
           ) : undefined
@@ -104,13 +109,26 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
         {me && !bill.isOwner && me.invite_status === 'pending' && (
           <section className="z-card invite-card">
             <p>
-              You were added to this bill. Your share is <strong>{formatMoney(Number(me.share_cents), cur)}</strong>.
+              You were added to this bill. Your share is{' '}
+              <strong>{formatMoney(Number(me.share_cents), cur)}</strong>.
             </p>
             <div className="two-col">
-              <button type="button" className="z-btn z-btn--ghost" onClick={() => act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'decline' })).then(() => navigate('/history'))}>
+              <button
+                type="button"
+                className="z-btn z-btn--ghost"
+                onClick={() =>
+                  act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'decline' })).then(() =>
+                    navigate('/history'),
+                  )
+                }
+              >
                 Not me
               </button>
-              <button type="button" className="z-btn" onClick={() => act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'accept' }))}>
+              <button
+                type="button"
+                className="z-btn"
+                onClick={() => act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'accept' }))}
+              >
                 Accept
               </button>
             </div>
@@ -120,7 +138,12 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
         <article className="z-paper receipt" aria-label="Receipt">
           <p className="receipt-merchant">{(b.merchant ?? 'Receipt').toUpperCase()}</p>
           <p className="receipt-date">
-            {formatDate(b.receipt_date ?? b.created_at, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+            {formatDate(b.receipt_date ?? b.created_at, {
+              weekday: 'short',
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+            })}
             {b.receipt_time ? ` · ${b.receipt_time.slice(0, 5)}` : ''}
             {b.category ? ` · ${b.category}` : ''}
           </p>
@@ -166,10 +189,13 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                   <span className="owe-text">
                     <strong>
                       {p.display_name}
-                      {p.isMe ? ' (you)' : ''} <span className="z-mono">{formatMoney(Number(p.share_cents), cur)}</span>
+                      {p.isMe ? ' (you)' : ''}{' '}
+                      <span className="z-mono">{formatMoney(Number(p.share_cents), cur)}</span>
                     </strong>
                     <span className="z-muted small">
-                      {payer ? 'Paid the bill' : (STATUS[p.invite_status] ?? (bill.isOwner ? 'Name only' : ''))}
+                      {payer
+                        ? 'Paid the bill'
+                        : (STATUS[p.invite_status] ?? (bill.isOwner ? 'Name only' : ''))}
                       {bill.isOwner && !p.isLinked && !payer && p.invite_status === 'none' && (
                         <>
                           {' · '}
@@ -186,7 +212,9 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                       className={`paid-btn ${p.paid_at ? 'is-paid' : ''}`}
                       aria-pressed={!!p.paid_at}
                       aria-label={`${p.display_name} ${p.paid_at ? 'has paid' : 'has not paid yet'}`}
-                      onClick={() => act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: !p.paid_at }))}
+                      onClick={() =>
+                        act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: !p.paid_at }))
+                      }
                     >
                       {p.paid_at ? 'Paid' : 'Mark paid'}
                     </button>
@@ -204,7 +232,11 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
             <button type="button" className="z-btn z-btn--block" onClick={() => edit('/share')}>
               <Icon name="share" /> Share again
             </button>
-            <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={() => setConfirmDelete(true)}>
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--ghost"
+              onClick={() => setConfirmDelete(true)}
+            >
               <Icon name="trash" /> Delete bill
             </button>
           </div>
@@ -212,12 +244,17 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
           me?.invite_status === 'accepted' && (
             <div className="z-stack">
               <p className="z-muted small">
-                You see this bill’s items, who had what and the totals. The person who scanned it owns it; if they edit it, your share updates.
+                You see this bill’s items, who had what and the totals. The person who scanned it owns it; if
+                they edit it, your share updates.
               </p>
               <button
                 type="button"
                 className="z-btn z-btn--block z-btn--ghost"
-                onClick={() => act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'leave' })).then(() => navigate('/history'))}
+                onClick={() =>
+                  act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'leave' })).then(() =>
+                    navigate('/history'),
+                  )
+                }
               >
                 Leave this bill
               </button>
@@ -244,7 +281,11 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
           >
             Delete bill
           </button>
-          <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={() => setConfirmDelete(false)}>
+          <button
+            type="button"
+            className="z-btn z-btn--block z-btn--ghost"
+            onClick={() => setConfirmDelete(false)}
+          >
             Keep it
           </button>
         </div>
@@ -255,7 +296,17 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
   );
 }
 
-function LinkSheet({ billId, participantId, onClose, onDone }: { billId: string; participantId: string | null; onClose: () => void; onDone: () => void }) {
+function LinkSheet({
+  billId,
+  participantId,
+  onClose,
+  onDone,
+}: {
+  billId: string;
+  participantId: string | null;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const [friends, setFriends] = useState<{ id: string; name: string }[] | null>(null);
   const [email, setEmail] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
@@ -319,9 +370,20 @@ function LinkSheet({ billId, participantId, onClose, onDone }: { billId: string;
             >
               <label className="z-field" htmlFor="link-email">
                 Or invite by email
-                <input id="link-email" className="z-input" type="email" inputMode="email" autoCapitalize="none" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
+                <input
+                  id="link-email"
+                  className="z-input"
+                  type="email"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  maxLength={254}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
               </label>
-              <p className="z-muted small">We don’t say whether an email has an account. If it doesn’t, they get an invite to join.</p>
+              <p className="z-muted small">
+                We don’t say whether an email has an account. If it doesn’t, they get an invite to join.
+              </p>
               <ErrorNote message={error} />
               <button className="z-btn z-btn--block">Send request</button>
             </form>
@@ -370,7 +432,12 @@ export function LocalBillDetail() {
         title={d.receipt.merchant ?? 'Receipt'}
         backTo="/history"
         action={
-          <button type="button" className="z-icon-btn glass" aria-label="Edit bill" onClick={() => open('/check')}>
+          <button
+            type="button"
+            className="z-icon-btn glass"
+            aria-label="Edit bill"
+            onClick={() => open('/check')}
+          >
             <Icon name="pencil" />
           </button>
         }
@@ -381,7 +448,14 @@ export function LocalBillDetail() {
         </p>
         <article className="z-paper receipt" aria-label="Receipt">
           <p className="receipt-merchant">{(d.receipt.merchant ?? 'Receipt').toUpperCase()}</p>
-          <p className="receipt-date">{formatDate(d.receipt.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</p>
+          <p className="receipt-date">
+            {formatDate(d.receipt.date, {
+              weekday: 'short',
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+            })}
+          </p>
           <ul className="plain-list receipt-lines">
             {d.receipt.items.map((it, i) => (
               <li key={i}>
@@ -413,7 +487,9 @@ export function LocalBillDetail() {
                 <Avatar name={s.person.name} colourIndex={s.person.colourIndex} size={30} />
                 <span className="owe-text">
                   <strong>{s.person.name}</strong>
-                  <span className="z-muted small">{s.index === d.payerIndex ? 'Paid the bill' : s.person.paid ? 'Paid' : 'To pay'}</span>
+                  <span className="z-muted small">
+                    {s.index === d.payerIndex ? 'Paid the bill' : s.person.paid ? 'Paid' : 'To pay'}
+                  </span>
                 </span>
                 <span className="z-mono strong">{formatMoney(s.shareCents, cur)}</span>
               </li>

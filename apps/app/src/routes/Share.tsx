@@ -13,12 +13,19 @@ import { renderShareImage, shareText, type ShareImageInput, type ShareSize } fro
 import type { BillDetail } from '../lib/types';
 
 function fileName(d: Draft): string {
-  const base = (d.receipt.merchant ?? 'bill').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  const base = (d.receipt.merchant ?? 'bill')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40);
   return `zeno-${base || 'bill'}.png`;
 }
 
 /** Saves the draft to the account (and sends link requests), or to this phone for guests. */
-export async function saveDraft(draft: Draft, signedIn: boolean): Promise<{ path: string; warnings: string[] }> {
+export async function saveDraft(
+  draft: Draft,
+  signedIn: boolean,
+): Promise<{ path: string; warnings: string[] }> {
   if (!signedIn) {
     const id = await saveLocalBill(draft);
     return { path: `/local/${id}`, warnings: [] };
@@ -30,14 +37,19 @@ export async function saveDraft(draft: Draft, signedIn: boolean): Promise<{ path
       : (await api.post<{ id: string }>('/v1/bills', body)).id;
 
   const warnings: string[] = [];
-  const toLink = draft.people.map((p, i) => ({ p, i })).filter(({ p }) => !p.linked && (p.friendId || p.email));
+  const toLink = draft.people
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => !p.linked && (p.friendId || p.email));
   if (toLink.length > 0) {
     const detail = await api.get<BillDetail>(`/v1/bills/${id}`);
     for (const { p, i } of toLink) {
       const pid = detail.participants[i]?.id;
       if (!pid) continue;
       try {
-        await api.post(`/v1/bills/${id}/participants/${pid}/link`, p.friendId ? { friendId: p.friendId } : { email: p.email });
+        await api.post(
+          `/v1/bills/${id}/participants/${pid}/link`,
+          p.friendId ? { friendId: p.friendId } : { email: p.email },
+        );
       } catch (e) {
         const code = e instanceof ApiRequestError ? e.code : 'network';
         warnings.push(`${p.name}: ${errorMessage(code)}`);
@@ -145,7 +157,10 @@ export function Share() {
         <figure className="share-figure">
           <div className={`share-preview ${size}`}>
             {preview ? (
-              <img src={preview.url} alt={`Share image: ${input.shares.map((s) => `${s.person.name} ${formatMoney(s.shareCents, cur)}`).join(', ')}`} />
+              <img
+                src={preview.url}
+                alt={`Share image: ${input.shares.map((s) => `${s.person.name} ${formatMoney(s.shareCents, cur)}`).join(', ')}`}
+              />
             ) : (
               <span className="z-spinner" role="status" aria-label="Drawing the image" />
             )}
@@ -153,7 +168,9 @@ export function Share() {
           <figcaption className="share-caption">
             <span className="z-eyebrow">Share image</span>
             <span className="z-display share-title">{title}</span>
-            <span className="z-muted small">Itemised, first names only. Looks the same in light or dark mode.</span>
+            <span className="z-muted small">
+              Itemised, first names only. Looks the same in light or dark mode.
+            </span>
             <div className="z-seg" role="group" aria-label="Image size">
               <button type="button" aria-pressed={size === 'chat'} onClick={() => setSize('chat')}>
                 Chat
@@ -186,7 +203,8 @@ export function Share() {
                   <Avatar name={p.name} colourIndex={p.colourIndex} size={30} />
                   <span className="owe-text">
                     <strong>
-                      {p.isOwner ? `${p.name} (you)` : p.name} <span className="z-mono">{formatMoney(s.shareCents, cur)}</span>
+                      {p.isOwner ? `${p.name} (you)` : p.name}{' '}
+                      <span className="z-mono">{formatMoney(s.shareCents, cur)}</span>
                     </strong>
                     <span className={p.friendId || p.linked ? 'good-ink small' : 'z-muted small'}>{sub}</span>
                   </span>
@@ -196,7 +214,12 @@ export function Share() {
                       className={`paid-btn ${p.paid ? 'is-paid' : ''}`}
                       aria-pressed={p.paid}
                       aria-label={`${p.name} ${p.paid ? 'has paid' : 'has not paid yet'}`}
-                      onClick={() => update((dd) => ({ ...dd, people: dd.people.map((x, k) => (k === s.index ? { ...x, paid: !x.paid } : x)) }))}
+                      onClick={() =>
+                        update((dd) => ({
+                          ...dd,
+                          people: dd.people.map((x, k) => (k === s.index ? { ...x, paid: !x.paid } : x)),
+                        }))
+                      }
                     >
                       {p.paid ? 'Paid' : 'Mark paid'}
                     </button>
@@ -215,7 +238,11 @@ export function Share() {
             </button>
           </li>
           <li>
-            <button type="button" onClick={() => preview && downloadBlob(preview.blob, fileName(d))} disabled={!preview}>
+            <button
+              type="button"
+              onClick={() => preview && downloadBlob(preview.blob, fileName(d))}
+              disabled={!preview}
+            >
               <Icon name="download" size={22} />
               Save
             </button>
@@ -228,7 +255,9 @@ export function Share() {
           </li>
         </ul>
         <ErrorNote message={error} />
-        <p className="z-muted tiny center">No payment details are shared. People settle their own way, then you mark them paid.</p>
+        <p className="z-muted tiny center">
+          No payment details are shared. People settle their own way, then you mark them paid.
+        </p>
       </main>
       <div className="footer-cta">
         <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={done} disabled={busy}>

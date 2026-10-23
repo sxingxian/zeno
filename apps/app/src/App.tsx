@@ -10,7 +10,14 @@ import { Check } from './routes/Check';
 import { History } from './routes/History';
 import { Invite } from './routes/Invite';
 import { Scan } from './routes/Scan';
-import { AppearanceSettings, DataSettings, PlanSettings, ProfileSettings, SecuritySettings, SettingsHome } from './routes/Settings';
+import {
+  AppearanceSettings,
+  DataSettings,
+  PlanSettings,
+  ProfileSettings,
+  SecuritySettings,
+  SettingsHome,
+} from './routes/Settings';
 import { Share } from './routes/Share';
 import { SignIn } from './routes/SignIn';
 import { Split } from './routes/Split';

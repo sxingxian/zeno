@@ -128,7 +128,10 @@ export function SignIn() {
     for (const b of local) {
       try {
         const owner = b.draft.people.findIndex((p) => p.isOwner);
-        const draft = { ...b.draft, people: b.draft.people.map((p, i) => ({ ...p, isOwner: i === (owner < 0 ? 0 : owner) })) };
+        const draft = {
+          ...b.draft,
+          people: b.draft.people.map((p, i) => ({ ...p, isOwner: i === (owner < 0 ? 0 : owner) })),
+        };
         await api.post('/v1/bills', toBillInput(draft));
         await deleteLocalBill(b.id);
       } catch {
@@ -136,7 +139,8 @@ export function SignIn() {
       }
     }
     setBusy(false);
-    if (failed > 0) setError(`${failed} bill${failed === 1 ? '' : 's'} could not be moved. They are still on this phone.`);
+    if (failed > 0)
+      setError(`${failed} bill${failed === 1 ? '' : 's'} could not be moved. They are still on this phone.`);
     else navigate(next, { replace: true });
   }
 
@@ -144,6 +148,8 @@ export function SignIn() {
     <div className="screen">
       <FlowHeader title={step === 'import' ? 'Your guest bills' : 'Sign in'} backTo="/" />
       <main className="screen-main narrow">
+        {/* Kept mounted across steps so "send a new code" can get a fresh token. */}
+        {element}
         {step === 'email' && (
           <form className="z-stack" onSubmit={sendCode} noValidate>
             <p className="z-eyebrow">Step 1 of 2</p>
@@ -165,7 +171,6 @@ export function SignIn() {
                 required
               />
             </label>
-            {element}
             <ErrorNote message={error} />
             <button className="z-btn z-btn--block z-btn--lg" disabled={busy || !email}>
               {busy ? 'Sending…' : 'Email me a code'}
@@ -178,7 +183,8 @@ export function SignIn() {
             <p className="z-eyebrow">Step 2 of 2 · Confirm it’s you</p>
             <h2 className="z-display big-title">Check your email</h2>
             <p className="z-muted">
-              We sent a 6-digit code to <strong>{maskEmail(email)}</strong>. It works once and expires in 10 minutes.
+              We sent a 6-digit code to <strong>{maskEmail(email)}</strong>. It works once and expires in 10
+              minutes.
             </p>
             <CodeInput id="code" label="Sign-in code" value={code} onChange={setCode} />
             <ErrorNote message={error} />
@@ -196,7 +202,8 @@ export function SignIn() {
               )}
             </p>
             <p className="z-note small">
-              Want sign-in without waiting for email? Turn on an authenticator app any time in Account › Security.
+              Want sign-in without waiting for email? Turn on an authenticator app any time in Account ›
+              Security.
             </p>
           </form>
         )}
@@ -228,8 +235,8 @@ export function SignIn() {
           <div className="z-stack">
             <h2 className="z-display big-title">Move your guest bills?</h2>
             <p className="z-muted">
-              You have {local.length} bill{local.length === 1 ? '' : 's'} saved on this phone. Move them into your account to keep them
-              if you change phones.
+              You have {local.length} bill{local.length === 1 ? '' : 's'} saved on this phone. Move them into
+              your account to keep them if you change phones.
             </p>
             <ul className="plain-list card-list">
               {local.slice(0, 6).map((b) => (
@@ -240,10 +247,19 @@ export function SignIn() {
               ))}
             </ul>
             <ErrorNote message={error} />
-            <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={importBills} disabled={busy}>
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--lg"
+              onClick={importBills}
+              disabled={busy}
+            >
               {busy ? 'Moving…' : 'Move to my account'}
             </button>
-            <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={() => navigate(next, { replace: true })}>
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--ghost"
+              onClick={() => navigate(next, { replace: true })}
+            >
               Keep them on this phone
             </button>
           </div>

@@ -37,7 +37,10 @@ export function StaffPage() {
 
   return (
     <div className="page">
-      <PageTitle title="Staff" sub="Staff sign in with an email code and an authenticator app. Invites work once and expire after 24 hours." />
+      <PageTitle
+        title="Staff"
+        sub="Staff sign in with an email code and an authenticator app. Invites work once and expire after 24 hours."
+      />
       <Notice error={error} ok={ok} />
       <div className="grid2 wide-left">
         <section className="z-card">
@@ -66,7 +69,11 @@ export function StaffPage() {
                     <td>{fmtDate(s.created_at)}</td>
                     <td>
                       {s.user_id !== session?.user.id && (
-                        <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={() => setPending({ type: 'remove', id: s.user_id })}>
+                        <button
+                          type="button"
+                          className="z-btn z-btn--sm z-btn--quiet"
+                          onClick={() => setPending({ type: 'remove', id: s.user_id })}
+                        >
                           Remove
                         </button>
                       )}
@@ -81,7 +88,15 @@ export function StaffPage() {
           <h2 className="card-title">Invite someone</h2>
           <label className="z-field" htmlFor="s-email">
             Their email
-            <input id="s-email" className="z-input" type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <input
+              id="s-email"
+              className="z-input"
+              type="email"
+              maxLength={254}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
           </label>
           <fieldset className="roles">
             <legend className="strong small">Role</legend>

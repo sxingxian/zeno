@@ -23,7 +23,11 @@ export function Welcome() {
       await startGuest(token || undefined);
       navigate('/scan');
     } catch (e) {
-      setError(errorMessage(e instanceof Error && e.message.includes('captcha') ? 'challenge_failed' : 'request_failed'));
+      setError(
+        errorMessage(
+          e instanceof Error && e.message.includes('captcha') ? 'challenge_failed' : 'request_failed',
+        ),
+      );
     } finally {
       setBusy(false);
     }

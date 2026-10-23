@@ -74,7 +74,13 @@ describe('parseModelReceipt + checkArithmetic', () => {
   });
 
   it('strips control characters from names', () => {
-    const out = parseModelReceipt({ ...modelOutput, items: [{ name: 'Lak\u0000sa', qty: 1, total: '1.00' }], subtotal: null, adjustments: [], total: '1.00' });
+    const out = parseModelReceipt({
+      ...modelOutput,
+      items: [{ name: 'Lak\u0000sa', qty: 1, total: '1.00' }],
+      subtotal: null,
+      adjustments: [],
+      total: '1.00',
+    });
     expect(out.ok && out.receipt.items[0]!.name).toBe('Laksa');
   });
 });

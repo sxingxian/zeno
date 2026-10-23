@@ -13,7 +13,15 @@ const Reason = z.string().trim().min(3).max(500);
 
 async function audit(
   env: Env,
-  e: { actor_id: string; actor_role: string; action: string; target_type?: string; target_id?: string; reason?: string; ip_hash?: string },
+  e: {
+    actor_id: string;
+    actor_role: string;
+    action: string;
+    target_type?: string;
+    target_id?: string;
+    reason?: string;
+    ip_hash?: string;
+  },
 ) {
   const { error } = await serviceClient(env).from('audit_log').insert(e);
   if (error) throw new ApiError(500, 'audit_failed'); // no audit, no change
@@ -44,11 +52,21 @@ export function adminRoutes() {
       .eq('token_hash', await sha256Hex(token))
       .maybeSingle();
     if (!inv || inv.used_at || Date.parse(inv.expires_at) < Date.now()) throw notFound('invite_invalid');
-    if (!user.email || user.email.toLowerCase() !== String(inv.email).toLowerCase()) throw forbidden('invite_email_mismatch');
-    const { error } = await svc.from('admin_roles').upsert({ user_id: user.id, role: inv.role, created_by: null });
+    if (!user.email || user.email.toLowerCase() !== String(inv.email).toLowerCase())
+      throw forbidden('invite_email_mismatch');
+    const { error } = await svc
+      .from('admin_roles')
+      .upsert({ user_id: user.id, role: inv.role, created_by: null });
     if (error) throw new ApiError(500, 'database_error');
     await svc.from('admin_invites').update({ used_at: new Date().toISOString() }).eq('id', inv.id);
-    await audit(c.env, { actor_id: user.id, actor_role: inv.role, action: 'admin.invite_accepted', target_type: 'admin', target_id: user.id, ip_hash: c.get('ipHash') });
+    await audit(c.env, {
+      actor_id: user.id,
+      actor_role: inv.role,
+      action: 'admin.invite_accepted',
+      target_type: 'admin',
+      target_id: user.id,
+      ip_hash: c.get('ipHash'),
+    });
     return c.json({ role: inv.role, next: 'enrol_authenticator' });
   });
 
@@ -59,7 +77,11 @@ export function adminRoutes() {
    */
   app.get('/status', requireUser(), burst('SENSITIVE_BURST'), async (c) => {
     const user = c.get('user');
-    const { data } = await serviceClient(c.env).from('admin_roles').select('role').eq('user_id', user.id).maybeSingle();
+    const { data } = await serviceClient(c.env)
+      .from('admin_roles')
+      .select('role')
+      .eq('user_id', user.id)
+      .maybeSingle();
     return c.json({ staff: !!data, aal: user.aal });
   });
 
@@ -86,7 +108,10 @@ export function adminRoutes() {
   });
 
   app.put('/limits', requireAdmin(['owner']), async (c) => {
-    const body = await parseJson(c, z.object({ limits: z.array(ScanLimitSchema).min(1).max(9), reason: Reason }));
+    const body = await parseJson(
+      c,
+      z.object({ limits: z.array(ScanLimitSchema).min(1).max(9), reason: Reason }),
+    );
     const user = c.get('user');
     const svc = serviceClient(c.env);
     const rows = body.limits.map((l) => ({
@@ -102,7 +127,10 @@ export function adminRoutes() {
       actor_role: c.get('adminRole'),
       action: 'limits.update',
       target_type: 'scan_limits',
-      target_id: body.limits.map((l) => `${l.platform}:${l.tier}=${l.maxScans ?? '∞'}/${l.period}`).join(',').slice(0, 80),
+      target_id: body.limits
+        .map((l) => `${l.platform}:${l.tier}=${l.maxScans ?? '∞'}/${l.period}`)
+        .join(',')
+        .slice(0, 80),
       reason: body.reason,
       ip_hash: c.get('ipHash'),
     });
@@ -112,7 +140,9 @@ export function adminRoutes() {
   });
 
   app.put('/settings/:key', requireAdmin(['owner']), async (c) => {
-    const key = z.enum(['history_days_free', 'history_days_paid', 'guest_ip_daily_scans']).parse(c.req.param('key'));
+    const key = z
+      .enum(['history_days_free', 'history_days_paid', 'guest_ip_daily_scans'])
+      .parse(c.req.param('key'));
     const body = await parseJson(c, z.object({ value: z.number().int().min(1).max(36500), reason: Reason }));
     await audit(c.env, {
       actor_id: c.get('user').id,
@@ -137,10 +167,17 @@ export function adminRoutes() {
 
   // ---- Users (support never sees receipt contents; emails masked unless owner/compliance)
   app.get('/users', requireAdmin(['owner', 'support', 'compliance']), async (c) => {
-    const q = parseQuery(c, z.object({ email: z.string().trim().email().optional(), page: z.coerce.number().int().min(1).max(500).default(1) }));
+    const q = parseQuery(
+      c,
+      z.object({
+        email: z.string().trim().email().optional(),
+        page: z.coerce.number().int().min(1).max(500).default(1),
+      }),
+    );
     const svc = serviceClient(c.env);
     const reveal = c.get('adminRole') !== 'support';
-    let users: { id: string; email?: string | null; created_at: string; last_sign_in_at?: string | null }[] = [];
+    let users: { id: string; email?: string | null; created_at: string; last_sign_in_at?: string | null }[] =
+      [];
     if (q.email) {
       const { data: id } = await svc.rpc('find_user_id_by_email', { p_email: q.email });
       if (id) {
@@ -153,7 +190,10 @@ export function adminRoutes() {
     }
     const ids = users.map((u) => u.id);
     const { data: ents } = ids.length
-      ? await svc.from('entitlements').select('user_id, tier, source, status, current_period_end').in('user_id', ids)
+      ? await svc
+          .from('entitlements')
+          .select('user_id, tier, source, status, current_period_end')
+          .in('user_id', ids)
       : { data: [] };
     const byId = new Map((ents ?? []).map((e) => [e.user_id, e]));
     await audit(c.env, {
@@ -179,7 +219,11 @@ export function adminRoutes() {
     const id = z.string().uuid().parse(c.req.param('id'));
     const body = await parseJson(
       c,
-      z.object({ tier: z.enum(['free', 'paid']), months: z.number().int().min(1).max(36).optional(), reason: Reason }),
+      z.object({
+        tier: z.enum(['free', 'paid']),
+        months: z.number().int().min(1).max(36).optional(),
+        reason: Reason,
+      }),
     );
     await audit(c.env, {
       actor_id: c.get('user').id,
@@ -190,10 +234,16 @@ export function adminRoutes() {
       reason: `${body.tier}${body.months ? ` ${body.months}m` : ''}: ${body.reason}`,
       ip_hash: c.get('ipHash'),
     });
-    const end = body.tier === 'paid' && body.months ? new Date(Date.now() + body.months * 30 * 86400_000).toISOString() : null;
+    const end =
+      body.tier === 'paid' && body.months
+        ? new Date(Date.now() + body.months * 30 * 86400_000).toISOString()
+        : null;
     const { error } = await serviceClient(c.env)
       .from('entitlements')
-      .upsert({ user_id: id, tier: body.tier, source: 'admin', status: 'active', current_period_end: end }, { onConflict: 'user_id' });
+      .upsert(
+        { user_id: id, tier: body.tier, source: 'admin', status: 'active', current_period_end: end },
+        { onConflict: 'user_id' },
+      );
     if (error) throw new ApiError(500, 'database_error');
     return c.json({ ok: true });
   });
@@ -226,7 +276,9 @@ export function adminRoutes() {
   app.get('/promos', requireAdmin(['owner', 'support', 'viewer']), async (c) => {
     const { data } = await serviceClient(c.env)
       .from('promo_codes')
-      .select('id, code_hint, label, kind, value, max_redemptions, redeemed_count, expires_at, active, created_at')
+      .select(
+        'id, code_hint, label, kind, value, max_redemptions, redeemed_count, expires_at, active, created_at',
+      )
       .order('created_at', { ascending: false })
       .limit(200);
     return c.json({ promos: data ?? [] });
@@ -237,7 +289,8 @@ export function adminRoutes() {
       c,
       z.object({
         label: z.string().trim().min(2).max(80),
-        kind: z.enum(['months_free', 'tier_upgrade', 'bonus_scans']),
+        // 'bonus_scans' exists in the database enum for later; not offered until quotas support it.
+        kind: z.enum(['months_free', 'tier_upgrade']),
         value: z.number().int().min(1).max(36),
         maxRedemptions: z.number().int().min(1).max(100000).nullable().default(null),
         expiresAt: z.string().datetime().nullable().default(null),
@@ -302,7 +355,11 @@ export function adminRoutes() {
     const id = z.string().uuid().parse(c.req.param('id'));
     const body = await parseJson(
       c,
-      z.object({ status: z.enum(['received', 'in_progress', 'done', 'rejected']), notes: z.string().trim().max(2000).optional(), reason: Reason }),
+      z.object({
+        status: z.enum(['received', 'in_progress', 'done', 'rejected']),
+        notes: z.string().trim().max(2000).optional(),
+        reason: Reason,
+      }),
     );
     await audit(c.env, {
       actor_id: c.get('user').id,
@@ -337,7 +394,11 @@ export function adminRoutes() {
   app.post('/invites', requireAdmin(['owner']), async (c) => {
     const body = await parseJson(
       c,
-      z.object({ email: z.string().trim().email().max(254), role: z.enum(['owner', 'support', 'compliance', 'viewer']), reason: Reason }),
+      z.object({
+        email: z.string().trim().email().max(254),
+        role: z.enum(['owner', 'support', 'compliance', 'viewer']),
+        reason: Reason,
+      }),
     );
     const token = randomToken(32);
     const svc = serviceClient(c.env);

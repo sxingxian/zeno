@@ -5,7 +5,11 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
  * key (the app and admin portal never share a session). A strict CSP on every
  * page is what keeps that storage safe from injected scripts.
  */
-export function createBrowserSupabase(url: string, publishableKey: string, storageKey: string): SupabaseClient {
+export function createBrowserSupabase(
+  url: string,
+  publishableKey: string,
+  storageKey: string,
+): SupabaseClient {
   return createClient(url, publishableKey, {
     auth: {
       storageKey,

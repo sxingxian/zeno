@@ -1,7 +1,8 @@
 import { formatMoney, sum } from './money';
 import type { ParsedReceipt } from './receipt';
 
-export type ArithmeticIssueCode = 'items_vs_subtotal' | 'subtotal_vs_total' | 'items_vs_total' | 'line_vs_unit';
+export type ArithmeticIssueCode =
+  'items_vs_subtotal' | 'subtotal_vs_total' | 'items_vs_total' | 'line_vs_unit';
 
 export interface ArithmeticIssue {
   code: ArithmeticIssueCode;

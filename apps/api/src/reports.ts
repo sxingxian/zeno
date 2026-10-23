@@ -25,7 +25,9 @@ export interface ReportRow {
 export async function reportRows(env: Env, userId: string, from: string, to: string): Promise<ReportRow[]> {
   const { data, error } = await serviceClient(env)
     .from('bill_participants')
-    .select('share_cents, invite_status, paid_at, bills!inner(id, owner_id, merchant, category, currency, total_cents, receipt_date, created_at, status, payer_participant_id), id')
+    .select(
+      'share_cents, invite_status, paid_at, bills!inner(id, owner_id, merchant, category, currency, total_cents, receipt_date, created_at, status, payer_participant_id), id',
+    )
     .eq('user_id', userId)
     .in('invite_status', ['accepted'])
     .gte('bills.created_at', `${from}T00:00:00+08:00`)
@@ -35,7 +37,16 @@ export async function reportRows(env: Env, userId: string, from: string, to: str
   type Row = {
     id: string;
     share_cents: number;
-    bills: { merchant: string | null; category: string | null; currency: string; total_cents: number; receipt_date: string | null; created_at: string; status: string; payer_participant_id: string | null };
+    bills: {
+      merchant: string | null;
+      category: string | null;
+      currency: string;
+      total_cents: number;
+      receipt_date: string | null;
+      created_at: string;
+      status: string;
+      payer_participant_id: string | null;
+    };
   };
   return ((data ?? []) as unknown as Row[]).map((r) => ({
     date: r.bills.receipt_date ?? r.bills.created_at.slice(0, 10),
@@ -56,9 +67,27 @@ function csvCell(v: string): string {
 }
 
 export function toCsv(rows: ReportRow[]): string {
-  const header = ['Date', 'Place', 'Category', 'Currency', 'Bill total', 'Your share', 'You paid the bill', 'Status'];
+  const header = [
+    'Date',
+    'Place',
+    'Category',
+    'Currency',
+    'Bill total',
+    'Your share',
+    'You paid the bill',
+    'Status',
+  ];
   const lines = rows.map((r) =>
-    [r.date, r.place, r.category, r.currency, formatAmount(r.billTotalCents, r.currency), formatAmount(r.myShareCents, r.currency), r.paidByMe ? 'yes' : 'no', r.status]
+    [
+      r.date,
+      r.place,
+      r.category,
+      r.currency,
+      formatAmount(r.billTotalCents, r.currency),
+      formatAmount(r.myShareCents, r.currency),
+      r.paidByMe ? 'yes' : 'no',
+      r.status,
+    ]
       .map(csvCell)
       .join(','),
   );
@@ -96,12 +125,24 @@ export async function toPdf(rows: ReportRow[], title: string): Promise<Uint8Arra
     total += r.myShareCents;
     // Standard fonts are WinAnsi only; strip anything else.
     const place = r.place.replace(/[^\x20-\x7E]/g, '?').slice(0, 30);
-    const cells = [r.date, place, formatAmount(r.billTotalCents, r.currency), formatAmount(r.myShareCents, r.currency), r.paidByMe ? 'You' : ''];
+    const cells = [
+      r.date,
+      place,
+      formatAmount(r.billTotalCents, r.currency),
+      formatAmount(r.myShareCents, r.currency),
+      r.paidByMe ? 'You' : '',
+    ];
     cells.forEach((t, i) => page.drawText(t, { x: cols[i]!, y, size: 10, font, color: ink }));
     y -= 15;
   }
   y -= 10;
-  page.drawText(`Your total: ${formatAmount(total)}  ·  ${rows.length} bills`, { x: 48, y, size: 11, font: bold, color: ink });
+  page.drawText(`Your total: ${formatAmount(total)}  ·  ${rows.length} bills`, {
+    x: 48,
+    y,
+    size: 11,
+    font: bold,
+    color: ink,
+  });
   return doc.save();
 }
 
@@ -119,7 +160,11 @@ export async function sendMonthlyReports(env: Env, now = new Date()): Promise<nu
   const from = prev.toISOString().slice(0, 10);
   const monthName = prev.toLocaleString('en-SG', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const svc = serviceClient(env);
-  const { data: jobs } = await svc.from('report_jobs').select('id, user_id, format').eq('enabled', true).limit(5000);
+  const { data: jobs } = await svc
+    .from('report_jobs')
+    .select('id, user_id, format')
+    .eq('enabled', true)
+    .limit(5000);
   let sent = 0;
   for (const job of jobs ?? []) {
     if (effectiveTier(await loadEntitlement(env, job.user_id)) !== 'paid') continue;
@@ -131,12 +176,18 @@ export async function sendMonthlyReports(env: Env, now = new Date()): Promise<nu
     const attachment =
       job.format === 'pdf'
         ? { filename: `zeno-${from.slice(0, 7)}.pdf`, content: b64(await toPdf(rows, title)) }
-        : { filename: `zeno-${from.slice(0, 7)}.csv`, content: btoa(unescape(encodeURIComponent(toCsv(rows)))) };
+        : {
+            filename: `zeno-${from.slice(0, 7)}.csv`,
+            content: btoa(unescape(encodeURIComponent(toCsv(rows)))),
+          };
     const ok = await sendEmail(env, {
       to: email,
       subject: title,
       text: `Your Zeno report for ${monthName} is attached (${rows.length} bills). Turn monthly reports off in Settings.`,
-      html: layout(title, `<p style="font-size:16px;line-height:1.5">Your report for ${monthName} is attached: ${rows.length} bills, counting only your share of each.</p><p style="font-size:13px;color:#5A544A">Turn monthly reports off in Settings › Reports.</p>`),
+      html: layout(
+        title,
+        `<p style="font-size:16px;line-height:1.5">Your report for ${monthName} is attached: ${rows.length} bills, counting only your share of each.</p><p style="font-size:13px;color:#5A544A">Turn monthly reports off in Settings › Reports.</p>`,
+      ),
       attachments: [attachment],
     });
     if (ok) {

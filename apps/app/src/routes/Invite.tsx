@@ -74,7 +74,9 @@ export function Invite() {
         ) : (
           <>
             <h2 className="z-display big-title">Someone added you to a bill</h2>
-            <p className="z-muted">Sign in or create a free account to see it. You choose whether to keep it in your history.</p>
+            <p className="z-muted">
+              Sign in or create a free account to see it. You choose whether to keep it in your history.
+            </p>
             <Link to="/signin?next=/invite" className="z-btn z-btn--block z-btn--lg">
               Continue with email
             </Link>

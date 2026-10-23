@@ -21,7 +21,13 @@ body {
   line-height: 1.5;
   color: var(--z-ink);
   background-color: var(--z-bg);
-  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, var(--z-rule) 27px, var(--z-rule) 28px);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 27px,
+    var(--z-rule) 27px,
+    var(--z-rule) 28px
+  );
   font-feature-settings: 'tnum';
   -webkit-font-smoothing: antialiased;
 }
@@ -378,7 +384,8 @@ a:hover {
   right: 0;
   bottom: -9px;
   height: 10px;
-  background: linear-gradient(-45deg, transparent 5px, var(--z-paper) 0) 0 0 / 10px 10px repeat-x,
+  background:
+    linear-gradient(-45deg, transparent 5px, var(--z-paper) 0) 0 0 / 10px 10px repeat-x,
     linear-gradient(45deg, transparent 5px, var(--z-paper) 0) 0 0 / 10px 10px repeat-x;
 }
 

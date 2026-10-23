@@ -1,4 +1,10 @@
-import { checkArithmetic, parseModelReceipt, RECEIPT_JSON_SCHEMA, type ArithmeticResult, type ParsedReceipt } from '@zeno/core';
+import {
+  checkArithmetic,
+  parseModelReceipt,
+  RECEIPT_JSON_SCHEMA,
+  type ArithmeticResult,
+  type ParsedReceipt,
+} from '@zeno/core';
 import type { Env } from '../env';
 
 /**
@@ -58,7 +64,8 @@ type AiResult = { response?: unknown } | string | null | undefined;
 
 /** Pull a JSON object out of a model response that may be an object, a string, or prose around JSON. */
 export function extractJson(result: AiResult): unknown {
-  const resp = typeof result === 'object' && result !== null && 'response' in result ? result.response : result;
+  const resp =
+    typeof result === 'object' && result !== null && 'response' in result ? result.response : result;
   if (resp && typeof resp === 'object') return resp;
   if (typeof resp !== 'string') return null;
   const text = resp.trim();
@@ -143,7 +150,10 @@ export class WorkersAiOcr implements OcrProvider {
         // Second pass: transcribe as text with the vision model, structure with a text model in JSON mode.
         const transcript = await this.run(model, {
           messages: [
-            { role: 'system', content: 'Transcribe the receipt text line by line, exactly as printed. No commentary.' },
+            {
+              role: 'system',
+              content: 'Transcribe the receipt text line by line, exactly as printed. No commentary.',
+            },
             messages[1],
           ],
           max_tokens: 2048,
@@ -173,7 +183,12 @@ export class WorkersAiOcr implements OcrProvider {
       return { ok: true, receipt: parsed.receipt, check: checkArithmetic(parsed.receipt), model, latencyMs };
     } catch (e) {
       const latencyMs = Date.now() - started;
-      return { ok: false, reason: (e as Error).message === 'timeout' ? 'timeout' : 'error', model, latencyMs };
+      return {
+        ok: false,
+        reason: (e as Error).message === 'timeout' ? 'timeout' : 'error',
+        model,
+        latencyMs,
+      };
     }
   }
 }

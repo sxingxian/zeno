@@ -44,8 +44,12 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
 
   useEffect(() => {
     if (!session) return;
-    api.get<Quota>('/v1/scans/quota?platform=pwa').then(setQuota).catch(() => undefined);
-    if (signedIn) load().catch((e) => setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network')));
+    api
+      .get<Quota>('/v1/scans/quota?platform=pwa')
+      .then(setQuota)
+      .catch(() => undefined);
+    if (signedIn)
+      load().catch((e) => setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network')));
     listLocalBills().then(setLocal);
   }, [session, signedIn, load]);
 
@@ -72,7 +76,9 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
         merchant: b.merchant ?? 'Receipt',
         when: day,
         sortKey: b.created_at,
-        sub: b.is_owner ? `${shortDay(day)} · ${people === 1 ? 'just you' : `${people} people`}` : `${shortDay(day)} · shared with you`,
+        sub: b.is_owner
+          ? `${shortDay(day)} · ${people === 1 ? 'just you' : `${people} people`}`
+          : `${shortDay(day)} · shared with you`,
         amount: formatMoney(b.is_owner ? Number(b.total_cents) : Number(b.my_share_cents ?? 0), b.currency),
         chip:
           b.status === 'settled'
@@ -101,7 +107,9 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
       }
     }
     const q = query.trim().toLowerCase();
-    return out.filter((r) => !q || r.merchant.toLowerCase().includes(q)).sort((a, b) => b.sortKey.localeCompare(a.sortKey));
+    return out
+      .filter((r) => !q || r.merchant.toLowerCase().includes(q))
+      .sort((a, b) => b.sortKey.localeCompare(a.sortKey));
   }, [bills, local, query, sharedOnly]);
 
   const groups = useMemo(() => {
@@ -127,7 +135,13 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
       <main className="screen-main">
         <label className="search">
           <span className="z-sr">Search receipts</span>
-          <input className="z-input" type="search" placeholder="Search receipts" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input
+            className="z-input"
+            type="search"
+            placeholder="Search receipts"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
         </label>
 
         {quota && (
@@ -148,7 +162,9 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
           </div>
         )}
         {isGuest && (
-          <p className="z-note small">Guest bills stay on this phone only. Create a free account to keep them if you change phones.</p>
+          <p className="z-note small">
+            Guest bills stay on this phone only. Create a free account to keep them if you change phones.
+          </p>
         )}
         <ErrorNote message={error} />
 
@@ -157,15 +173,22 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
             <p className="z-eyebrow">Added you to a bill</p>
             <h2 className="z-display invite-title">{b.merchant ?? 'Receipt'}</h2>
             <p className="z-muted small">
-              {shortDay(b.receipt_date ?? b.created_at)} · {Number(b.people)} people · {formatMoney(Number(b.total_cents), b.currency)}
+              {shortDay(b.receipt_date ?? b.created_at)} · {Number(b.people)} people ·{' '}
+              {formatMoney(Number(b.total_cents), b.currency)}
             </p>
             <div className="z-between invite-share">
               <span>Your share</span>
               <span className="z-display">{formatMoney(Number(b.my_share_cents ?? 0), b.currency)}</span>
             </div>
-            <p className="z-muted small">Accept to keep it in your history. Only your share counts toward your spending.</p>
+            <p className="z-muted small">
+              Accept to keep it in your history. Only your share counts toward your spending.
+            </p>
             <div className="two-col">
-              <button type="button" className="z-btn z-btn--ghost" onClick={() => respond(b.my_participant_id!, 'decline')}>
+              <button
+                type="button"
+                className="z-btn z-btn--ghost"
+                onClick={() => respond(b.my_participant_id!, 'decline')}
+              >
                 Not me
               </button>
               <button type="button" className="z-btn" onClick={() => respond(b.my_participant_id!, 'accept')}>
@@ -205,7 +228,13 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
                       </span>
                       <span className="bill-side">
                         <span className="z-mono strong">{r.amount}</span>
-                        {r.chip && <span className={`z-chip ${r.chip.tone === 'good' ? 'z-chip--good' : r.chip.tone === 'warn' ? 'z-chip--warn' : ''}`}>{r.chip.text}</span>}
+                        {r.chip && (
+                          <span
+                            className={`z-chip ${r.chip.tone === 'good' ? 'z-chip--good' : r.chip.tone === 'warn' ? 'z-chip--warn' : ''}`}
+                          >
+                            {r.chip.text}
+                          </span>
+                        )}
                       </span>
                     </Link>
                   </li>
@@ -215,7 +244,11 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
           ))
         )}
         {more && signedIn && bills && (
-          <button type="button" className="z-btn z-btn--ghost z-btn--block" onClick={() => load(bills[bills.length - 1]?.created_at)}>
+          <button
+            type="button"
+            className="z-btn z-btn--ghost z-btn--block"
+            onClick={() => load(bills[bills.length - 1]?.created_at)}
+          >
             Load older bills
           </button>
         )}

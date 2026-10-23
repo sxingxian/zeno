@@ -23,7 +23,13 @@ export interface ApiClient {
  * (never cookies), so the API needs no CSRF protection and no credentials mode.
  */
 export function createApi(baseUrl: string, getToken: () => Promise<string | null>): ApiClient {
-  async function request<T>(method: string, path: string, body?: unknown, isForm = false, raw = false): Promise<T> {
+  async function request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    isForm = false,
+    raw = false,
+  ): Promise<T> {
     const token = await getToken();
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;

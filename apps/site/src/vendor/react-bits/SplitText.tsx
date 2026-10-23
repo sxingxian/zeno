@@ -64,14 +64,14 @@ const getEffect = (effect: SplitTextEffect, em: number): Look => {
       return {
         from: { opacity: 0, filter: `blur(${Math.round(em * 1.4) / 10}px)` },
         to: { opacity: 1, filter: 'blur(0px)' },
-        ease: 'power2.out'
+        ease: 'power2.out',
       };
     case 'flip': {
       const setup = { transformPerspective: em * 6, transformOrigin: '50% 100%' };
       return {
         from: { ...setup, opacity: 0, rotationX: -90 },
         to: { ...setup, opacity: 1, rotationX: 0 },
-        ease: 'power3.out'
+        ease: 'power3.out',
       };
     }
     case 'pop':
@@ -80,7 +80,7 @@ const getEffect = (effect: SplitTextEffect, em: number): Look => {
       return {
         from: { transformOrigin: '50% 100%', opacity: 0, x: -em * 0.4, skewX: -24 },
         to: { transformOrigin: '50% 100%', opacity: 1, x: 0, skewX: 0 },
-        ease: 'expo.out'
+        ease: 'expo.out',
       };
     case 'wave':
       return { from: { opacity: 0, y: em * 0.45 }, to: { opacity: 1, y: 0 }, ease: waveEase };
@@ -111,7 +111,7 @@ const SplitText = ({
   hoverEffect = 'none',
   color,
   accentColor,
-  onLetterAnimationComplete
+  onLetterAnimationComplete,
 }: SplitTextProps) => {
   const ref = useRef<HTMLParagraphElement>(null);
   const completedTextRef = useRef<string | null>(null);
@@ -206,7 +206,7 @@ const SplitText = ({
           pieces,
           { ...fromVars, willChange: 'transform, opacity' },
           { ...toVars, duration, ease: easing, stagger: order, immediateRender: initial },
-          0
+          0,
         );
         if (accent) {
           tl.fromTo(
@@ -217,9 +217,9 @@ const SplitText = ({
               duration: duration * 0.7,
               ease: 'power1.inOut',
               stagger: order,
-              immediateRender: initial
+              immediateRender: initial,
             },
-            duration * 0.3
+            duration * 0.3,
           );
         }
         tl.set(pieces, { clearProps: accent ? `${settle},color` : settle });
@@ -233,7 +233,7 @@ const SplitText = ({
           pieces,
           { ...toVars, willChange: 'transform, opacity' },
           { ...fromVars, duration: exit, ease: 'power2.in', stagger: order, immediateRender: false },
-          0
+          0,
         );
         if (accent) tl.to(pieces, { color: accent, duration: exit, ease: 'power1.in', stagger: order }, 0);
         return tl;
@@ -248,7 +248,7 @@ const SplitText = ({
             onComplete: () => {
               busy = null;
               queue();
-            }
+            },
           })
           .add(conceal(), 0)
           .add(reveal(false), exit);
@@ -265,7 +265,7 @@ const SplitText = ({
           const rect = node.getBoundingClientRect();
           return {
             x: rect.left + rect.width / 2 - box.left,
-            y: rect.top + rect.height / 2 - box.top - (springs[i]?.y || 0)
+            y: rect.top + rect.height / 2 - box.top - (springs[i]?.y || 0),
           };
         });
       };
@@ -363,7 +363,7 @@ const SplitText = ({
         charsClass: 'split-char',
         reduceWhiteSpace: false,
         onSplit: (self: GSAPSplitText) => {
-          pieces = [self[unit], self.chars, self.words, self.lines].find(list => list.length) || [];
+          pieces = [self[unit], self.chars, self.words, self.lines].find((list) => list.length) || [];
           movers = (mask && self.masks?.length === pieces.length ? self.masks : pieces) as HTMLElement[];
           order = gsap.utils.distribute({ each: delay / 1000, from: staggerFrom });
           centers = null;
@@ -385,11 +385,11 @@ const SplitText = ({
               busy = null;
               finish();
               queue();
-            }
+            },
           });
           busy = intro;
           return intro;
-        }
+        },
       });
       setReady(true);
       if (revealed) queue();
@@ -407,10 +407,10 @@ const SplitText = ({
         el.removeEventListener('pointermove', onMove);
         el.removeEventListener('pointerleave', onLeave);
         el.removeEventListener('click', onClick);
-        movers.forEach(node => {
+        movers.forEach((node) => {
           node.style.translate = '';
         });
-        ScrollTrigger.getAll().forEach(st => {
+        ScrollTrigger.getAll().forEach((st) => {
           if (st.trigger === el) st.kill();
         });
         splitInstance.revert();
@@ -433,16 +433,17 @@ const SplitText = ({
         trigger,
         loop,
         loopDelay,
-        fontsLoaded
+        fontsLoaded,
       ],
       scope: ref,
-      revertOnUpdate: true
-    }
+      revertOnUpdate: true,
+    },
   );
 
   const Tag = tag || 'p';
   const clip =
-    hoverEffect === 'none' && (from !== undefined || to !== undefined || effect === 'rise' || effect === 'fade');
+    hoverEffect === 'none' &&
+    (from !== undefined || to !== undefined || effect === 'rise' || effect === 'fade');
 
   return (
     <Tag
@@ -457,7 +458,7 @@ const SplitText = ({
         wordWrap: 'break-word',
         color,
         cursor: trigger === 'click' ? 'pointer' : undefined,
-        visibility: ready ? undefined : 'hidden'
+        visibility: ready ? undefined : 'hidden',
       }}
     >
       {text}

@@ -92,7 +92,14 @@ export interface BillDetail {
     created_at: string;
   };
   isOwner: boolean;
-  items: { id: string; position: number; name: string; qty: number; total_cents: number; unit_price_cents: number | null }[];
+  items: {
+    id: string;
+    position: number;
+    name: string;
+    qty: number;
+    total_cents: number;
+    unit_price_cents: number | null;
+  }[];
   participants: {
     id: string;
     position: number;

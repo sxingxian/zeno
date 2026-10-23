@@ -3,7 +3,9 @@ import type { AppEnv, RateLimiter } from '../env';
 import { tooMany } from './http';
 
 /** Burst limiting with the Workers Rate Limiting binding, keyed by user id or hashed IP. */
-export function burst(binding: keyof Pick<AppEnv['Bindings'], 'SCAN_BURST' | 'API_BURST' | 'SENSITIVE_BURST'>): MiddlewareHandler<AppEnv> {
+export function burst(
+  binding: keyof Pick<AppEnv['Bindings'], 'SCAN_BURST' | 'API_BURST' | 'SENSITIVE_BURST'>,
+): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const limiter = c.env[binding] as RateLimiter | undefined;
     if (limiter) {

@@ -25,7 +25,12 @@ interface Entry {
   created_at: string;
 }
 
-const KIND: Record<Req['kind'], string> = { access: 'How my data is used', correction: 'Correct my data', deletion: 'Delete my data', withdrawal: 'Withdraw consent' };
+const KIND: Record<Req['kind'], string> = {
+  access: 'How my data is used',
+  correction: 'Correct my data',
+  deletion: 'Delete my data',
+  withdrawal: 'Withdraw consent',
+};
 const STATUS: Record<Req['status'], { label: string; tone: string }> = {
   received: { label: 'Received', tone: 'z-chip--warn' },
   in_progress: { label: 'In progress', tone: 'z-chip--warn' },
@@ -65,7 +70,19 @@ export function CompliancePage() {
 
   function exportCsv() {
     const head = ['time_sgt', 'actor_role', 'actor_id', 'action', 'target_type', 'target_id', 'reason'];
-    const lines = log.map((e) => [fmtDateTime(e.created_at), e.actor_role ?? '', e.actor_id ?? '', e.action, e.target_type ?? '', e.target_id ?? '', e.reason ?? ''].map(csvCell).join(','));
+    const lines = log.map((e) =>
+      [
+        fmtDateTime(e.created_at),
+        e.actor_role ?? '',
+        e.actor_id ?? '',
+        e.action,
+        e.target_type ?? '',
+        e.target_id ?? '',
+        e.reason ?? '',
+      ]
+        .map(csvCell)
+        .join(','),
+    );
     const blob = new Blob([[head.join(','), ...lines].join('\r\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -77,7 +94,10 @@ export function CompliancePage() {
 
   return (
     <div className="page">
-      <PageTitle title="PDPA and audit log" sub="Requests must be answered within 30 days. The audit log is append-only: entries can’t be edited or deleted, including by Owners." />
+      <PageTitle
+        title="PDPA and audit log"
+        sub="Requests must be answered within 30 days. The audit log is append-only: entries can’t be edited or deleted, including by Owners."
+      />
       <Notice error={error} />
       <div className="grid2 wide-left">
         <section className="z-card">
@@ -101,7 +121,11 @@ export function CompliancePage() {
                   {reqs.map((r) => {
                     const overdue = !r.closed_at && Date.parse(r.due_at) < Date.now();
                     return (
-                      <tr key={r.id} aria-selected={selected?.id === r.id} className={selected?.id === r.id ? 'is-selected' : ''}>
+                      <tr
+                        key={r.id}
+                        aria-selected={selected?.id === r.id}
+                        className={selected?.id === r.id ? 'is-selected' : ''}
+                      >
                         <td>
                           <button
                             type="button"
@@ -134,7 +158,8 @@ export function CompliancePage() {
             <>
               <h2 className="card-title">{KIND[selected.kind]}</h2>
               <p className="small z-muted">
-                From {selected.contact_email ?? 'a deleted account'} · received {fmtDateTime(selected.created_at)}
+                From {selected.contact_email ?? 'a deleted account'} · received{' '}
+                {fmtDateTime(selected.created_at)}
                 {selected.user_id && (
                   <>
                     {' '}
@@ -144,13 +169,18 @@ export function CompliancePage() {
               </p>
               {selected.kind === 'deletion' && (
                 <p className="z-note small">
-                  Users can delete their own account in Account › Your data. If they can’t, confirm who they are first, then ask an engineer to run the deletion and record it
-                  here.
+                  Users can delete their own account in Account › Your data. If they can’t, confirm who they
+                  are first, then ask an engineer to run the deletion and record it here.
                 </p>
               )}
               <label className="z-field" htmlFor="pdpa-status">
                 Status
-                <select id="pdpa-status" className="z-select" value={next} onChange={(e) => setNext(e.target.value as Req['status'])}>
+                <select
+                  id="pdpa-status"
+                  className="z-select"
+                  value={next}
+                  onChange={(e) => setNext(e.target.value as Req['status'])}
+                >
                   <option value="received">Received</option>
                   <option value="in_progress">In progress</option>
                   <option value="done">Done</option>
@@ -159,7 +189,13 @@ export function CompliancePage() {
               </label>
               <label className="z-field" htmlFor="pdpa-notes">
                 Notes
-                <textarea id="pdpa-notes" className="z-textarea" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+                <textarea
+                  id="pdpa-notes"
+                  className="z-textarea"
+                  maxLength={2000}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
               </label>
               <button type="button" className="z-btn z-btn--block" onClick={() => setConfirm(true)}>
                 Update request
@@ -173,7 +209,12 @@ export function CompliancePage() {
       <section className="z-card">
         <div className="z-between">
           <h2 className="card-title">Audit log</h2>
-          <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={exportCsv} disabled={log.length === 0}>
+          <button
+            type="button"
+            className="z-btn z-btn--sm z-btn--quiet"
+            onClick={exportCsv}
+            disabled={log.length === 0}
+          >
             Export CSV
           </button>
         </div>
@@ -194,7 +235,9 @@ export function CompliancePage() {
                   <td className="nowrap">{fmtDateTime(e.created_at)}</td>
                   <td>
                     <span className="small">{e.actor_role ?? 'system'}</span>
-                    {e.actor_id && <span className="block tiny z-muted z-mono">{e.actor_id.slice(0, 8)}…</span>}
+                    {e.actor_id && (
+                      <span className="block tiny z-muted z-mono">{e.actor_id.slice(0, 8)}…</span>
+                    )}
                   </td>
                   <td className="z-mono small">{e.action}</td>
                   <td className="small">
@@ -207,7 +250,11 @@ export function CompliancePage() {
           </table>
         </div>
         {more && log.length > 0 && (
-          <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={() => loadLog(log[log.length - 1]?.id).catch((e) => setError(apiError(e)))}>
+          <button
+            type="button"
+            className="z-btn z-btn--sm z-btn--quiet"
+            onClick={() => loadLog(log[log.length - 1]?.id).catch((e) => setError(apiError(e)))}
+          >
             Load older
           </button>
         )}
@@ -219,7 +266,11 @@ export function CompliancePage() {
         onConfirm={async (reason) => {
           if (!selected) return;
           try {
-            await api.patch(`/v1/admin/pdpa/${selected.id}`, { status: next, notes: notes.trim() || undefined, reason });
+            await api.patch(`/v1/admin/pdpa/${selected.id}`, {
+              status: next,
+              notes: notes.trim() || undefined,
+              reason,
+            });
             setConfirm(false);
             setSelected(null);
             await load();

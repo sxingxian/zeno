@@ -31,10 +31,8 @@ select pg_temp.ok((select count(*) from public.profiles) = 4, 'profiles created 
 select pg_temp.ok((select count(*) from public.entitlements) = 3, 'entitlements only for permanent users');
 
 
--- Alicia creates a bill with Ben (linked, pending) and Chen (name only)
-select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
-set local role authenticated;
-
+-- Alicia's bill with Ben (linked, pending) and Chen (name only). Bills are
+-- written by the API with the service role, so the fixture is inserted directly.
 insert into public.bills (id, owner_id, merchant, total_cents, subtotal_cents)
 values ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'Kopi & Co.', 12949, 12000);
 insert into public.bill_items (id, bill_id, position, name, total_cents) values
@@ -48,7 +46,22 @@ insert into public.bill_allocations values
   ('20000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-00000000000a'),
   ('20000000-0000-0000-0000-000000000002', '30000000-0000-0000-0000-00000000000b');
 
+select pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+set local role authenticated;
 select pg_temp.ok((select count(*) from public.bills) = 1, 'owner reads own bill');
+
+-- Clients can't write bills directly, not even the owner (no forged participants or shares)
+do $$ begin
+  insert into public.bill_participants (bill_id, display_name, user_id, invite_status, share_cents)
+  values ('10000000-0000-0000-0000-000000000001', 'Victim', '00000000-0000-0000-0000-00000000000c', 'accepted', 999999);
+  raise exception 'FAILED: owner forged a participant';
+exception when insufficient_privilege then raise notice 'ok - owner cannot insert participants directly';
+end $$;
+do $$ begin
+  update public.bills set total_cents = 1 where id = '10000000-0000-0000-0000-000000000001';
+  raise exception 'FAILED: owner changed the total directly';
+exception when insufficient_privilege then raise notice 'ok - owner cannot update bills directly';
+end $$;
 select pg_temp.ok((select count(*) from public.my_bills where is_owner) = 1, 'my_bills shows owned bill');
 
 -- Ben (pending) can see the bill but cannot change it
@@ -57,10 +70,18 @@ select pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
 set local role authenticated;
 select pg_temp.ok((select count(*) from public.bills) = 1, 'pending participant can read the bill');
 select pg_temp.ok((select count(*) from public.bill_items) = 2, 'participant can read items');
-update public.bills set merchant = 'Hacked' where id = '10000000-0000-0000-0000-000000000001';
-select pg_temp.ok((select merchant from public.bills where id = '10000000-0000-0000-0000-000000000001') = 'Kopi & Co.', 'participant cannot edit the bill');
-update public.bill_participants set share_cents = 0 where id = '30000000-0000-0000-0000-00000000000b';
-select pg_temp.ok((select share_cents from public.bill_participants where id = '30000000-0000-0000-0000-00000000000b') = 3651, 'participant cannot change their own share');
+do $$ begin
+  update public.bills set merchant = 'Hacked' where id = '10000000-0000-0000-0000-000000000001';
+  raise exception 'FAILED: participant edited the bill';
+exception when insufficient_privilege then raise notice 'ok - participant cannot edit the bill';
+end $$;
+do $$ begin
+  update public.bill_participants set share_cents = 0 where id = '30000000-0000-0000-0000-00000000000b';
+  raise exception 'FAILED: participant changed a share';
+exception when insufficient_privilege then raise notice 'ok - participant cannot change their own share';
+end $$;
+delete from public.bills where id = '10000000-0000-0000-0000-000000000001';
+select pg_temp.ok((select count(*) from public.bills) = 1, 'participant cannot delete the bill');
 
 select pg_temp.ok(public.respond_to_bill('30000000-0000-0000-0000-00000000000b', 'accept') = 'accepted', 'participant accepts');
 select pg_temp.ok((select count(*) from public.friendships) = 1, 'accepting creates a friendship');

@@ -29,7 +29,13 @@ export function PromosPage() {
   const [promos, setPromos] = useState<Promo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<string | null>(null);
-  const [form, setForm] = useState({ label: '', kind: 'months_free' as Promo['kind'], value: 1, maxRedemptions: '', expires: '' });
+  const [form, setForm] = useState({
+    label: '',
+    kind: 'months_free' as Promo['kind'],
+    value: 1,
+    maxRedemptions: '',
+    expires: '',
+  });
   const [pending, setPending] = useState<null | { type: 'create' } | { type: 'toggle'; promo: Promo }>(null);
 
   const load = () =>
@@ -75,14 +81,21 @@ export function PromosPage() {
 
   return (
     <div className="page">
-      <PageTitle title="Promo codes" sub="Codes are shown once when created. Only a hash is stored, so a lost code can’t be recovered — make a new one." />
+      <PageTitle
+        title="Promo codes"
+        sub="Codes are shown once when created. Only a hash is stored, so a lost code can’t be recovered — make a new one."
+      />
       <Notice error={error} />
       {created && (
         <section className="z-card created" role="status">
           <p className="small z-muted">New code · copy it now, it won’t be shown again</p>
           <p className="z-mono big-code">{created}</p>
           <div className="z-row">
-            <button type="button" className="z-btn z-btn--sm" onClick={() => navigator.clipboard?.writeText(created).catch(() => undefined)}>
+            <button
+              type="button"
+              className="z-btn z-btn--sm"
+              onClick={() => navigator.clipboard?.writeText(created).catch(() => undefined)}
+            >
               Copy
             </button>
             <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={() => setCreated(null)}>
@@ -136,7 +149,9 @@ export function PromosPage() {
                             onClick={() => setPending({ type: 'toggle', promo: p })}
                           />
                         ) : (
-                          <span className={`z-chip ${p.active ? 'z-chip--good' : ''}`}>{p.active ? 'Active' : 'Off'}</span>
+                          <span className={`z-chip ${p.active ? 'z-chip--good' : ''}`}>
+                            {p.active ? 'Active' : 'Off'}
+                          </span>
                         )}
                       </td>
                     </tr>
@@ -151,18 +166,29 @@ export function PromosPage() {
             <h2 className="card-title">New code</h2>
             <label className="z-field" htmlFor="p-label">
               Name (staff only)
-              <input id="p-label" className="z-input" maxLength={80} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} required />
+              <input
+                id="p-label"
+                className="z-input"
+                maxLength={80}
+                value={form.label}
+                onChange={(e) => setForm({ ...form, label: e.target.value })}
+                required
+              />
             </label>
             <label className="z-field" htmlFor="p-kind">
               Gives
-              <select id="p-kind" className="z-select" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as Promo['kind'] })}>
+              <select
+                id="p-kind"
+                className="z-select"
+                value={form.kind}
+                onChange={(e) => setForm({ ...form, kind: e.target.value as Promo['kind'] })}
+              >
                 <option value="months_free">Months of Plus free</option>
                 <option value="tier_upgrade">Plus for a fixed time</option>
-                <option value="bonus_scans">Bonus scans</option>
               </select>
             </label>
             <label className="z-field" htmlFor="p-value">
-              {form.kind === 'bonus_scans' ? 'Scans' : 'Months'}
+              Months
               <input
                 id="p-value"
                 className="z-input"
@@ -170,17 +196,34 @@ export function PromosPage() {
                 min={1}
                 max={36}
                 value={form.value}
-                onChange={(e) => setForm({ ...form, value: Math.min(36, Math.max(1, Number(e.target.value) || 1)) })}
+                onChange={(e) =>
+                  setForm({ ...form, value: Math.min(36, Math.max(1, Number(e.target.value) || 1)) })
+                }
               />
             </label>
             <div className="two">
               <label className="z-field" htmlFor="p-max">
                 Max uses
-                <input id="p-max" className="z-input" inputMode="numeric" placeholder="No limit" value={form.maxRedemptions} onChange={(e) => setForm({ ...form, maxRedemptions: e.target.value.replace(/\D/g, '').slice(0, 6) })} />
+                <input
+                  id="p-max"
+                  className="z-input"
+                  inputMode="numeric"
+                  placeholder="No limit"
+                  value={form.maxRedemptions}
+                  onChange={(e) =>
+                    setForm({ ...form, maxRedemptions: e.target.value.replace(/\D/g, '').slice(0, 6) })
+                  }
+                />
               </label>
               <label className="z-field" htmlFor="p-exp">
                 Expires
-                <input id="p-exp" className="z-input" type="date" value={form.expires} onChange={(e) => setForm({ ...form, expires: e.target.value })} />
+                <input
+                  id="p-exp"
+                  className="z-input"
+                  type="date"
+                  value={form.expires}
+                  onChange={(e) => setForm({ ...form, expires: e.target.value })}
+                />
               </label>
             </div>
             <button className="z-btn z-btn--block" disabled={form.label.trim().length < 2}>
@@ -191,7 +234,15 @@ export function PromosPage() {
       </div>
       <ReasonDialog
         open={!!pending}
-        title={pending?.type === 'create' ? 'Create promo code' : pending?.type === 'toggle' ? (pending.promo.active ? 'Turn off code' : 'Turn on code') : ''}
+        title={
+          pending?.type === 'create'
+            ? 'Create promo code'
+            : pending?.type === 'toggle'
+              ? pending.promo.active
+                ? 'Turn off code'
+                : 'Turn on code'
+              : ''
+        }
         onCancel={() => setPending(null)}
         onConfirm={confirm}
       />

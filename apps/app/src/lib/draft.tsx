@@ -69,7 +69,10 @@ export function toBillInput(d: Draft) {
       isPayer: i === d.payerIndex,
       paid: p.paid || i === d.payerIndex,
     })),
-    allocations: d.mode === 'items' ? d.allocations.map((who) => [...new Set(who)].filter((p) => p < d.people.length)) : d.receipt.items.map(() => []),
+    allocations:
+      d.mode === 'items'
+        ? d.allocations.map((who) => [...new Set(who)].filter((p) => p < d.people.length))
+        : d.receipt.items.map(() => []),
     splitMode: d.mode,
     platform: 'pwa' as const,
   };
@@ -157,7 +160,10 @@ export function DraftProvider({ children }: { children: ReactNode }) {
   }, [draft]);
 
   const start = useCallback((d: Draft) => setDraft(d), []);
-  const update = useCallback((fn: (d: Draft) => Draft) => setDraft((d) => (d ? { ...fn(d), dirty: true } : d)), []);
+  const update = useCallback(
+    (fn: (d: Draft) => Draft) => setDraft((d) => (d ? { ...fn(d), dirty: true } : d)),
+    [],
+  );
   const clear = useCallback(() => setDraft(null), []);
   const value = useMemo(() => ({ draft, start, update, clear }), [draft, start, update, clear]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

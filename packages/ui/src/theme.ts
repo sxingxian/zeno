@@ -14,7 +14,9 @@ export function readTheme(): ThemePreference {
 
 export function effectiveTheme(pref: ThemePreference): 'light' | 'dark' {
   if (pref !== 'system') return pref;
-  return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light';
 }
 
 /** Apply a preference: sets data-theme on <html> and keeps the browser chrome colour in step. */

@@ -35,7 +35,11 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
     }),
   );
   app.use('*', async (c, next) => {
-    const allowed = [c.env.APP_ORIGIN, c.env.ADMIN_ORIGIN, ...(c.env.ENVIRONMENT === 'production' ? [] : DEV_ORIGINS)];
+    const allowed = [
+      c.env.APP_ORIGIN,
+      c.env.ADMIN_ORIGIN,
+      ...(c.env.ENVIRONMENT === 'production' ? [] : DEV_ORIGINS),
+    ];
     return cors({
       origin: (origin) => (allowed.includes(origin) ? origin : null),
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -56,17 +60,63 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
 
   /** Public: the web app's scan allowances, so the landing page always matches the admin settings. */
   app.get('/v1/public/limits', burst('API_BURST'), async (c) => {
-    const { data, error } = await serviceClient(c.env).from('scan_limits').select('tier, max_scans, period').eq('platform', 'pwa');
+    const { data, error } = await serviceClient(c.env)
+      .from('scan_limits')
+      .select('tier, max_scans, period')
+      .eq('platform', 'pwa');
     if (error) throw new ApiError(503, 'unavailable');
     c.header('Cache-Control', 'public, max-age=300');
-    return c.json({ pwa: Object.fromEntries((data ?? []).map((r) => [r.tier, { max: r.max_scans, period: r.period }])) });
+    return c.json({
+      pwa: Object.fromEntries((data ?? []).map((r) => [r.tier, { max: r.max_scans, period: r.period }])),
+    });
   });
 
-  app.use('/v1/scans', bodyLimit({ maxSize: 7 * 1024 * 1024, onError: () => { throw new ApiError(413, 'too_large'); } }));
-  app.use('/v1/scans/*', bodyLimit({ maxSize: 512 * 1024, onError: () => { throw new ApiError(413, 'too_large'); } }));
-  app.use('/v1/me/*', bodyLimit({ maxSize: 64 * 1024, onError: () => { throw new ApiError(413, 'too_large'); } }));
-  app.use('/v1/bills/*', bodyLimit({ maxSize: 256 * 1024, onError: () => { throw new ApiError(413, 'too_large'); } }));
-  app.use('/v1/admin/*', bodyLimit({ maxSize: 64 * 1024, onError: () => { throw new ApiError(413, 'too_large'); } }));
+  app.use(
+    '/v1/scans',
+    bodyLimit({
+      maxSize: 7 * 1024 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
+  // Note: '/v1/scans/*' would also match '/v1/scans' in Hono, so the small limit targets /native only.
+  app.use(
+    '/v1/scans/native',
+    bodyLimit({
+      maxSize: 512 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
+  app.use(
+    '/v1/me/*',
+    bodyLimit({
+      maxSize: 64 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
+  app.use(
+    '/v1/bills/*',
+    bodyLimit({
+      maxSize: 256 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
+  app.use(
+    '/v1/admin/*',
+    bodyLimit({
+      maxSize: 64 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
 
   app.route('/v1/scans', deps.scans ?? scanRoutes());
   app.route('/v1/me', meRoutes());

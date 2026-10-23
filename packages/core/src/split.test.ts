@@ -53,12 +53,15 @@ describe('splitByItems', () => {
 
   it('always sums to the total for random bills', () => {
     let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let n = 0; n < 500; n++) {
       const people = Array.from({ length: 1 + Math.floor(rnd() * 8) }, (_, i) => `p${i}`);
       const items = Array.from({ length: 1 + Math.floor(rnd() * 15) }, () => {
         const assignees = people.filter(() => rnd() < 0.5);
-        return { totalCents: 1 + Math.floor(rnd() * 5000), assignees: assignees.length ? assignees : [people[0]!] };
+        return {
+          totalCents: 1 + Math.floor(rnd() * 5000),
+          assignees: assignees.length ? assignees : [people[0]!],
+        };
       });
       const itemsTotal = items.reduce((s, i) => s + i.totalCents, 0);
       const total = Math.max(0, itemsTotal + Math.floor((rnd() - 0.3) * itemsTotal * 0.3));

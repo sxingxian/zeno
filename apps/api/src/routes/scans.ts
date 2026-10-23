@@ -19,12 +19,22 @@ interface QuotaRow {
 }
 
 async function guestIpCap(env: Env): Promise<number> {
-  const { data } = await serviceClient(env).from('app_settings').select('value').eq('key', 'guest_ip_daily_scans').maybeSingle();
+  const { data } = await serviceClient(env)
+    .from('app_settings')
+    .select('value')
+    .eq('key', 'guest_ip_daily_scans')
+    .maybeSingle();
   const n = Number(data?.value);
   return Number.isFinite(n) && n > 0 ? n : 20;
 }
 
-async function consume(env: Env, user: AuthUser, tier: Tier, platform: 'pwa' | 'ios' | 'android', ipHash: string) {
+async function consume(
+  env: Env,
+  user: AuthUser,
+  tier: Tier,
+  platform: 'pwa' | 'ios' | 'android',
+  ipHash: string,
+) {
   const isGuest = tier === 'guest';
   const { data, error } = await serviceClient(env).rpc('consume_scan', {
     p_user_subject: user.id,
@@ -39,7 +49,10 @@ async function consume(env: Env, user: AuthUser, tier: Tier, platform: 'pwa' | '
   return row;
 }
 
-async function logEvent(env: Env, e: { user_id: string; platform: string; tier: Tier; outcome: string; model?: string; latency_ms?: number }) {
+async function logEvent(
+  env: Env,
+  e: { user_id: string; platform: string; tier: Tier; outcome: string; model?: string; latency_ms?: number },
+) {
   await serviceClient(env).from('scan_events').insert(e);
 }
 
@@ -106,7 +119,9 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
 
     const quota = await consume(c.env, user, tier, 'pwa', c.get('ipHash'));
     if (!quota.allowed) {
-      c.executionCtx.waitUntil(logEvent(c.env, { user_id: user.id, platform: 'pwa', tier, outcome: 'limited' }));
+      c.executionCtx.waitUntil(
+        logEvent(c.env, { user_id: user.id, platform: 'pwa', tier, outcome: 'limited' }),
+      );
       throw new ApiError(429, 'scan_limit_reached', undefined, { quota: quotaBody(quota), tier });
     }
 
@@ -127,9 +142,14 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
           }),
         ]).then(() => undefined),
       );
-      throw new ApiError(422, result.reason === 'unreadable' ? 'receipt_unreadable' : 'ocr_failed', undefined, {
-        quota: quotaBody({ ...quota, used: Math.max(0, quota.used - 1) }),
-      });
+      throw new ApiError(
+        422,
+        result.reason === 'unreadable' ? 'receipt_unreadable' : 'ocr_failed',
+        undefined,
+        {
+          quota: quotaBody({ ...quota, used: Math.max(0, quota.used - 1) }),
+        },
+      );
     }
 
     c.executionCtx.waitUntil(
@@ -161,12 +181,20 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
     const tier = await resolveTier(c.env, user);
     const quota = await consume(c.env, user, tier, body.platform, c.get('ipHash'));
     if (!quota.allowed) {
-      c.executionCtx.waitUntil(logEvent(c.env, { user_id: user.id, platform: body.platform, tier, outcome: 'limited' }));
+      c.executionCtx.waitUntil(
+        logEvent(c.env, { user_id: user.id, platform: body.platform, tier, outcome: 'limited' }),
+      );
       throw new ApiError(429, 'scan_limit_reached', undefined, { quota: quotaBody(quota), tier });
     }
     const check = checkArithmetic(body.receipt);
     c.executionCtx.waitUntil(
-      logEvent(c.env, { user_id: user.id, platform: body.platform, tier, outcome: check.ok ? 'ok' : 'needs_review', model: 'on-device' }),
+      logEvent(c.env, {
+        user_id: user.id,
+        platform: body.platform,
+        tier,
+        outcome: check.ok ? 'ok' : 'needs_review',
+        model: 'on-device',
+      }),
     );
     return c.json({ receipt: body.receipt, check, quota: quotaBody(quota), tier });
   });

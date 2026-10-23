@@ -83,7 +83,8 @@ function dashed(ctx: CanvasRenderingContext2D, x1: number, x2: number, y: number
 }
 
 function setSpacing(ctx: CanvasRenderingContext2D, px: number) {
-  if ('letterSpacing' in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${px}px`;
+  if ('letterSpacing' in ctx)
+    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${px}px`;
 }
 
 const MONKEY_PATHS = {
@@ -135,7 +136,13 @@ export async function ensureShareFonts(): Promise<void> {
 }
 
 /** Draws the receipt. Returns the paper height used, so callers can fit content. */
-function paint(ctx: CanvasRenderingContext2D, input: ShareImageInput, size: { w: number; h: number }, s: number, draw: boolean): number {
+function paint(
+  ctx: CanvasRenderingContext2D,
+  input: ShareImageInput,
+  size: { w: number; h: number },
+  s: number,
+  draw: boolean,
+): number {
   const { w, h } = size;
   const paperW = 860;
   const px = (w - paperW) / 2;
@@ -218,7 +225,10 @@ function paint(ctx: CanvasRenderingContext2D, input: ShareImageInput, size: { w:
   text(formatAmount(input.totalCents, cur), right, y, 'right');
   ctx.font = `400 ${26 * s}px ${MONO}`;
   ctx.fillStyle = SHARE_IMAGE.muted;
-  const foot = [input.even ? 'Split evenly' : 'Split by item, fees shared fairly', input.payerName ? `paid by ${firstName(input.payerName)}` : '']
+  const foot = [
+    input.even ? 'Split evenly' : 'Split by item, fees shared fairly',
+    input.payerName ? `paid by ${firstName(input.payerName)}` : '',
+  ]
     .filter(Boolean)
     .join(' · ');
   y += 46 * s;

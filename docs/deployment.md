@@ -100,7 +100,7 @@ Build variables for every Worker (Settings › Build › Variables and secrets):
 |---|---|---|---|
 | `zeno-api` | `apps/api` | `apps/api/*`, `packages/core/*`, `pnpm-lock.yaml` | — (build command: use `pnpm turbo run typecheck test --filter=@zeno/api` so a failing test stops the deploy) |
 | `zeno-app` | `apps/app` | `apps/app/*`, `packages/*`, `pnpm-lock.yaml` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_API_URL=https://zenoapi.midnightpoetry.studio`, `VITE_TURNSTILE_SITE_KEY` |
-| `zeno-admin` | `apps/admin` | `apps/admin/*`, `packages/ui/*`, `packages/tokens/*`, `pnpm-lock.yaml` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_API_URL=https://zenoapi.midnightpoetry.studio` |
+| `zeno-admin` | `apps/admin` | `apps/admin/*`, `packages/ui/*`, `packages/tokens/*`, `pnpm-lock.yaml` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_API_URL=https://zenoapi.midnightpoetry.studio`, `VITE_TURNSTILE_SITE_KEY` |
 | `zeno-site` | `apps/site` | `apps/site/*`, `packages/tokens/*`, `pnpm-lock.yaml` | optional: `PUBLIC_PLUS_MONTHLY` (e.g. `S$4.90`), `PUBLIC_PLUS_YEARLY`, `PUBLIC_CONTACT_EMAIL` |
 
 The custom domains and the `/admin*` route are declared in each `wrangler.jsonc`, so the first deploy creates them (the `midnightpoetry.studio` zone must be on the same Cloudflare account). A Worker route takes precedence over a Custom Domain on the same hostname, so `/admin*` goes to `zeno-admin` and everything else to `zeno-site`.
@@ -133,7 +133,7 @@ Workers AI needs nothing extra: the `AI` binding is in `wrangler.jsonc`. The Rat
 
 ### 3.1 Turnstile
 
-Cloudflare › Turnstile › Add widget "Zeno app", hostnames `zenoapp.midnightpoetry.studio` (add `localhost` for development), mode **Managed**. Put the site key in `VITE_TURNSTILE_SITE_KEY` (zeno-app build variable) and the secret key in both `TURNSTILE_SECRET_KEY` (zeno-api) and Supabase › Attack Protection.
+Cloudflare › Turnstile › Add widget "Zeno", hostnames `zenoapp.midnightpoetry.studio` and `zeno.midnightpoetry.studio` (the admin portal; add `localhost` for development), mode **Managed**. Put the site key in `VITE_TURNSTILE_SITE_KEY` (build variable on both zeno-app and zeno-admin) and the secret key in both `TURNSTILE_SECRET_KEY` (zeno-api) and Supabase › Attack Protection.
 
 ### 3.2 Stripe
 

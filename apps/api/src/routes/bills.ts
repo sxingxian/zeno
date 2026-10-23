@@ -29,9 +29,20 @@ const ParticipantInput = z.object({
 export const BillInput = z
   .object({
     merchant: z.string().trim().max(120).nullable().default(null),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
-    time: z.string().regex(/^\d{2}:\d{2}$/).nullable().default(null),
-    currency: z.string().regex(/^[A-Z]{3}$/).default('SGD'),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .default(null),
+    time: z
+      .string()
+      .regex(/^\d{2}:\d{2}$/)
+      .nullable()
+      .default(null),
+    currency: z
+      .string()
+      .regex(/^[A-Z]{3}$/)
+      .default('SGD'),
     category: z.string().trim().max(40).nullable().default(null),
     items: z.array(ReceiptItemSchema).min(1).max(200),
     subtotalCents: z.number().int().nullable().default(null),
@@ -46,7 +57,11 @@ export const BillInput = z
   })
   .superRefine((b, ctx) => {
     if (b.participants.filter((p) => p.isOwner).length !== 1) {
-      ctx.addIssue({ code: 'custom', message: 'exactly one participant must be the owner', path: ['participants'] });
+      ctx.addIssue({
+        code: 'custom',
+        message: 'exactly one participant must be the owner',
+        path: ['participants'],
+      });
     }
     const ids = b.participants.flatMap((p) => (p.id ? [p.id] : []));
     if (new Set(ids).size !== ids.length) {
@@ -60,7 +75,8 @@ export const BillInput = z
     }
     b.allocations.forEach((who, i) =>
       who.forEach((p) => {
-        if (p >= b.participants.length) ctx.addIssue({ code: 'custom', message: 'unknown participant', path: ['allocations', i] });
+        if (p >= b.participants.length)
+          ctx.addIssue({ code: 'custom', message: 'unknown participant', path: ['allocations', i] });
       }),
     );
   });
@@ -90,7 +106,11 @@ export function buildBillPayload(b: BillInput) {
     if (!result.complete) {
       throw new ApiError(400, 'items_unassigned', undefined, { items: result.unassignedItemIndexes });
     }
-    shares = result.shares.map((s) => ({ shareCents: s.shareCents, itemsCents: s.itemsCents, adjustmentsCents: s.adjustmentsCents }));
+    shares = result.shares.map((s) => ({
+      shareCents: s.shareCents,
+      itemsCents: s.itemsCents,
+      adjustmentsCents: s.adjustmentsCents,
+    }));
   }
 
   return {
@@ -124,7 +144,9 @@ export function buildBillPayload(b: BillInput) {
     })),
     allocations:
       b.splitMode === 'items'
-        ? b.allocations.flatMap((who, item) => [...new Set(who)].map((participant) => ({ item, participant })))
+        ? b.allocations.flatMap((who, item) =>
+            [...new Set(who)].map((participant) => ({ item, participant })),
+          )
         : [],
   };
 }
@@ -136,7 +158,13 @@ async function requireOwnerBill(env: Env, user: AuthUser, billId: string) {
     .eq('id', billId)
     .maybeSingle();
   if (!data || data.owner_id !== user.id) throw notFound();
-  return data as { id: string; owner_id: string; merchant: string | null; currency: string; receipt_date: string | null };
+  return data as {
+    id: string;
+    owner_id: string;
+    merchant: string | null;
+    currency: string;
+    receipt_date: string | null;
+  };
 }
 
 function rpcError(error: { code?: string; message?: string } | null): never {
@@ -179,7 +207,10 @@ export function billRoutes() {
   app.post('/', async (c) => {
     const body = await parseJson(c, BillInput);
     const payload = buildBillPayload(body);
-    const { data, error } = await serviceClient(c.env).rpc('save_bill', { p_owner: c.get('user').id, p_bill: payload });
+    const { data, error } = await serviceClient(c.env).rpc('save_bill', {
+      p_owner: c.get('user').id,
+      p_bill: payload,
+    });
     if (error) rpcError(error);
     return c.json({ id: data }, 201);
   });
@@ -191,10 +222,16 @@ export function billRoutes() {
     const { data: bill } = await db.from('bills').select('*').eq('id', id.data).maybeSingle();
     if (!bill) throw notFound();
     const [items, participants] = await Promise.all([
-      db.from('bill_items').select('id, position, name, qty, total_cents, unit_price_cents').eq('bill_id', id.data).order('position'),
+      db
+        .from('bill_items')
+        .select('id, position, name, qty, total_cents, unit_price_cents')
+        .eq('bill_id', id.data)
+        .order('position'),
       db
         .from('bill_participants')
-        .select('id, position, display_name, colour_index, user_id, invite_status, share_cents, items_cents, adjustments_cents, paid_at')
+        .select(
+          'id, position, display_name, colour_index, user_id, invite_status, share_cents, items_cents, adjustments_cents, paid_at',
+        )
         .eq('bill_id', id.data)
         .order('position'),
     ]);
@@ -254,7 +291,10 @@ export function billRoutes() {
     const pid = z.string().uuid().parse(c.req.param('pid'));
     const body = await parseJson(
       c,
-      z.union([z.object({ friendId: z.string().uuid() }), z.object({ email: z.string().trim().email().max(254) })]),
+      z.union([
+        z.object({ friendId: z.string().uuid() }),
+        z.object({ email: z.string().trim().email().max(254) }),
+      ]),
     );
     const bill = await requireOwnerBill(c.env, user, billId);
     const svc = serviceClient(c.env);
@@ -272,32 +312,29 @@ export function billRoutes() {
     const share = formatMoney(Number(participant.share_cents), bill.currency);
     const place = bill.merchant || 'a bill';
 
-    let targetUser: string | null = null;
-    let email: string | null = null;
     if ('friendId' in body) {
+      // Friends already know each other's accounts, so link straight away (still pending their accept).
+      if (body.friendId === user.id) throw badRequest('cannot_link_self');
       const [a, b] = [user.id, body.friendId].sort();
-      const { data: f } = await svc.from('friendships').select('user_a').eq('user_a', a!).eq('user_b', b!).maybeSingle();
+      const { data: f } = await svc
+        .from('friendships')
+        .select('user_a')
+        .eq('user_a', a!)
+        .eq('user_b', b!)
+        .maybeSingle();
       if (!f) throw notFound('not_a_friend');
-      targetUser = body.friendId;
-      const { data: u } = await svc.auth.admin.getUserById(body.friendId);
-      email = u.user?.email ?? null;
-    } else {
-      email = body.email.toLowerCase();
-      const { data: found } = await svc.rpc('find_user_id_by_email', { p_email: email });
-      targetUser = (found as string | null) ?? null;
-    }
-    if (targetUser === user.id) throw badRequest('cannot_link_self');
-
-    if (targetUser) {
       const { error } = await svc
         .from('bill_participants')
-        .update({ user_id: targetUser, invite_status: 'pending' })
-        .eq('id', pid);
+        .update({ user_id: body.friendId, invite_status: 'pending' })
+        .eq('id', pid)
+        .is('user_id', null);
       if (error) {
         // unique (bill_id, user_id): that person is already on this bill
         if (error.code === '23505') throw new ApiError(409, 'already_on_bill');
         throw new ApiError(500, 'database_error');
       }
+      const { data: u } = await svc.auth.admin.getUserById(body.friendId);
+      const email = u.user?.email ?? null;
       if (email) {
         c.executionCtx.waitUntil(
           sendEmail(c.env, {
@@ -313,31 +350,37 @@ export function billRoutes() {
           }).then(() => undefined),
         );
       }
-    } else if (email) {
-      const token = randomToken(32);
-      await svc.from('bill_invites').delete().eq('participant_id', pid);
-      const { error } = await svc.from('bill_invites').insert({
-        participant_id: pid,
-        email,
-        token_hash: await sha256Hex(token),
-        created_by: user.id,
-      });
-      if (error) throw new ApiError(500, 'database_error');
-      const link = `${c.env.APP_ORIGIN}/invite#${token}`;
-      c.executionCtx.waitUntil(
-        sendEmail(c.env, {
-          to: email,
-          subject: `${ownerName} split ${place} with you on Zeno`,
-          text: `${ownerName} split ${place} with you on Zeno. Your share is ${share}. Join to keep it in your history: ${link} (link expires in 14 days)`,
-          html: layout(
-            'A bill was split with you',
-            `<p style="font-size:16px;line-height:1.5">${esc(ownerName)} split <strong>${esc(place)}</strong> with you. Your share is <strong>${esc(share)}</strong>.</p>
-             <p><a href="${link}" style="display:inline-block;background:#1F1D1A;color:#FFFDF8;padding:12px 18px;border-radius:999px;text-decoration:none">See the bill on Zeno</a></p>
-             <p style="font-size:13px;color:#5A544A">This link expires in 14 days. If you weren't there, you can ignore this email.</p>`,
-          ),
-        }).then(() => undefined),
-      );
+      return c.json({ status: 'requested' });
     }
+
+    // Email: always a one-time invite link, whether or not the address has an
+    // account. Nothing about the participant changes until the link is claimed,
+    // so neither the response nor the bill reveals who uses Zeno.
+    if (participant.user_id) throw new ApiError(409, 'already_linked');
+    const email = body.email.toLowerCase();
+    const token = randomToken(32);
+    await svc.from('bill_invites').delete().eq('participant_id', pid);
+    const { error } = await svc.from('bill_invites').insert({
+      participant_id: pid,
+      email,
+      token_hash: await sha256Hex(token),
+      created_by: user.id,
+    });
+    if (error) throw new ApiError(500, 'database_error');
+    const link = `${c.env.APP_ORIGIN}/invite#${token}`;
+    c.executionCtx.waitUntil(
+      sendEmail(c.env, {
+        to: email,
+        subject: `${ownerName} split ${place} with you on Zeno`,
+        text: `${ownerName} split ${place} with you on Zeno. Your share is ${share}. Open it to keep it in your history: ${link} (link expires in 14 days)`,
+        html: layout(
+          'A bill was split with you',
+          `<p style="font-size:16px;line-height:1.5">${esc(ownerName)} split <strong>${esc(place)}</strong> with you. Your share is <strong>${esc(share)}</strong>.</p>
+           <p><a href="${link}" style="display:inline-block;background:#1F1D1A;color:#FFFDF8;padding:12px 18px;border-radius:999px;text-decoration:none">See the bill on Zeno</a></p>
+           <p style="font-size:13px;color:#5A544A">This link expires in 14 days. If you weren't there, you can ignore this email.</p>`,
+        ),
+      }).then(() => undefined),
+    );
     return c.json({ status: 'requested' });
   });
 
@@ -382,7 +425,8 @@ export function participantRoutes() {
       .select('id, participant_id, expires_at, resolved_at, created_by')
       .eq('token_hash', await sha256Hex(token))
       .maybeSingle();
-    if (!invite || invite.resolved_at || Date.parse(invite.expires_at) < Date.now()) throw notFound('invite_invalid');
+    if (!invite || invite.resolved_at || Date.parse(invite.expires_at) < Date.now())
+      throw notFound('invite_invalid');
     if (invite.created_by === user.id) throw badRequest('cannot_link_self');
     const { data: participant, error } = await svc
       .from('bill_participants')
@@ -393,7 +437,10 @@ export function participantRoutes() {
       .maybeSingle();
     if (error?.code === '23505') throw new ApiError(409, 'already_on_bill');
     if (!participant) throw notFound('invite_invalid');
-    await svc.from('bill_invites').update({ resolved_at: new Date().toISOString(), email: null }).eq('id', invite.id);
+    await svc
+      .from('bill_invites')
+      .update({ resolved_at: new Date().toISOString(), email: null })
+      .eq('id', invite.id);
     return c.json({ billId: participant.bill_id, participantId: participant.id });
   });
 
@@ -401,11 +448,16 @@ export function participantRoutes() {
   app.get('/friends', async (c) => {
     const user = c.get('user');
     await assertMfa(c.env, user);
-    const { data: rows, error } = await userClient(c.env, user.token).from('friendships').select('user_a, user_b');
+    const { data: rows, error } = await userClient(c.env, user.token)
+      .from('friendships')
+      .select('user_a, user_b');
     if (error) rpcError(error);
     const ids = (rows ?? []).map((r) => (r.user_a === user.id ? r.user_b : r.user_a));
     if (ids.length === 0) return c.json({ friends: [] });
-    const { data: profiles } = await serviceClient(c.env).from('profiles').select('id, display_name').in('id', ids);
+    const { data: profiles } = await serviceClient(c.env)
+      .from('profiles')
+      .select('id, display_name')
+      .in('id', ids);
     return c.json({
       friends: (profiles ?? []).map((p) => ({ id: p.id, name: p.display_name ?? 'Zeno friend' })),
     });

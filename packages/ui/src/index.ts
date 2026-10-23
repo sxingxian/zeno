@@ -1,6 +1,7 @@
 export { Monkey, Logo } from './Monkey';
 export { createApi, ApiRequestError, type ApiClient } from './api';
 export { createBrowserSupabase, mfaState, type MfaState } from './supabase';
+export { useTurnstile } from './turnstile';
 export { applyTheme, readTheme, effectiveTheme, type ThemePreference } from './theme';
 
 /** Friendly copy for API error codes, shared by the app and the admin portal. */
@@ -17,6 +18,8 @@ export const ERROR_COPY: Record<string, string> = {
   slow_down: 'Too many tries. Please wait a moment.',
   items_unassigned: 'Give every item to at least one person first.',
   already_on_bill: 'That person is already on this bill.',
+  already_linked: 'That person is already linked to a Zeno account.',
+  already_subscribed: 'You already have Plus. Manage it from Plan.',
   invite_invalid: 'This invite has expired or was already used.',
   promo_invalid: "That code isn't valid.",
   promo_already_used: "You've already used that code.",

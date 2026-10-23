@@ -9,12 +9,12 @@ copyFileSync('dist/admin/index.html', 'dist/index.html');
 const api = process.env.VITE_API_URL || 'https://zenoapi.midnightpoetry.studio';
 const csp = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' https://challenges.cloudflare.com",
   "style-src 'self'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  `connect-src 'self' ${api} https://*.supabase.co`,
-  "frame-src 'none'",
+  `connect-src 'self' ${api} https://*.supabase.co https://challenges.cloudflare.com`,
+  'frame-src https://challenges.cloudflare.com',
   "worker-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
@@ -38,6 +38,7 @@ writeFileSync(
   Cache-Control: no-store
 
 /admin/assets/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 `,
 );

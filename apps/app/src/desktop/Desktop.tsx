@@ -35,7 +35,8 @@ const NAV: { to: string; label: string; icon: IconName }[] = [
 /** Plus desktop frame: sidebar + content. */
 export function DesktopLayout() {
   const { me, theme, setTheme } = useSession();
-  const dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const dark =
+    theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   return (
     <div className="desk">
       <aside className="desk-side">
@@ -55,12 +56,19 @@ export function DesktopLayout() {
             <strong>Plus</strong>
             <span className="z-chip z-chip--good">Active</span>
           </div>
-          {me?.entitlement?.currentPeriodEnd && <p className="z-muted small">Renews {formatDate(me.entitlement.currentPeriodEnd)}</p>}
+          {me?.entitlement?.currentPeriodEnd && (
+            <p className="z-muted small">Renews {formatDate(me.entitlement.currentPeriodEnd)}</p>
+          )}
           <Link to="/settings/plan" className="small">
             Manage plan
           </Link>
         </div>
-        <button type="button" className="z-btn z-btn--sm z-btn--ghost" onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}>
+        <button
+          type="button"
+          className="z-btn z-btn--sm z-btn--ghost"
+          onClick={() => setTheme(dark ? 'light' : 'dark')}
+          aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+        >
           <Icon name={dark ? 'sun' : 'moon'} size={18} /> {dark ? 'Light' : 'Dark'}
         </button>
       </aside>
@@ -108,7 +116,8 @@ export function DesktopGate() {
           <div className="z-card gate-phone">
             <strong>Continue on your phone</strong>
             <p className="z-muted small">
-              Visit <span className="z-mono">zenoapp.midnightpoetry.studio</span> on your phone. {signedIn ? 'Your history is already there.' : ''}
+              Visit <span className="z-mono">zenoapp.midnightpoetry.studio</span> on your phone.{' '}
+              {signedIn ? 'Your history is already there.' : ''}
             </p>
           </div>
         </section>
@@ -170,17 +179,32 @@ function Kpi({ label, value, sub }: { label: string; value: string; sub?: ReactN
 }
 
 /** One series, so no legend: the heading names it. Current month gets the only direct label. */
-function MonthBars({ data, currency }: { data: { key: string; label: string; cents: number }[]; currency: string }) {
+function MonthBars({
+  data,
+  currency,
+}: {
+  data: { key: string; label: string; cents: number }[];
+  currency: string;
+}) {
   const max = Math.max(1, ...data.map((d) => d.cents));
   const H = 160;
   return (
     <figure className="bars-fig">
-      <div className="bars" role="img" aria-label={`Spending by month: ${data.map((d) => `${d.label} ${formatMoney(d.cents, currency)}`).join(', ')}`}>
+      <div
+        className="bars"
+        role="img"
+        aria-label={`Spending by month: ${data.map((d) => `${d.label} ${formatMoney(d.cents, currency)}`).join(', ')}`}
+      >
         {data.map((d, i) => {
           const h = Math.max(d.cents > 0 ? 4 : 0, Math.round((d.cents / max) * H));
           const current = i === data.length - 1;
           return (
-            <div key={d.key} className="bar-col" tabIndex={0} aria-label={`${d.label}: ${formatMoney(d.cents, currency)}`}>
+            <div
+              key={d.key}
+              className="bar-col"
+              tabIndex={0}
+              aria-label={`${d.label}: ${formatMoney(d.cents, currency)}`}
+            >
               <span className="bar-tip" role="tooltip">
                 {d.label}
                 <strong>{formatMoney(d.cents, currency)}</strong>
@@ -261,12 +285,17 @@ export function Overview() {
       };
     });
     const byCat = new Map<string, number>();
-    for (const r of inMonth(thisMonth)) byCat.set(r.category || 'Other', (byCat.get(r.category || 'Other') ?? 0) + r.myShareCents);
+    for (const r of inMonth(thisMonth))
+      byCat.set(r.category || 'Other', (byCat.get(r.category || 'Other') ?? 0) + r.myShareCents);
     const cats = [...byCat.entries()].sort((a, b) => b[1] - a[1]);
     return { spent, prev, shared, months, cats };
   }, [rows, cur]);
 
-  const hour = Number(new Intl.DateTimeFormat('en-SG', { hour: 'numeric', hour12: false, timeZone: 'Asia/Singapore' }).format(new Date()));
+  const hour = Number(
+    new Intl.DateTimeFormat('en-SG', { hour: 'numeric', hour12: false, timeZone: 'Asia/Singapore' }).format(
+      new Date(),
+    ),
+  );
   const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const first = me?.profile?.display_name?.split(' ')[0];
 
@@ -287,13 +316,21 @@ export function Overview() {
         <Kpi
           label="Spent this month"
           value={formatMoney(stats.spent, cur)}
-          sub={change == null ? 'Your share of every bill' : `${change >= 0 ? '+' : ''}${change.toFixed(1)}% vs last month`}
+          sub={
+            change == null
+              ? 'Your share of every bill'
+              : `${change >= 0 ? '+' : ''}${change.toFixed(1)}% vs last month`
+          }
         />
         <Kpi label="Shared bills" value={String(stats.shared)} sub="this month" />
         <Kpi
           label="Owed to you"
           value={owed ? formatMoney(owed.cents, cur) : '…'}
-          sub={owed && owed.names.length ? `from ${owed.names.slice(0, 3).join(', ')}${owed.names.length > 3 ? ' and others' : ''}` : 'on bills you paid'}
+          sub={
+            owed && owed.names.length
+              ? `from ${owed.names.slice(0, 3).join(', ')}${owed.names.length > 3 ? ' and others' : ''}`
+              : 'on bills you paid'
+          }
         />
       </div>
       <div className="desk-grid">
@@ -304,7 +341,9 @@ export function Overview() {
         <section className="z-card">
           <h2 className="card-title">Where it went this month</h2>
           {stats.cats.length === 0 ? (
-            <p className="z-muted small">Nothing yet this month. Set a category on the Check screen to see a breakdown.</p>
+            <p className="z-muted small">
+              Nothing yet this month. Set a category on the Check screen to see a breakdown.
+            </p>
           ) : (
             <ul className="plain-list cat-list">
               {stats.cats.map(([name, cents]) => {
@@ -314,7 +353,8 @@ export function Overview() {
                     <div className="z-between">
                       <span>{name}</span>
                       <span>
-                        <span className="z-mono">{formatMoney(cents, cur)}</span> <span className="z-muted small">· {pct}%</span>
+                        <span className="z-mono">{formatMoney(cents, cur)}</span>{' '}
+                        <span className="z-muted small">· {pct}%</span>
                       </span>
                     </div>
                     <span className="cat-track" aria-hidden="true">
@@ -369,7 +409,9 @@ function BillTable({ bills, shared = false }: { bills: MyBill[] | null; shared?:
                 {shared && <span className="z-muted small block">shared with you</span>}
               </td>
               <td>{Number(b.people)}</td>
-              <td className="num z-mono">{b.my_share_cents != null ? formatMoney(Number(b.my_share_cents), b.currency) : '—'}</td>
+              <td className="num z-mono">
+                {b.my_share_cents != null ? formatMoney(Number(b.my_share_cents), b.currency) : '—'}
+              </td>
               <td className="num z-mono">{formatMoney(Number(b.total_cents), b.currency)}</td>
               <td>
                 {b.status === 'settled' ? (
@@ -400,7 +442,9 @@ export function Receipts() {
   const [more, setMore] = useState(false);
   const load = (before?: string) =>
     api
-      .get<{ bills: MyBill[] }>(`/v1/bills?scope=mine&limit=50${before ? `&before=${encodeURIComponent(before)}` : ''}`)
+      .get<{ bills: MyBill[] }>(
+        `/v1/bills?scope=mine&limit=50${before ? `&before=${encodeURIComponent(before)}` : ''}`,
+      )
       .then((r) => {
         setBills((p) => (before && p ? [...p, ...r.bills] : r.bills));
         setMore(r.bills.length === 50);
@@ -419,7 +463,11 @@ export function Receipts() {
       <section className="z-card">
         <BillTable bills={bills} />
         {more && bills && (
-          <button type="button" className="z-btn z-btn--ghost z-btn--sm" onClick={() => load(bills[bills.length - 1]?.created_at)}>
+          <button
+            type="button"
+            className="z-btn z-btn--ghost z-btn--sm"
+            onClick={() => load(bills[bills.length - 1]?.created_at)}
+          >
             Load older
           </button>
         )}
@@ -463,14 +511,23 @@ export function Splits() {
           <span>
             <strong>You were added to {b.merchant ?? 'a bill'}</strong>
             <span className="z-muted small block">
-              {shortDay(b.receipt_date ?? b.created_at)} · {Number(b.people)} people · your share {formatMoney(Number(b.my_share_cents ?? 0), b.currency)}
+              {shortDay(b.receipt_date ?? b.created_at)} · {Number(b.people)} people · your share{' '}
+              {formatMoney(Number(b.my_share_cents ?? 0), b.currency)}
             </span>
           </span>
           <span className="z-row">
-            <button type="button" className="z-btn z-btn--sm z-btn--ghost" onClick={() => respond(b.my_participant_id!, 'decline')}>
+            <button
+              type="button"
+              className="z-btn z-btn--sm z-btn--ghost"
+              onClick={() => respond(b.my_participant_id!, 'decline')}
+            >
               Not me
             </button>
-            <button type="button" className="z-btn z-btn--sm" onClick={() => respond(b.my_participant_id!, 'accept')}>
+            <button
+              type="button"
+              className="z-btn z-btn--sm"
+              onClick={() => respond(b.my_participant_id!, 'accept')}
+            >
               Accept
             </button>
           </span>
@@ -481,8 +538,8 @@ export function Splits() {
         <BillTable bills={accepted} shared />
       </section>
       <p className="z-muted small">
-        Your spending, insights and reports count your share only. The person who scanned a bill owns it; if they edit it, your share updates. Leaving removes it
-        from your history only.
+        Your spending, insights and reports count your share only. The person who scanned a bill owns it; if
+        they edit it, your share updates. Leaving removes it from your history only.
       </p>
     </div>
   );
@@ -511,7 +568,9 @@ export function Reports() {
     try {
       const end = new Date(`${to}T00:00:00Z`);
       end.setUTCDate(end.getUTCDate() + 1);
-      const blob = await api.download(`/v1/reports?from=${from}&to=${end.toISOString().slice(0, 10)}&format=${format}`);
+      const blob = await api.download(
+        `/v1/reports?from=${from}&to=${end.toISOString().slice(0, 10)}&format=${format}`,
+      );
       downloadBlob(blob, `zeno-${from}-to-${to}.${format}`);
     } catch (e) {
       setError(apiError(e));
@@ -532,11 +591,26 @@ export function Reports() {
           <div className="two-col">
             <label className="z-field" htmlFor="r-from">
               From
-              <input id="r-from" type="date" className="z-input" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+              <input
+                id="r-from"
+                type="date"
+                className="z-input"
+                value={from}
+                max={to}
+                onChange={(e) => setFrom(e.target.value)}
+              />
             </label>
             <label className="z-field" htmlFor="r-to">
               To
-              <input id="r-to" type="date" className="z-input" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} />
+              <input
+                id="r-to"
+                type="date"
+                className="z-input"
+                value={to}
+                min={from}
+                max={today}
+                onChange={(e) => setTo(e.target.value)}
+              />
             </label>
           </div>
           <div className="chip-row">
@@ -550,7 +624,9 @@ export function Reports() {
               Last 6 months
             </button>
           </div>
-          <p className={valid ? 'z-muted small' : 'z-error'}>Each report covers up to 6 months. Selected: {Math.max(0, days)} days.</p>
+          <p className={valid ? 'z-muted small' : 'z-error'}>
+            Each report covers up to 6 months. Selected: {Math.max(0, days)} days.
+          </p>
           <div className="z-seg" role="group" aria-label="Format">
             <button type="button" aria-pressed={format === 'pdf'} onClick={() => setFormat('pdf')}>
               PDF
@@ -587,7 +663,10 @@ export function Reports() {
               }}
             />
           </div>
-          <p className="z-muted small">Reports count your share of each bill only. Your data, export and account deletion are in Settings and privacy.</p>
+          <p className="z-muted small">
+            Reports count your share of each bill only. Your data, export and account deletion are in Settings
+            and privacy.
+          </p>
         </section>
       </div>
     </div>

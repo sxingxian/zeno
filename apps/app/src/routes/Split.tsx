@@ -49,10 +49,18 @@ export function Split() {
       <FlowHeader title="Who had what?" step={2} backTo="/check" />
       <div className="split-top">
         <div className="z-seg mode-seg" role="group" aria-label="How to split">
-          <button type="button" aria-pressed={draft.mode === 'items'} onClick={() => update((d) => ({ ...d, mode: 'items' }))}>
+          <button
+            type="button"
+            aria-pressed={draft.mode === 'items'}
+            onClick={() => update((d) => ({ ...d, mode: 'items' }))}
+          >
             By item
           </button>
-          <button type="button" aria-pressed={draft.mode === 'even'} onClick={() => update((d) => ({ ...d, mode: 'even' }))}>
+          <button
+            type="button"
+            aria-pressed={draft.mode === 'even'}
+            onClick={() => update((d) => ({ ...d, mode: 'even' }))}
+          >
             Evenly
           </button>
         </div>
@@ -128,7 +136,11 @@ export function Split() {
                         </button>
                       )}
                       <span className={`assign-note ${who.length === 0 ? 'warn-ink' : ''}`}>
-                        {who.length === 0 ? 'Not assigned' : who.length > 1 ? `Shared by ${who.length} · ${formatMoney(each, cur)} each` : ''}
+                        {who.length === 0
+                          ? 'Not assigned'
+                          : who.length > 1
+                            ? `Shared by ${who.length} · ${formatMoney(each, cur)} each`
+                            : ''}
                       </span>
                     </div>
                   </li>
@@ -139,7 +151,8 @@ export function Split() {
         ) : (
           <div className="z-card z-stack">
             <p>
-              Everyone pays the same share of <strong>{formatMoney(draft.receipt.totalCents, cur)}</strong>. Any leftover cent goes to whoever paid.
+              Everyone pays the same share of <strong>{formatMoney(draft.receipt.totalCents, cur)}</strong>.
+              Any leftover cent goes to whoever paid.
             </p>
           </div>
         )}
@@ -150,7 +163,11 @@ export function Split() {
         <ul className="plain-list totals-list">
           {shares.map((s) => (
             <li key={s.index}>
-              <span className="dot" style={{ background: `var(--z-p${(s.person.colourIndex % 6) + 1})` }} aria-hidden="true" />
+              <span
+                className="dot"
+                style={{ background: `var(--z-p${(s.person.colourIndex % 6) + 1})` }}
+                aria-hidden="true"
+              />
               {s.person.isOwner ? `${s.person.name} (you)` : s.person.name}
               {s.index === draft.payerIndex && <span className="z-chip z-chip--good">paid</span>}
               <span className="z-mono strong push">{formatMoney(s.shareCents, cur)}</span>
@@ -159,19 +176,32 @@ export function Split() {
         </ul>
         {draft.mode === 'items' && unassigned.length > 0 && (
           <p className="z-note z-note--warn small" role="alert">
-            {unassigned.length} {unassigned.length === 1 ? 'item' : 'items'} not assigned yet ({formatMoney(unassignedCents, cur)} before fees)
+            {unassigned.length} {unassigned.length === 1 ? 'item' : 'items'} not assigned yet (
+            {formatMoney(unassignedCents, cur)} before fees)
           </p>
         )}
         <p className="z-muted tiny">
           Total {formatMoney(draft.receipt.totalCents, cur)}
-          {draft.mode === 'items' ? ' · discount, service charge and GST shared in proportion to each person’s items.' : ''}
+          {draft.mode === 'items'
+            ? ' · discount, service charge and GST shared in proportion to each person’s items.'
+            : ''}
         </p>
-        <button type="button" className="z-btn z-btn--block z-btn--lg" disabled={!ready} onClick={() => navigate('/share')}>
+        <button
+          type="button"
+          className="z-btn z-btn--block z-btn--lg"
+          disabled={!ready}
+          onClick={() => navigate('/share')}
+        >
           {ready ? 'Review summary' : 'Assign every item to continue'}
         </button>
       </section>
 
-      <AddPersonSheet open={adding} draft={draft} onClose={() => setAdding(false)} onAdd={(p) => update((d) => ({ ...d, people: [...d.people, p] }))} />
+      <AddPersonSheet
+        open={adding}
+        draft={draft}
+        onClose={() => setAdding(false)}
+        onAdd={(p) => update((d) => ({ ...d, people: [...d.people, p] }))}
+      />
       <PersonSheet
         index={editing}
         draft={draft}
@@ -188,7 +218,17 @@ function nextColour(d: Draft): number {
   return d.people.length % 6;
 }
 
-function AddPersonSheet({ open, draft, onClose, onAdd }: { open: boolean; draft: Draft; onClose: () => void; onAdd: (p: Person) => void }) {
+function AddPersonSheet({
+  open,
+  draft,
+  onClose,
+  onAdd,
+}: {
+  open: boolean;
+  draft: Draft;
+  onClose: () => void;
+  onAdd: (p: Person) => void;
+}) {
   const { signedIn } = useSession();
   const [tab, setTab] = useState<'name' | 'friend'>('name');
   const [name, setName] = useState('');
@@ -218,7 +258,9 @@ function AddPersonSheet({ open, draft, onClose, onAdd }: { open: boolean; draft:
   }, [open, signedIn, tab, friends]);
 
   const onBill = new Set(draft.people.map((p) => p.friendId).filter(Boolean));
-  const shown = (friends ?? []).filter((f) => !onBill.has(f.id) && f.name.toLowerCase().includes(query.toLowerCase()));
+  const shown = (friends ?? []).filter(
+    (f) => !onBill.has(f.id) && f.name.toLowerCase().includes(query.toLowerCase()),
+  );
   const close = () => onClose();
 
   return (
@@ -229,7 +271,12 @@ function AddPersonSheet({ open, draft, onClose, onAdd }: { open: boolean; draft:
             <button type="button" role="tab" aria-selected={tab === 'name'} onClick={() => setTab('name')}>
               Just a name
             </button>
-            <button type="button" role="tab" aria-selected={tab === 'friend'} onClick={() => setTab('friend')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'friend'}
+              onClick={() => setTab('friend')}
+            >
               Zeno friend
             </button>
           </div>
@@ -248,20 +295,35 @@ function AddPersonSheet({ open, draft, onClose, onAdd }: { open: boolean; draft:
           >
             <label className="z-field" htmlFor="person-name">
               Name
-              <input id="person-name" className="z-input" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} autoFocus autoComplete="off" />
+              <input
+                id="person-name"
+                className="z-input"
+                maxLength={40}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoFocus
+                autoComplete="off"
+              />
             </label>
             <fieldset className="colour-pick">
               <legend className="z-field">Colour</legend>
               {[0, 1, 2, 3, 4, 5].map((c) => (
                 <label key={c} className="swatch" style={{ background: `var(--z-p${c + 1})` }}>
-                  <input type="radio" name="colour" className="z-sr" checked={colour === c} onChange={() => setColour(c)} />
+                  <input
+                    type="radio"
+                    name="colour"
+                    className="z-sr"
+                    checked={colour === c}
+                    onChange={() => setColour(c)}
+                  />
                   <span className="z-sr">Colour {c + 1}</span>
                   {colour === c && <Icon name="check" size={16} />}
                 </label>
               ))}
             </fieldset>
             <p className="z-muted small">
-              {name.trim() || 'They'} {name.trim() ? 'is' : 'are'} saved on this bill only. Send the share image so they know their part.
+              {name.trim() || 'They'} {name.trim() ? 'is' : 'are'} saved on this bill only. Send the share
+              image so they know their part.
               {signedIn ? ' If they join Zeno later, you can link them from the bill.' : ''}
             </p>
             <button className="z-btn z-btn--block" disabled={!name.trim()}>
@@ -272,12 +334,22 @@ function AddPersonSheet({ open, draft, onClose, onAdd }: { open: boolean; draft:
           <div className="z-stack">
             <label className="z-field" htmlFor="friend-q">
               <span className="z-sr">Search your Zeno friends</span>
-              <input id="friend-q" className="z-input" placeholder="Search your Zeno friends" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <input
+                id="friend-q"
+                className="z-input"
+                placeholder="Search your Zeno friends"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
             </label>
             {friends === null ? (
               <span className="z-spinner" role="status" aria-label="Loading friends" />
             ) : shown.length === 0 ? (
-              <p className="z-muted small">{friends.length === 0 ? 'No Zeno friends yet. Friends appear here after they accept a bill from you.' : 'No match.'}</p>
+              <p className="z-muted small">
+                {friends.length === 0
+                  ? 'No Zeno friends yet. Friends appear here after they accept a bill from you.'
+                  : 'No match.'}
+              </p>
             ) : (
               <ul className="plain-list friend-list">
                 {shown.map((f) => (
@@ -286,7 +358,13 @@ function AddPersonSheet({ open, draft, onClose, onAdd }: { open: boolean; draft:
                       type="button"
                       className="friend-row"
                       onClick={() => {
-                        onAdd({ name: f.name.slice(0, 40), colourIndex: nextColour(draft), isOwner: false, paid: false, friendId: f.id });
+                        onAdd({
+                          name: f.name.slice(0, 40),
+                          colourIndex: nextColour(draft),
+                          isOwner: false,
+                          paid: false,
+                          friendId: f.id,
+                        });
                         close();
                       }}
                     >
@@ -318,7 +396,14 @@ function AddPersonSheet({ open, draft, onClose, onAdd }: { open: boolean; draft:
             >
               <p className="strong">Not a friend yet? Invite by email</p>
               <div className="two-col">
-                <input className="z-input" aria-label="Their name" placeholder="Name" maxLength={40} value={emailName} onChange={(e) => setEmailName(e.target.value)} />
+                <input
+                  className="z-input"
+                  aria-label="Their name"
+                  placeholder="Name"
+                  maxLength={40}
+                  value={emailName}
+                  onChange={(e) => setEmailName(e.target.value)}
+                />
                 <input
                   className="z-input"
                   aria-label="Their email"
@@ -333,8 +418,9 @@ function AddPersonSheet({ open, draft, onClose, onAdd }: { open: boolean; draft:
               </div>
               <ErrorNote message={error} />
               <p className="z-muted small">
-                They get a request when you save, and choose to accept. Then this bill shows in their history, and on their computer if they’re on Plus. They see this bill only, never
-                your other bills. We don’t say whether an email has an account.
+                They get a request when you save, and choose to accept. Then this bill shows in their history,
+                and on their computer if they’re on Plus. They see this bill only, never your other bills. We
+                don’t say whether an email has an account.
               </p>
               <button className="z-btn z-btn--block z-btn--ghost">Add and invite</button>
             </form>
@@ -359,9 +445,16 @@ function PersonSheet({
   const person = index != null ? draft.people[index] : undefined;
   const [name, setName] = useState('');
   useEffect(() => setName(person?.name ?? ''), [person?.name, index]);
-  if (index == null || !person) return <Sheet open={false} onClose={onClose} title="Person"><span /></Sheet>;
+  if (index == null || !person)
+    return (
+      <Sheet open={false} onClose={onClose} title="Person">
+        <span />
+      </Sheet>
+    );
   const i = index;
-  const unassignedCount = draft.receipt.items.filter((_, k) => (draft.allocations[k] ?? []).length === 0).length;
+  const unassignedCount = draft.receipt.items.filter(
+    (_, k) => (draft.allocations[k] ?? []).length === 0,
+  ).length;
 
   return (
     <Sheet open onClose={onClose} title={person.isOwner ? 'You' : person.name}>
@@ -370,13 +463,21 @@ function PersonSheet({
         onSubmit={(e) => {
           e.preventDefault();
           const n = name.trim().slice(0, 40);
-          if (n) onChange((d) => ({ ...d, people: d.people.map((p, k) => (k === i ? { ...p, name: n } : p)) }));
+          if (n)
+            onChange((d) => ({ ...d, people: d.people.map((p, k) => (k === i ? { ...p, name: n } : p)) }));
           onClose();
         }}
       >
         <label className="z-field" htmlFor="pname">
           Name on the bill
-          <input id="pname" className="z-input" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} disabled={person.linked} />
+          <input
+            id="pname"
+            className="z-input"
+            maxLength={40}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            disabled={person.linked}
+          />
         </label>
         {person.email && <p className="z-muted small">Invite goes to {person.email} when you save.</p>}
         {person.friendId && <p className="z-muted small">Zeno friend · they get a request when you save.</p>}
@@ -396,11 +497,17 @@ function PersonSheet({
             type="button"
             className="z-btn z-btn--block z-btn--quiet"
             onClick={() => {
-              onChange((d) => ({ ...d, allocations: d.receipt.items.map((_, k) => ((d.allocations[k] ?? []).length === 0 ? [i] : d.allocations[k]!)) }));
+              onChange((d) => ({
+                ...d,
+                allocations: d.receipt.items.map((_, k) =>
+                  (d.allocations[k] ?? []).length === 0 ? [i] : d.allocations[k]!,
+                ),
+              }));
               onClose();
             }}
           >
-            Give the {unassignedCount} unassigned {unassignedCount === 1 ? 'item' : 'items'} to {person.isOwner ? 'me' : person.name}
+            Give the {unassignedCount} unassigned {unassignedCount === 1 ? 'item' : 'items'} to{' '}
+            {person.isOwner ? 'me' : person.name}
           </button>
         )}
         <button className="z-btn z-btn--block">Done</button>

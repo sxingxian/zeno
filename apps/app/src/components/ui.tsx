@@ -8,12 +8,25 @@ export function initialOf(name: string): string {
 }
 
 /** Coloured initial. Colour is never the only cue: the name is always shown nearby. */
-export function Avatar({ name, colourIndex, size = 34 }: { name: string; colourIndex: number; size?: number }) {
+export function Avatar({
+  name,
+  colourIndex,
+  size = 34,
+}: {
+  name: string;
+  colourIndex: number;
+  size?: number;
+}) {
   return (
     <span
       className="z-avatar"
       aria-hidden="true"
-      style={{ width: size, height: size, fontSize: size * 0.53, background: `var(--z-p${(colourIndex % 6) + 1})` }}
+      style={{
+        width: size,
+        height: size,
+        fontSize: size * 0.53,
+        background: `var(--z-p${(colourIndex % 6) + 1})`,
+      }}
     >
       {initialOf(name)}
     </span>
@@ -44,7 +57,12 @@ export function FlowHeader({
   return (
     <header className="flow-header">
       <div className="z-between">
-        <button type="button" className="z-icon-btn glass" aria-label="Back" onClick={() => (backTo ? navigate(backTo) : navigate(-1))}>
+        <button
+          type="button"
+          className="z-icon-btn glass"
+          aria-label="Back"
+          onClick={() => (backTo ? navigate(backTo) : navigate(-1))}
+        >
           <Icon name="back" />
         </button>
         <h1 className="flow-title">{title}</h1>
@@ -157,7 +175,17 @@ export function ErrorNote({ message }: { message: string | null }) {
 }
 
 /** Six-digit code field (email or authenticator). */
-export function CodeInput({ value, onChange, label, id }: { value: string; onChange: (v: string) => void; label: string; id: string }) {
+export function CodeInput({
+  value,
+  onChange,
+  label,
+  id,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+  id: string;
+}) {
   return (
     <label className="z-field" htmlFor={id}>
       {label}

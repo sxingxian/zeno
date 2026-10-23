@@ -95,7 +95,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       async startGuest(captchaToken) {
         const { data } = await supabase.auth.getSession();
         if (data.session) return;
-        const { error } = await supabase.auth.signInAnonymously({ options: captchaToken ? { captchaToken } : undefined });
+        const { error } = await supabase.auth.signInAnonymously({
+          options: captchaToken ? { captchaToken } : undefined,
+        });
         if (error) throw error;
         await refreshMe();
       },

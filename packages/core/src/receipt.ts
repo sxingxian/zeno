@@ -9,11 +9,7 @@ export const LIMITS = {
   maxQty: 999,
 } as const;
 
-const amount = z
-  .number()
-  .int()
-  .min(-LIMITS.maxAmountCents)
-  .max(LIMITS.maxAmountCents);
+const amount = z.number().int().min(-LIMITS.maxAmountCents).max(LIMITS.maxAmountCents);
 
 const text = (max: number) =>
   z

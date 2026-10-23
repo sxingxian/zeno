@@ -69,7 +69,11 @@ function lcm(a: bigint, b: bigint): bigint {
  * Distribute `total` cents across weights (BigInt numerators sharing one
  * denominator) using the largest-remainder method. Ties go to `tieOrder`.
  */
-export function largestRemainder(total: number, weights: readonly bigint[], tieOrder: readonly number[]): number[] {
+export function largestRemainder(
+  total: number,
+  weights: readonly bigint[],
+  tieOrder: readonly number[],
+): number[] {
   const n = weights.length;
   if (n === 0) return [];
   const T = BigInt(total);
@@ -77,7 +81,11 @@ export function largestRemainder(total: number, weights: readonly bigint[], tieO
   for (const w of weights) W += w;
   if (W === 0n) {
     // nothing to weigh by: split evenly
-    return largestRemainder(total, weights.map(() => 1n), tieOrder);
+    return largestRemainder(
+      total,
+      weights.map(() => 1n),
+      tieOrder,
+    );
   }
   const sign = T < 0n ? -1n : 1n;
   const absT = T * sign;
@@ -154,8 +162,7 @@ export function splitByItems(input: SplitInput): SplitResult {
   if (unassigned.length > 0) {
     let itemsTotal = 0n;
     for (const it of items) itemsTotal += BigInt(it.totalCents) * D;
-    distributable =
-      itemsTotal === 0n ? 0 : Number((BigInt(totalCents) * assignedTotal) / itemsTotal);
+    distributable = itemsTotal === 0n ? 0 : Number((BigInt(totalCents) * assignedTotal) / itemsTotal);
   }
 
   const payerIdx = input.payerId != null ? index.get(input.payerId) : undefined;
@@ -167,7 +174,13 @@ export function splitByItems(input: SplitInput): SplitResult {
     shares: ids.map((participantId, i) => {
       const itemsCents = lines[i]!.reduce((s, l) => s + l.cents, 0);
       const shareCents = shares[i]!;
-      return { participantId, shareCents, itemsCents, adjustmentsCents: shareCents - itemsCents, lines: lines[i]! };
+      return {
+        participantId,
+        shareCents,
+        itemsCents,
+        adjustmentsCents: shareCents - itemsCents,
+        lines: lines[i]!,
+      };
     }),
     unassignedItemIndexes: unassigned,
     complete: unassigned.length === 0 && ids.length > 0,
@@ -175,9 +188,19 @@ export function splitByItems(input: SplitInput): SplitResult {
 }
 
 /** Even split, remainder cents to the payer first, then in listed order. */
-export function splitEvenly(totalCents: Cents, participants: readonly string[], payerId?: string): Map<string, Cents> {
+export function splitEvenly(
+  totalCents: Cents,
+  participants: readonly string[],
+  payerId?: string,
+): Map<string, Cents> {
   const payerIdx = payerId != null ? participants.indexOf(payerId) : -1;
-  const tieOrder = participants.map((_, i) => i).sort((a, b) => (a === payerIdx ? -1 : b === payerIdx ? 1 : a - b));
-  const parts = largestRemainder(totalCents, participants.map(() => 1n), tieOrder);
+  const tieOrder = participants
+    .map((_, i) => i)
+    .sort((a, b) => (a === payerIdx ? -1 : b === payerIdx ? 1 : a - b));
+  const parts = largestRemainder(
+    totalCents,
+    participants.map(() => 1n),
+    tieOrder,
+  );
   return new Map(participants.map((p, i) => [p, parts[i]!]));
 }
