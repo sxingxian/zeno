@@ -109,7 +109,11 @@ function AppRoutes() {
               <Route path="plan" element={<PlanSettings />} />
               <Route path="data" element={<DataSettings />} />
             </Route>
-            {flowRoutes()}
+            {/* No camera on a computer: bills are added by hand from Receipts. */}
+            <Route path="/scan" element={<Navigate to="/receipts" replace />} />
+            <Route path="/check" element={<Check />} />
+            <Route path="/split" element={<Split />} />
+            <Route path="/share" element={<Share />} />
           </Route>
           <Route path="*" element={<Navigate to="/overview" replace />} />
         </Routes>

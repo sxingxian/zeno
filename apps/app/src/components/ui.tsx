@@ -124,7 +124,7 @@ function DeskFlowHead({
 }) {
   useDeskTop(
     [{ label: 'Receipts', to: '/receipts' }, { label: title }],
-    step != null ? <Steps step={step} /> : undefined,
+    step != null ? <Steps step={step} skipScan /> : undefined,
   );
   return (
     <header className="desk-head desk-flow-head">
@@ -140,11 +140,25 @@ function DeskFlowHead({
 }
 
 /** The 4-step bar (Scan · Check · Split · Share), the same on every step screen. */
-export function Steps({ step, onDark = false }: { step: number; onDark?: boolean }) {
+export function Steps({
+  step,
+  onDark = false,
+  skipScan = false,
+}: {
+  step: number;
+  onDark?: boolean;
+  /** Desktop: there is no camera, so the steps are Check · Split · Share. */
+  skipScan?: boolean;
+}) {
+  const list = skipScan ? STEPS.slice(1) : STEPS;
+  const at = skipScan ? step - 1 : step;
   return (
-    <ol className={`steps${onDark ? ' steps--dark' : ''}`} aria-label="Progress">
-      {STEPS.map((s, i) => (
-        <li key={s} aria-current={i === step ? 'step' : undefined} data-done={i <= step}>
+    <ol
+      className={`steps${onDark ? ' steps--dark' : ''}${skipScan ? ' steps--3' : ''}`}
+      aria-label="Progress"
+    >
+      {list.map((s, i) => (
+        <li key={s} aria-current={i === at ? 'step' : undefined} data-done={i <= at}>
           <span />
           {s}
         </li>

@@ -314,6 +314,32 @@ describe('ocr speed', () => {
     expect(seen).toEqual(['slow', 'fast']);
   });
 
+  it('asks Moondream one question about the image and reads its answer', async () => {
+    const inputs: Record<string, unknown>[] = [];
+    const ocr = new WorkersAiOcr(
+      {
+        ...({} as Env),
+        OCR_MODEL: 'slow',
+        OCR_FALLBACK_MODEL: '@cf/moondream/moondream3.1-9B-A2B',
+        OCR_STRUCTURE_MODEL: 't',
+        AI: {
+          run: async (m: string, input: Record<string, unknown>) => {
+            if (m === 'slow') return new Promise(() => {});
+            inputs.push(input);
+            return { answer: `Here it is: ${good}` };
+          },
+        } as unknown as Ai,
+      },
+      { hedgeAfterMs: 10, budgetMs: 1000 },
+    );
+    const out = await ocr.extract(jpeg, 'image/jpeg');
+    expect(out).toMatchObject({ ok: true, model: '@cf/moondream/moondream3.1-9B-A2B' });
+    expect(inputs[0]).toMatchObject({ task: 'query', reasoning: false });
+    expect(String(inputs[0]!.image)).toMatch(/^data:image\/jpeg;base64,/);
+    expect(String(inputs[0]!.question)).toContain('Return only the JSON object.');
+    expect(inputs[0]!.messages).toBeUndefined();
+  });
+
   it('only uses the fallback when needed, and gives up within the time budget', async () => {
     const seen: string[] = [];
     const quick = new WorkersAiOcr(

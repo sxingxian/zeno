@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { TotalsSheet } from '../components/TotalsSheet';
+import { useInDesk } from '../components/desk';
 import { Avatar, ErrorNote, FlowHeader, Sheet, initialOf, tintVar } from '../components/ui';
 import { ApiRequestError } from '@zeno/ui';
 import { api } from '../lib/clients';
@@ -25,7 +26,8 @@ export function Split() {
   const [editing, setEditing] = useState<number | null>(null);
   const result = useMemo(() => (draft ? computeShares(draft) : null), [draft]);
   const tax = useReceiptTax(draft?.receipt.currency).name;
-  if (!draft || !result) return <Navigate to="/scan" replace />;
+  const desk = useInDesk();
+  if (!draft || !result) return <Navigate to={desk ? '/receipts' : '/scan'} replace />;
 
   const cur = draft.receipt.currency;
   const { shares, unassigned, fx } = result;

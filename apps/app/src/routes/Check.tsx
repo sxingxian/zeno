@@ -8,6 +8,7 @@ import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { MoneyInput } from '../components/MoneyInput';
 import { FlowHeader, Sheet } from '../components/ui';
+import { useInDesk } from '../components/desk';
 import { useDraft } from '../lib/draft';
 import { CATEGORIES, formatDate } from '../lib/format';
 import { categoryStyle } from '../lib/categories';
@@ -74,26 +75,33 @@ export function Check() {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const leaving = useRef(false);
   const { clear } = useDraft();
+  const desk = useInDesk();
 
   const check = useMemo(() => (draft ? checkArithmetic(draft.receipt) : null), [draft]);
   // Router navigations run as transitions, so after clearing the draft on the way
   // out this screen renders once more: stay blank instead of bouncing to /scan.
-  if (!draft || !check) return leaving.current ? null : <Navigate to="/scan" replace />;
+  if (!draft || !check)
+    return leaving.current ? null : <Navigate to={desk ? '/receipts' : '/scan'} replace />;
 
   const r = draft.receipt;
   const cur = r.currency;
   // Editing a saved bill: Back returns to that bill (asking first if anything changed).
   const editingBill = draft.editing?.entry === 'check' ? draft.editing : null;
+  // Where Back goes: the bill being edited; on a computer (no camera) Receipts; when out of scans History;
+  // otherwise the scanner, to retake the photo.
+  const leaveTo = editingBill?.returnTo ?? (desk ? '/receipts' : draft?.outOfScans ? '/history' : null);
   function leave() {
     setConfirmLeave(false);
-    const to = editingBill!.returnTo;
     leaving.current = true;
     clear();
-    navigate(to, { replace: true });
+    navigate(leaveTo ?? '/history', { replace: true });
   }
   function back() {
-    if (!editingBill) return navigate('/scan');
-    if (draft!.dirty) setConfirmLeave(true);
+    if (!leaveTo) return navigate('/scan');
+    const typedSomething = editingBill
+      ? draft!.dirty
+      : r.items.some((i) => i.name.trim() || i.totalCents !== 0) || !!r.merchant?.trim();
+    if (typedSomething) setConfirmLeave(true);
     else leave();
   }
   const itemsTotal = sum(r.items.map((i) => i.totalCents));
@@ -137,11 +145,13 @@ export function Check() {
   return (
     <div className="screen">
       <FlowHeader
-        title={editingBill ? 'Edit the receipt' : 'Check the receipt'}
+        title={
+          editingBill ? 'Edit the receipt' : desk || draft.outOfScans ? 'Add a bill' : 'Check the receipt'
+        }
         step={1}
         onBack={back}
         action={
-          editingBill || draft.outOfScans ? undefined : (
+          editingBill || draft.outOfScans || desk ? undefined : (
             <button
               type="button"
               className="z-icon-btn glass"
@@ -155,7 +165,9 @@ export function Check() {
       />
       <Sheet open={confirmLeave} onClose={() => setConfirmLeave(false)} title="Discard your changes?">
         <div className="z-stack">
-          <p className="z-muted">Your edits to this bill haven’t been saved.</p>
+          <p className="z-muted">
+            {editingBill ? 'Your edits to this bill haven’t been saved.' : 'This bill hasn’t been saved yet.'}
+          </p>
           <div className="btn-pair">
             <button type="button" className="z-btn z-btn--block z-btn--soft z-btn--lg" onClick={leave}>
               Discard changes
@@ -372,7 +384,7 @@ export function Check() {
             navigate('/split');
           }}
         >
-          Looks right · assign items
+          {desk || !draft.scannedAt ? 'Next · who had what' : 'Looks right · assign items'}
         </button>
       </div>
 

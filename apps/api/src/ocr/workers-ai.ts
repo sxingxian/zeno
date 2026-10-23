@@ -86,12 +86,52 @@ Rules:
 - Ignore payment card numbers, cashier names, loyalty numbers and any personal details.
 Return only the JSON object.`;
 
-type AiResult = { response?: unknown } | string | null | undefined;
+type AiResult = { response?: unknown; answer?: unknown } | string | null | undefined;
+
+/**
+ * Moondream on Workers AI takes a single question about one image
+ * ({ task, image, question }) and answers in `answer`, not chat messages.
+ */
+export function isQueryModel(model: string): boolean {
+  return /moondream/i.test(model);
+}
+
+type ChatMessage = {
+  role: string;
+  content: string | { type: string; text?: string; image_url?: { url: string } }[];
+};
+
+/** The model's input: chat messages for chat models, one question for query models. */
+export function inputFor(model: string, messages: ChatMessage[]): Record<string, unknown> {
+  if (!isQueryModel(model)) return { messages, max_tokens: 2048, temperature: 0 };
+  const text: string[] = [];
+  let image: string | undefined;
+  for (const m of messages) {
+    if (typeof m.content === 'string') text.push(m.content);
+    else
+      for (const part of m.content) {
+        if (part.type === 'text' && part.text) text.push(part.text);
+        if (part.type === 'image_url' && part.image_url) image = part.image_url.url;
+      }
+  }
+  return {
+    task: 'query',
+    image,
+    question: text.join('\n\n'),
+    reasoning: false,
+    max_tokens: 2048,
+    temperature: 0,
+  };
+}
 
 /** Pull a JSON object out of a model response that may be an object, a string, or prose around JSON. */
 export function extractJson(result: AiResult): unknown {
   const resp =
-    typeof result === 'object' && result !== null && 'response' in result ? result.response : result;
+    typeof result === 'object' && result !== null && 'response' in result
+      ? result.response
+      : typeof result === 'object' && result !== null && 'answer' in result
+        ? result.answer
+        : result;
   if (resp && typeof resp === 'object') return resp;
   if (typeof resp !== 'string') return null;
   const text = resp.trim();
@@ -132,9 +172,9 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 function responseText(result: AiResult): string {
-  return typeof result === 'object' && result && 'response' in result
-    ? String(result.response ?? '')
-    : String(result ?? '');
+  if (typeof result === 'object' && result && 'response' in result) return String(result.response ?? '');
+  if (typeof result === 'object' && result && 'answer' in result) return String(result.answer ?? '');
+  return String(result ?? '');
 }
 
 type Parsed = ReturnType<typeof parseModelReceipt>;
@@ -187,7 +227,7 @@ export class WorkersAiOcr implements OcrProvider {
   }
 
   private read(model: string, messages: unknown[], deadline: number): Promise<Attempt> {
-    return this.run(model, { messages, max_tokens: 2048, temperature: 0 }, deadline - Date.now()).then(
+    return this.run(model, inputFor(model, messages as ChatMessage[]), deadline - Date.now()).then(
       (r) => ({ model, parsed: parseModelReceipt(extractJson(r)), error: null }),
       (error: unknown) => ({ model, parsed: null, error }),
     );
@@ -264,17 +304,13 @@ export class WorkersAiOcr implements OcrProvider {
         const transcript = responseText(
           await this.run(
             model,
-            {
-              messages: [
-                {
-                  role: 'system',
-                  content: 'Transcribe the receipt text line by line, exactly as printed. No commentary.',
-                },
-                photo,
-              ],
-              max_tokens: 2048,
-              temperature: 0,
-            },
+            inputFor(model, [
+              {
+                role: 'system',
+                content: 'Transcribe the receipt text line by line, exactly as printed. No commentary.',
+              },
+              photo as ChatMessage,
+            ]),
             deadline - Date.now(),
           ),
         );

@@ -2631,11 +2631,22 @@
 .card-head .card-title {
   margin: 0;
 }
-.desk-table-card {
-  padding: 6px 12px;
-}
 .desk-table-card > .card-head {
-  padding: 12px 10px 4px;
+  margin-bottom: 0;
+}
+/* Tables line up with their card's title: no extra inset on the first and last columns. */
+.z-card .desk-table th:first-child,
+.z-card .desk-table td:first-child,
+.z-card .skel-row > :first-child {
+  padding-left: 0;
+}
+.z-card .desk-table th:last-child,
+.z-card .desk-table td:last-child {
+  padding-right: 0;
+}
+.z-card .skel-row {
+  padding-left: 0;
+  padding-right: 0;
 }
 .desk-table th,
 .desk-table td {
@@ -2907,7 +2918,19 @@
 }
 .acc-panel .screen-main,
 .acc-panel .screen-main.narrow {
-  max-width: 720px;
+  max-width: none;
+  gap: 16px;
+}
+/* Every block in an account section reads as a card, like the rest of the desktop. */
+.acc-panel .screen-main > form:not(.z-card) {
+  padding: 20px 22px;
+  border-radius: var(--z-radius-lg);
+  background: var(--z-surface);
+}
+.acc-panel .screen-main > form .z-input,
+.acc-panel .screen-main > form .at-input,
+.acc-panel .z-card .z-input {
+  max-width: 560px;
 }
 /* Main actions in account sections sit on the right, at their natural width (pairs keep their grid). */
 .acc-panel .z-btn--block:not(.btn-pair > .z-btn) {
@@ -2982,12 +3005,12 @@
 }
 .desk-content .check-main > .z-note,
 .desk-content .check-main > .out-of-scans {
-  grid-column: 1 / -1;
   order: -1;
 }
+/* Items start at the top of the right-hand column, level with the bill details. */
 .desk-content .check-main > .items-card {
   grid-column: 2;
-  grid-row: span 3;
+  grid-row: 1 / span 8;
 }
 .desk-content .split-screen {
   display: grid;
@@ -3045,9 +3068,28 @@
 }
 .desk-content .share-main > .share-figure {
   grid-column: 1;
-  grid-row: span 6;
+  grid-row: 1 / span 8;
   position: sticky;
   top: 88px;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 22px;
+  border-radius: var(--z-radius-lg);
+  background: var(--z-surface);
+}
+.desk-content .share-figure .share-preview {
+  width: 100%;
+  max-width: 340px;
+}
+.desk-content .share-figure .share-caption {
+  width: 100%;
+  max-width: 340px;
+  align-items: stretch;
+  text-align: center;
+}
+.desk-content .share-main > p {
+  text-align: left;
 }
 @media (max-width: 1180px) {
   .kpis {

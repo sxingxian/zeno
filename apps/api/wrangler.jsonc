@@ -38,7 +38,7 @@
     "EMAIL_REPLY_TO": "zeno-support@app.midnightpoetry.studio",
     "OCR_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct",
     "OCR_STRUCTURE_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    "OCR_FALLBACK_MODEL": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+    "OCR_FALLBACK_MODEL": "@cf/moondream/moondream3.1-9B-A2B",
   },
   "triggers": {
     // 03:10 Singapore time daily: retention purge. 09:10 on the 1st: monthly reports.
