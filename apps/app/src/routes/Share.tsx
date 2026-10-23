@@ -190,7 +190,7 @@ export function Share() {
   }
 
   return (
-    <div className="screen">
+    <div className="screen share-screen">
       <FlowHeader
         title="Share the bill"
         step={3}

@@ -31,6 +31,7 @@ const Overview = lazy(() => desk().then((m) => ({ default: m.Overview })));
 const Receipts = lazy(() => desk().then((m) => ({ default: m.Receipts })));
 const Reports = lazy(() => desk().then((m) => ({ default: m.Reports })));
 const Splits = lazy(() => desk().then((m) => ({ default: m.Splits })));
+const AccountShell = lazy(() => desk().then((m) => ({ default: m.AccountShell })));
 
 function settingsRoutes() {
   return (
@@ -100,7 +101,14 @@ function AppRoutes() {
             <Route path="/splits" element={<Splits />} />
             <Route path="/shared" element={<Splits />} />
             <Route path="/reports" element={<Reports />} />
-            {settingsRoutes()}
+            <Route path="/settings" element={<AccountShell />}>
+              <Route index element={<Navigate to="/settings/profile" replace />} />
+              <Route path="profile" element={<ProfileSettings />} />
+              <Route path="appearance" element={<AppearanceSettings />} />
+              <Route path="security" element={<SecuritySettings />} />
+              <Route path="plan" element={<PlanSettings />} />
+              <Route path="data" element={<DataSettings />} />
+            </Route>
             {flowRoutes()}
           </Route>
           <Route path="*" element={<Navigate to="/overview" replace />} />

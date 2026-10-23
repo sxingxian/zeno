@@ -153,7 +153,7 @@ export function Check() {
           </div>
         </div>
       </Sheet>
-      <main className="screen-main with-footer">
+      <main className="screen-main with-footer check-main">
         {draft.outOfScans && (
           <p className="z-note out-of-scans" role="status">
             <strong>
@@ -292,7 +292,7 @@ export function Check() {
           onAddOther={() => addAdjustment('other')}
         />
 
-        <section className="z-card" aria-label="Totals check">
+        <section className="z-card totals-card" aria-label="Totals check">
           <dl className="totals">
             <dt>Items subtotal</dt>
             <dd>{formatMoney(itemsTotal, cur)}</dd>

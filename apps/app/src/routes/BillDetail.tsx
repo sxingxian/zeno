@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, FlowHeader, Sheet, Spinner } from '../components/ui';
 import { api } from '../lib/clients';
+import { DeskPage, SectionError, SkeletonCard } from '../components/desk';
 import { computeShares, fromBillDetail, useDraft, type Draft } from '../lib/draft';
 import { formatDate } from '../lib/format';
 import { deleteLocalBill, getLocalBill, type LocalBill } from '../lib/guest-store';
@@ -44,6 +45,15 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
   }, [load]);
 
   const back = desktop ? '/receipts' : '/history';
+  if (missing && desktop)
+    return (
+      <DeskPage
+        crumbs={[{ label: 'Receipts', to: '/receipts' }, { label: 'Bill' }]}
+        title="Bill not available"
+      >
+        <p className="z-card">This bill isn’t available. It may have been deleted, or you left it.</p>
+      </DeskPage>
+    );
   if (missing)
     return (
       <div className="screen">
@@ -53,7 +63,22 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
         </main>
       </div>
     );
-  if (!bill) return error ? <ErrorNote message={error} /> : <Spinner label="Opening the bill" />;
+  if (!bill) {
+    if (desktop)
+      return (
+        <DeskPage crumbs={[{ label: 'Receipts', to: '/receipts' }, { label: 'Bill' }]} title="Bill">
+          {error ? (
+            <SectionError message={error} onRetry={load} />
+          ) : (
+            <div className="bill-grid">
+              <SkeletonCard lines={10} />
+              <SkeletonCard lines={5} />
+            </div>
+          )}
+        </DeskPage>
+      );
+    return error ? <ErrorNote message={error} /> : <Spinner label="Opening the bill" />;
+  }
 
   const b = bill.bill;
   const cur = b.currency;
@@ -90,6 +115,240 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
     navigate(to);
   }
 
+  const inviteCard = me && !bill.isOwner && me.invite_status === 'pending' && (
+    <section className="z-card invite-card">
+      <p>
+        You were added to this bill. Your share is <strong>{owed(me)}</strong>
+        {fxCur ? ` (${formatMoney(Number(me.share_cents), cur)} on the receipt)` : ''}.
+      </p>
+      <div className="two-col">
+        <button
+          type="button"
+          className="z-btn z-btn--ghost"
+          onClick={() =>
+            act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'decline' })).then(() =>
+              navigate('/history'),
+            )
+          }
+        >
+          Not me
+        </button>
+        <button
+          type="button"
+          className="z-btn"
+          onClick={() => act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'accept' }))}
+        >
+          Accept
+        </button>
+      </div>
+    </section>
+  );
+  const receiptCard = (
+    <article className="z-paper receipt" aria-label="Receipt">
+      <p className="receipt-merchant">{(b.merchant ?? 'Receipt').toUpperCase()}</p>
+      <p className="receipt-date">
+        {formatDate(b.receipt_date ?? b.created_at, {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        })}
+        {b.receipt_time ? ` · ${b.receipt_time.slice(0, 5)}` : ''}
+        {b.category ? ` · ${b.category}` : ''}
+      </p>
+      <ul className="plain-list receipt-lines">
+        {bill.items.map((it) => (
+          <li key={it.id}>
+            <span>
+              {it.qty > 1 ? `${it.qty} ` : ''}
+              {it.name}
+              {b.split_mode === 'items' && <span className="receipt-who">{whoHad(it.id)}</span>}
+            </span>
+            <span>{formatMoney(Number(it.total_cents), cur, { symbol: false })}</span>
+          </li>
+        ))}
+      </ul>
+      <ul className="plain-list receipt-lines receipt-sub">
+        <li>
+          <span>Subtotal</span>
+          <span>{formatMoney(itemsTotal, cur, { symbol: false })}</span>
+        </li>
+        {b.adjustments.map((a, i) => (
+          <li key={i}>
+            <span>{a.label}</span>
+            <span>{formatMoney(Number(a.amountCents), cur, { symbol: false })}</span>
+          </li>
+        ))}
+        <li className="receipt-total">
+          <span>TOTAL</span>
+          <span>{formatMoney(Number(b.total_cents), cur)}</span>
+        </li>
+        {fxCur && b.fx_rate != null && (
+          <li className="receipt-conv">
+            <span>
+              In {fxCur} at {formatRate(cur, fxCur, Number(b.fx_rate))}
+              {b.fx_source === 'manual' ? ' (rate entered by hand)' : ''}
+            </span>
+            <span>{formatMoney(Number(b.fx_total_cents), fxCur)}</span>
+          </li>
+        )}
+      </ul>
+    </article>
+  );
+  const owesCard = (
+    <section className="z-card owes" aria-label="People on this bill">
+      <h2 className="card-title">{b.split_mode === 'even' ? 'Split evenly' : 'Who owes what'}</h2>
+      <ul className="plain-list">
+        {bill.participants.map((p) => {
+          const payer = p.id === b.payer_participant_id;
+          const canToggle = !payer && (bill.isOwner || (p.isMe && p.invite_status === 'accepted'));
+          return (
+            <li key={p.id} className="owe-row">
+              <Avatar name={p.display_name} colourIndex={p.colour_index} size={30} src={p.avatarUrl} />
+              <span className="owe-text">
+                <strong>
+                  {p.display_name}
+                  {p.isMe ? ' (you)' : ''} <span className="amt">{owed(p)}</span>
+                </strong>
+                <span className="z-muted small">
+                  {payer ? 'Paid the bill' : (STATUS[p.invite_status] ?? (bill.isOwner ? 'Name only' : ''))}
+                  {bill.isOwner && !p.isLinked && !payer && p.invite_status === 'none' && (
+                    <>
+                      {' · '}
+                      <button type="button" className="link-btn" onClick={() => setLinking(p.id)}>
+                        Link Zeno account
+                      </button>
+                    </>
+                  )}
+                </span>
+              </span>
+              {canToggle ? (
+                <button
+                  type="button"
+                  className={`paid-btn ${p.paid_at ? 'is-paid' : ''}`}
+                  aria-pressed={!!p.paid_at}
+                  aria-label={`${p.display_name} ${p.paid_at ? 'has paid' : 'has not paid yet'}`}
+                  onClick={() => act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: !p.paid_at }))}
+                >
+                  {p.paid_at ? 'Paid' : 'Mark paid'}
+                </button>
+              ) : (
+                !payer && p.paid_at && <span className="z-chip z-chip--good">Paid</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+  const sheets = (
+    <>
+      <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Delete this bill?">
+        <div className="z-stack">
+          <p>It’s removed for everyone on it, including people who accepted it. This can’t be undone.</p>
+          <div className="btn-pair">
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--ghost"
+              onClick={() => setConfirmDelete(false)}
+            >
+              Keep it
+            </button>
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--danger"
+              onClick={async () => {
+                try {
+                  await api.del(`/v1/bills/${b.id}`);
+                  navigate(back, { replace: true });
+                } catch (e) {
+                  setConfirmDelete(false);
+                  setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
+                }
+              }}
+            >
+              Delete bill
+            </button>
+          </div>
+        </div>
+      </Sheet>
+
+      <LinkSheet billId={b.id} participantId={linking} onClose={() => setLinking(null)} onDone={load} />
+    </>
+  );
+
+  if (desktop)
+    return (
+      <DeskPage
+        crumbs={[
+          bill.isOwner ? { label: 'Receipts', to: '/receipts' } : { label: 'Splits', to: '/splits' },
+          { label: b.merchant ?? 'Receipt' },
+        ]}
+        title={b.merchant ?? 'Receipt'}
+        sub={[
+          formatDate(b.receipt_date ?? b.created_at, {
+            weekday: 'short',
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+          }),
+          b.receipt_time ? b.receipt_time.slice(0, 5) : null,
+          b.category,
+          `${bill.participants.length} ${bill.participants.length === 1 ? 'person' : 'people'}`,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        actions={
+          bill.isOwner ? (
+            <>
+              <button type="button" className="z-btn z-btn--ghost" onClick={() => setConfirmDelete(true)}>
+                Delete
+              </button>
+              <button type="button" className="z-btn z-btn--soft" onClick={() => edit('/check')}>
+                <Icon name="pencil" size={18} /> Edit
+              </button>
+              <button type="button" className="z-btn" onClick={() => edit('/share')}>
+                <Icon name="share" size={18} /> Share again
+              </button>
+            </>
+          ) : me?.invite_status === 'accepted' ? (
+            <button
+              type="button"
+              className="z-btn z-btn--ghost"
+              onClick={() =>
+                act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'leave' })).then(() =>
+                  navigate('/splits'),
+                )
+              }
+            >
+              Leave this bill
+            </button>
+          ) : undefined
+        }
+      >
+        {warnings.map((w) => (
+          <p key={w} className="z-note z-note--warn small">
+            {w}
+          </p>
+        ))}
+        {error && <SectionError message={error} onRetry={load} />}
+        <div className="bill-grid">
+          <div className="bill-paper">{receiptCard}</div>
+          <div className="bill-side">
+            {inviteCard}
+            {owesCard}
+            <p className="z-card z-muted small">
+              {b.split_mode === 'even'
+                ? 'Everyone pays the same share. Any leftover cent goes to whoever paid.'
+                : 'Discounts, service charge and tax are shared in proportion to each person’s items.'}
+              {!bill.isOwner && ' The person who scanned it owns it; if they edit it, your share updates.'}
+            </p>
+          </div>
+        </div>
+        {sheets}
+      </DeskPage>
+    );
+
   return (
     <div className="screen">
       <FlowHeader
@@ -116,134 +375,11 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
         ))}
         <ErrorNote message={error} />
 
-        {me && !bill.isOwner && me.invite_status === 'pending' && (
-          <section className="z-card invite-card">
-            <p>
-              You were added to this bill. Your share is <strong>{owed(me)}</strong>
-              {fxCur ? ` (${formatMoney(Number(me.share_cents), cur)} on the receipt)` : ''}.
-            </p>
-            <div className="two-col">
-              <button
-                type="button"
-                className="z-btn z-btn--ghost"
-                onClick={() =>
-                  act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'decline' })).then(() =>
-                    navigate('/history'),
-                  )
-                }
-              >
-                Not me
-              </button>
-              <button
-                type="button"
-                className="z-btn"
-                onClick={() => act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'accept' }))}
-              >
-                Accept
-              </button>
-            </div>
-          </section>
-        )}
+        {inviteCard}
 
-        <article className="z-paper receipt" aria-label="Receipt">
-          <p className="receipt-merchant">{(b.merchant ?? 'Receipt').toUpperCase()}</p>
-          <p className="receipt-date">
-            {formatDate(b.receipt_date ?? b.created_at, {
-              weekday: 'short',
-              day: 'numeric',
-              month: 'short',
-              year: 'numeric',
-            })}
-            {b.receipt_time ? ` · ${b.receipt_time.slice(0, 5)}` : ''}
-            {b.category ? ` · ${b.category}` : ''}
-          </p>
-          <ul className="plain-list receipt-lines">
-            {bill.items.map((it) => (
-              <li key={it.id}>
-                <span>
-                  {it.qty > 1 ? `${it.qty} ` : ''}
-                  {it.name}
-                  {b.split_mode === 'items' && <span className="receipt-who">{whoHad(it.id)}</span>}
-                </span>
-                <span>{formatMoney(Number(it.total_cents), cur, { symbol: false })}</span>
-              </li>
-            ))}
-          </ul>
-          <ul className="plain-list receipt-lines receipt-sub">
-            <li>
-              <span>Subtotal</span>
-              <span>{formatMoney(itemsTotal, cur, { symbol: false })}</span>
-            </li>
-            {b.adjustments.map((a, i) => (
-              <li key={i}>
-                <span>{a.label}</span>
-                <span>{formatMoney(Number(a.amountCents), cur, { symbol: false })}</span>
-              </li>
-            ))}
-            <li className="receipt-total">
-              <span>TOTAL</span>
-              <span>{formatMoney(Number(b.total_cents), cur)}</span>
-            </li>
-            {fxCur && b.fx_rate != null && (
-              <li className="receipt-conv">
-                <span>
-                  In {fxCur} at {formatRate(cur, fxCur, Number(b.fx_rate))}
-                  {b.fx_source === 'manual' ? ' (rate entered by hand)' : ''}
-                </span>
-                <span>{formatMoney(Number(b.fx_total_cents), fxCur)}</span>
-              </li>
-            )}
-          </ul>
-        </article>
+        {receiptCard}
 
-        <section className="z-card owes" aria-label="People on this bill">
-          <h2 className="card-title">{b.split_mode === 'even' ? 'Split evenly' : 'Who owes what'}</h2>
-          <ul className="plain-list">
-            {bill.participants.map((p) => {
-              const payer = p.id === b.payer_participant_id;
-              const canToggle = !payer && (bill.isOwner || (p.isMe && p.invite_status === 'accepted'));
-              return (
-                <li key={p.id} className="owe-row">
-                  <Avatar name={p.display_name} colourIndex={p.colour_index} size={30} src={p.avatarUrl} />
-                  <span className="owe-text">
-                    <strong>
-                      {p.display_name}
-                      {p.isMe ? ' (you)' : ''} <span className="amt">{owed(p)}</span>
-                    </strong>
-                    <span className="z-muted small">
-                      {payer
-                        ? 'Paid the bill'
-                        : (STATUS[p.invite_status] ?? (bill.isOwner ? 'Name only' : ''))}
-                      {bill.isOwner && !p.isLinked && !payer && p.invite_status === 'none' && (
-                        <>
-                          {' · '}
-                          <button type="button" className="link-btn" onClick={() => setLinking(p.id)}>
-                            Link Zeno account
-                          </button>
-                        </>
-                      )}
-                    </span>
-                  </span>
-                  {canToggle ? (
-                    <button
-                      type="button"
-                      className={`paid-btn ${p.paid_at ? 'is-paid' : ''}`}
-                      aria-pressed={!!p.paid_at}
-                      aria-label={`${p.display_name} ${p.paid_at ? 'has paid' : 'has not paid yet'}`}
-                      onClick={() =>
-                        act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: !p.paid_at }))
-                      }
-                    >
-                      {p.paid_at ? 'Paid' : 'Mark paid'}
-                    </button>
-                  ) : (
-                    !payer && p.paid_at && <span className="z-chip z-chip--good">Paid</span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+        {owesCard}
 
         {bill.isOwner ? (
           <div className="z-stack">
@@ -283,37 +419,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
         )}
       </main>
 
-      <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Delete this bill?">
-        <div className="z-stack">
-          <p>It’s removed for everyone on it, including people who accepted it. This can’t be undone.</p>
-          <div className="btn-pair">
-            <button
-              type="button"
-              className="z-btn z-btn--block z-btn--ghost"
-              onClick={() => setConfirmDelete(false)}
-            >
-              Keep it
-            </button>
-            <button
-              type="button"
-              className="z-btn z-btn--block z-btn--danger"
-              onClick={async () => {
-                try {
-                  await api.del(`/v1/bills/${b.id}`);
-                  navigate(back, { replace: true });
-                } catch (e) {
-                  setConfirmDelete(false);
-                  setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
-                }
-              }}
-            >
-              Delete bill
-            </button>
-          </div>
-        </div>
-      </Sheet>
-
-      <LinkSheet billId={b.id} participantId={linking} onClose={() => setLinking(null)} onDone={load} />
+      {sheets}
     </div>
   );
 }

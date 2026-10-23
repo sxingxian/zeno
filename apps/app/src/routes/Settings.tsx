@@ -168,7 +168,7 @@ export function SettingsHome() {
               to="/settings/data"
               icon="key"
               title="Your data and privacy"
-              sub="Download, requests, delete account"
+              sub="Download, ad choices, delete account"
             />
           )}
         </ul>

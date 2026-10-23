@@ -3,6 +3,7 @@ import { personColour, personColourVar } from '@zeno/tokens';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from './Icon';
+import { useDeskTop, useInDesk } from './desk';
 
 export function initialOf(name: string): string {
   return (name.trim()[0] ?? '?').toUpperCase();
@@ -79,6 +80,16 @@ export function FlowHeader({
   action?: ReactNode;
 }) {
   const navigate = useNavigate();
+  const desk = useInDesk();
+  if (desk)
+    return (
+      <DeskFlowHead
+        title={title}
+        step={step}
+        action={action}
+        onBack={() => (onBack ? onBack() : backTo ? navigate(backTo) : navigate(-1))}
+      />
+    );
   return (
     <header className="flow-header">
       <div className="z-between">
@@ -94,6 +105,35 @@ export function FlowHeader({
         {action ?? <span style={{ width: 44 }} />}
       </div>
       {step != null && <Steps step={step} />}
+    </header>
+  );
+}
+
+/** Desktop form of the flow header: breadcrumb and steps in the top bar, the standard page header below. */
+function DeskFlowHead({
+  title,
+  step,
+  action,
+  onBack,
+}: {
+  title: string;
+  step?: number;
+  action?: ReactNode;
+  onBack: () => void;
+}) {
+  useDeskTop(
+    [{ label: 'Receipts', to: '/receipts' }, { label: title }],
+    step != null ? <Steps step={step} /> : undefined,
+  );
+  return (
+    <header className="desk-head desk-flow-head">
+      <div className="desk-head-text">
+        <button type="button" className="desk-back" onClick={onBack}>
+          <Icon name="back" size={16} /> Back
+        </button>
+        <h1 className="z-display desk-title">{title}</h1>
+      </div>
+      {action && <div className="desk-actions">{action}</div>}
     </header>
   );
 }
@@ -122,6 +162,9 @@ export function SubHeader({
   back?: string;
   backLabel?: string;
 }) {
+  const desk = useInDesk();
+  // On desktop the account section list and breadcrumb replace "‹ Settings".
+  if (desk) return <h2 className="acc-title">{title}</h2>;
   return (
     <header className="sub-header">
       <Link to={back} className="sub-back">
@@ -203,8 +246,10 @@ export function Sheet({
 
 export function TabBar() {
   const { pathname } = useLocation();
+  const desk = useInDesk();
   // The glass lens under the current tab (iOS only; hidden elsewhere by CSS).
   const at = pathname.startsWith('/history') ? 0 : pathname.startsWith('/settings') ? 2 : -1;
+  if (desk) return null; // the desktop sidebar is the navigation
   return (
     <nav className="tabbar" aria-label="Main">
       <span

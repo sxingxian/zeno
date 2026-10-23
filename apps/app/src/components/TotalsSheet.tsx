@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useInDesk } from './desk';
 
 /**
  * The live totals on the Split screen. It rests showing at most three shares
@@ -6,6 +7,18 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
  * dragged back down. Only the handle drags, so the list itself still scrolls.
  */
 export function TotalsSheet({ count, children }: { count: number; children: ReactNode }) {
+  // On desktop the totals sit in a fixed side panel instead.
+  if (useInDesk())
+    return (
+      <aside className="z-card totals-panel" aria-label="Live totals">
+        <h2 className="card-title">Everyone’s share</h2>
+        {children}
+      </aside>
+    );
+  return <TotalsSheetMobile count={count}>{children}</TotalsSheetMobile>;
+}
+
+function TotalsSheetMobile({ count, children }: { count: number; children: ReactNode }) {
   const sheet = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
   const [height, setHeight] = useState<number | null>(null); // inline height while dragging / animating

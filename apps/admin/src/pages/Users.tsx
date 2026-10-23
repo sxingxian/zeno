@@ -270,10 +270,12 @@ export function UsersPage() {
             <p className="detail-empty">Choose an account to see its plan and actions.</p>
           ) : (
             <>
-              <h2 className="detail-title">{current.email ?? 'No email'}</h2>
-              <p className="tiny z-muted">
-                {current.id} · joined {fmtDate(current.createdAt)}
-              </p>
+              <div>
+                <h2 className="detail-title">{current.email ?? 'No email'}</h2>
+                <p className="tiny z-muted">
+                  {current.id} · joined {fmtDate(current.createdAt)}
+                </p>
+              </div>
               <dl className="kv">
                 <dt>Plan</dt>
                 <dd>{cp.lifetime ? 'Plus, lifetime' : cp.paid ? 'Plus' : 'Free'}</dd>

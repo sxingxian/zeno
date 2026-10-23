@@ -571,10 +571,17 @@ body {
   border-color: var(--z-line);
 }
 
-/* Detail panel (users, PDPA) */
+/* Detail panel (users, PDPA): every block separated by the same gap */
 .detail {
   position: sticky;
   top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.detail > * {
+  margin-top: 0;
+  margin-bottom: 0;
 }
 .detail-title {
   margin: 0;
@@ -599,7 +606,9 @@ body {
 .detail-actions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--z-line);
 }
 .detail-empty {
   min-height: 160px;

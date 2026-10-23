@@ -56,7 +56,7 @@ export function Split() {
   }
 
   return (
-    <div className="screen">
+    <div className="screen split-screen">
       <FlowHeader
         title={draft.mode === 'even' ? 'Split equally' : 'Who had what?'}
         step={2}
