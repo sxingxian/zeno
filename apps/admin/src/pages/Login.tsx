@@ -282,15 +282,33 @@ export function Accept() {
   );
 }
 
-/** Plain-language cause for each failure the staff check can hit. */
+/** Plain-language cause for each failure the staff check can hit, naming the setting to fix. */
+const CHECK = 'Open zenoapi.midnightpoetry.studio/v1/health/config to see which setting is off.';
 function problemText(p: Problem): string {
-  if (p.code === 'network')
-    return 'The Zeno API didn’t answer. Check that the zeno-api Worker is deployed at zenoapi.midnightpoetry.studio and that its ADMIN_ORIGIN is https://zeno.midnightpoetry.studio.';
-  if (p.code === 'invalid_token' || p.code === 'missing_token')
-    return 'The API couldn’t verify your sign-in. Check the API’s SUPABASE_URL matches this Supabase project, then sign out and in again.';
-  if (p.code === 'staff_check_failed')
-    return 'The API couldn’t read the staff list. Check the API’s SUPABASE_SERVICE_ROLE_KEY is this project’s secret key.';
-  if (p.code === 'rate_limited' || p.status === 429) return 'Too many tries. Wait a minute, then try again.';
-  if (p.code === 'mfa_required') return 'Your authenticator code is needed. Sign out and sign in again.';
-  return 'Something went wrong on the server. Try again in a moment.';
+  switch (p.code) {
+    case 'network':
+      return 'The Zeno API didn’t answer. Check the zeno-api Worker is deployed at zenoapi.midnightpoetry.studio and its ADMIN_ORIGIN is https://zeno.midnightpoetry.studio.';
+    case 'jwt_secret_needed':
+      return `This Supabase project signs sign-ins with its legacy JWT secret. Add it to the zeno-api Worker as the secret SUPABASE_JWT_SECRET (Supabase → Project Settings → JWT Keys → Legacy JWT Secret), then sign in again.`;
+    case 'jwt_secret_mismatch':
+      return `The API’s SUPABASE_JWT_SECRET isn’t this project’s legacy JWT secret. Copy it again from Supabase → Project Settings → JWT Keys, then sign in again.`;
+    case 'token_wrong_project':
+      return `Your sign-in is from a different Supabase project than the API’s SUPABASE_URL. Make SUPABASE_URL on the zeno-api Worker the same https://<ref>.supabase.co as the admin build’s VITE_SUPABASE_URL. ${CHECK}`;
+    case 'jwks_unavailable':
+    case 'jwks_no_matching_key':
+      return `The API couldn’t load this project’s signing keys. Check SUPABASE_URL on the zeno-api Worker. ${CHECK}`;
+    case 'token_expired':
+      return 'Your sign-in expired. Sign out and sign in again.';
+    case 'invalid_token':
+    case 'missing_token':
+      return `The API couldn’t verify your sign-in. ${CHECK}`;
+    case 'staff_check_failed':
+      return `The API couldn’t read the staff list. Check SUPABASE_SERVICE_ROLE_KEY on the zeno-api Worker is this project’s secret key. ${CHECK}`;
+    case 'mfa_required':
+      return 'Your authenticator code is needed. Sign out and sign in again.';
+    default:
+      return p.status === 429
+        ? 'Too many tries. Wait a minute, then try again.'
+        : 'Something went wrong on the server. Try again in a moment.';
+  }
 }

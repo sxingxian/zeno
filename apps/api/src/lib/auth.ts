@@ -1,13 +1,13 @@
 import type { MiddlewareHandler } from 'hono';
-import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify, type JWTPayload } from 'jose';
+import { createRemoteJWKSet, decodeProtectedHeader, errors, jwtVerify, type JWTPayload } from 'jose';
 import type { AppEnv, AuthUser, Env } from '../env';
 import { ApiError, forbidden, unauthorized } from './http';
-import { serviceClient, userClient } from './supabase';
+import { serviceClient, supabaseOrigin, userClient } from './supabase';
 
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
-function jwks(env: Env) {
-  const url = `${env.SUPABASE_URL}/auth/v1/.well-known/jwks.json`;
+export function jwks(env: Env) {
+  const url = `${supabaseOrigin(env)}/auth/v1/.well-known/jwks.json`;
   let set = jwksCache.get(url);
   if (!set) {
     set = createRemoteJWKSet(new URL(url), { cooldownDuration: 30_000, cacheMaxAge: 600_000 });
@@ -23,24 +23,37 @@ interface SupabaseClaims extends JWTPayload {
   is_anonymous?: boolean;
 }
 
+/**
+ * Why a token was refused. Codes name the setting to check; none of them
+ * reveal a secret. A forged or tampered token simply gets "invalid_token".
+ */
+function tokenFailure(e: unknown, alg: string | undefined): string {
+  if (e instanceof Error && e.message === 'jwt_secret_needed') return 'jwt_secret_needed';
+  if (e instanceof errors.JWTExpired) return 'token_expired';
+  if (e instanceof errors.JWTClaimValidationFailed && e.claim === 'iss') return 'token_wrong_project';
+  if (e instanceof errors.JWKSNoMatchingKey) return 'jwks_no_matching_key';
+  if (e instanceof errors.JWKSTimeout || e instanceof errors.JWKSInvalid || e instanceof TypeError)
+    return 'jwks_unavailable';
+  if (e instanceof errors.JWSSignatureVerificationFailed && alg === 'HS256') return 'jwt_secret_mismatch';
+  return 'invalid_token';
+}
+
 export async function verifyAccessToken(env: Env, token: string): Promise<AuthUser> {
-  const options = { issuer: `${env.SUPABASE_URL}/auth/v1`, audience: 'authenticated' };
+  const options = { issuer: `${supabaseOrigin(env)}/auth/v1`, audience: 'authenticated' };
   let payload: SupabaseClaims;
+  let alg: string | undefined;
   try {
     // Pick the check by the token's own algorithm: projects on Supabase's signing keys
     // issue ES256/RS256 tokens (verified with the public JWKS); only legacy projects
     // issue HS256 tokens, which need SUPABASE_JWT_SECRET. A legacy secret left set on a
     // new project therefore can't lock everyone out.
-    const { alg } = decodeProtectedHeader(token);
+    ({ alg } = decodeProtectedHeader(token));
     if (alg === 'HS256') {
-      if (!env.SUPABASE_JWT_SECRET) throw new Error('hs256_without_secret');
+      if (!env.SUPABASE_JWT_SECRET) throw new Error('jwt_secret_needed');
       ({ payload } = await jwtVerify<SupabaseClaims>(
         token,
-        new TextEncoder().encode(env.SUPABASE_JWT_SECRET),
-        {
-          ...options,
-          algorithms: ['HS256'],
-        },
+        new TextEncoder().encode(env.SUPABASE_JWT_SECRET.trim()),
+        { ...options, algorithms: ['HS256'] },
       ));
     } else {
       ({ payload } = await jwtVerify<SupabaseClaims>(token, jwks(env), {
@@ -48,8 +61,8 @@ export async function verifyAccessToken(env: Env, token: string): Promise<AuthUs
         algorithms: ['ES256', 'RS256'],
       }));
     }
-  } catch {
-    throw unauthorized('invalid_token');
+  } catch (e) {
+    throw unauthorized(tokenFailure(e, alg));
   }
   if (!payload.sub || payload.role !== 'authenticated') throw unauthorized('invalid_token');
   return {

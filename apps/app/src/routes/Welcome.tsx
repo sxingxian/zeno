@@ -18,7 +18,7 @@ export function Welcome() {
   const plans = usePublicPlans();
   const { element, getToken } = useTurnstile(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; code: string } | null>(null);
 
   if (ready && session) return <Navigate to="/history" replace />;
 
@@ -38,11 +38,7 @@ export function Welcome() {
       await startGuest(token || undefined);
       navigate('/scan');
     } catch (e) {
-      setError(
-        errorMessage(
-          e instanceof Error && e.message.includes('captcha') ? 'challenge_failed' : 'request_failed',
-        ),
-      );
+      setError(guestError(e));
     } finally {
       setBusy(false);
     }
@@ -90,7 +86,8 @@ export function Welcome() {
         </button>
         <p className="welcome-sub">{allowance} · bills stay on this phone</p>
         {element}
-        <ErrorNote message={error} />
+        <ErrorNote message={error?.text ?? null} />
+        {error && <p className="welcome-sub">Error code: {error.code}</p>}
         <div className="divider">
           <span>OR KEEP YOUR HISTORY</span>
         </div>
@@ -116,4 +113,28 @@ export function Welcome() {
       </div>
     </div>
   );
+}
+
+/**
+ * Why guest mode didn't start. The code is shown under the message so the
+ * owner can match it to a setting (see docs/deployment.md, Supabase).
+ */
+function guestError(e: unknown): { text: string; code: string } {
+  const err = (e ?? {}) as { code?: string; status?: number; message?: string; name?: string };
+  const msg = err.message ?? '';
+  if (msg === 'challenge_failed' || /captcha/i.test(msg) || err.code === 'captcha_failed')
+    return {
+      text: 'The quick security check didn’t go through. Refresh the page and try again.',
+      code: err.code ?? (msg === 'challenge_failed' ? 'turnstile_failed' : 'captcha_failed'),
+    };
+  if (err.code === 'anonymous_provider_disabled' || /anonymous sign-ins are disabled/i.test(msg))
+    return {
+      text: 'Guest mode is switched off right now. Create a free account to start scanning.',
+      code: 'anonymous_provider_disabled',
+    };
+  if (err.status === 429 || /rate limit/i.test(msg))
+    return { text: errorMessage('rate_limited'), code: err.code ?? 'rate_limited' };
+  if (err.name === 'AuthRetryableFetchError' || e instanceof TypeError)
+    return { text: errorMessage('network'), code: 'network' };
+  return { text: errorMessage('request_failed'), code: err.code ?? (msg.slice(0, 60) || 'unknown') };
 }

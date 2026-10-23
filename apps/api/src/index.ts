@@ -10,7 +10,7 @@ import { hmacHex } from './lib/crypto';
 import { ApiError } from './lib/http';
 import { burst, clientIp } from './lib/limits';
 import { loadPrices, publicPrices } from './lib/pricing';
-import { serviceClient } from './lib/supabase';
+import { serviceClient, supabaseOrigin } from './lib/supabase';
 import { adminRoutes } from './routes/admin';
 import { billingRoutes, stripeWebhook } from './routes/billing';
 import { billRoutes, participantRoutes } from './routes/bills';
@@ -58,6 +58,64 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
   });
 
   app.get('/v1/health', (c) => c.json({ ok: true }));
+
+  /**
+   * Settings self-check for the owner (open it in a browser after deploying).
+   * Yes/no answers only; no keys, secrets or user data.
+   */
+  app.get('/v1/health/config', burst('API_BURST'), async (c) => {
+    const env = c.env;
+    const origin = supabaseOrigin(env);
+    c.header('Cache-Control', 'no-store');
+    const check = async <T>(fn: () => Promise<T>): Promise<T | null> => {
+      try {
+        return await fn();
+      } catch {
+        return null;
+      }
+    };
+    const [keys, settings, service] = await Promise.all([
+      check(async () => {
+        const r = await fetch(`${origin}/auth/v1/.well-known/jwks.json`);
+        if (!r.ok) return null;
+        const body = (await r.json()) as { keys?: { alg?: string }[] };
+        return (body.keys ?? []).map((k) => k.alg ?? '?');
+      }),
+      check(async () => {
+        const r = await fetch(`${origin}/auth/v1/settings`, {
+          headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY.trim() },
+        });
+        if (!r.ok) return { ok: false, status: r.status } as const;
+        const body = (await r.json()) as { external?: { anonymous_users?: boolean; email?: boolean } };
+        return {
+          ok: true,
+          anonymous: !!body.external?.anonymous_users,
+          email: !!body.external?.email,
+        } as const;
+      }),
+      check(async () => {
+        const { error } = await serviceClient(env).from('app_settings').select('key').limit(1);
+        return !error;
+      }),
+    ]);
+    const signingKeys = keys ?? [];
+    return c.json({
+      supabaseUrl: origin,
+      supabaseUrlNeededCleanup: origin !== env.SUPABASE_URL,
+      publishableKeyWorks: settings?.ok === true,
+      serviceRoleKeyWorks: service === true,
+      anonymousSignInsOn: settings?.ok ? settings.anonymous : null,
+      emailSignInsOn: settings?.ok ? settings.email : null,
+      signingKeys: signingKeys.length ? signingKeys : 'none published (project uses the legacy JWT secret)',
+      legacyJwtSecretSet: !!env.SUPABASE_JWT_SECRET,
+      tokenCheck:
+        signingKeys.length > 0
+          ? 'signing keys (JWKS)'
+          : env.SUPABASE_JWT_SECRET
+            ? 'legacy JWT secret'
+            : 'NOT POSSIBLE: set SUPABASE_JWT_SECRET (Supabase → Settings → JWT Keys → Legacy JWT secret)',
+    });
+  });
 
   /**
    * Public: Plus prices and the web app's scan allowances, so the landing page

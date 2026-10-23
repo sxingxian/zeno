@@ -227,6 +227,41 @@ describe('http layer', () => {
       ctx,
     );
     expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ error: 'jwt_secret_needed' });
+  });
+
+  it('names the setting when a token is refused, and tolerates a trailing slash in SUPABASE_URL', async () => {
+    const t = await token();
+    const ask = (over: Partial<Env>) =>
+      createApp().request('/v1/admin/status', { headers: { Authorization: `Bearer ${t}` } }, env(over), ctx);
+    routes['GET /rest/v1/admin_roles'] = () => null;
+    expect((await ask({ SUPABASE_URL: `${SUPABASE_URL}/` })).status).toBe(200);
+    expect((await ask({ SUPABASE_URL: `${SUPABASE_URL}/rest/v1/` })).status).toBe(200);
+    const wrongProject = await ask({ SUPABASE_URL: 'https://otherproject.supabase.co' });
+    expect(await wrongProject.json()).toMatchObject({ error: 'token_wrong_project' });
+    const wrongSecret = await ask({ SUPABASE_JWT_SECRET: 'a-different-secret-a-different-secret!' });
+    expect(await wrongSecret.json()).toMatchObject({ error: 'jwt_secret_mismatch' });
+  });
+
+  it('reports settings in the self-check without revealing them', async () => {
+    routes['GET /auth/v1/.well-known/jwks.json'] = () => ({ keys: [] });
+    routes['GET /auth/v1/settings'] = () => ({ external: { anonymous_users: false, email: true } });
+    routes['GET /rest/v1/app_settings'] = () => [];
+    const res = await createApp().request(
+      '/v1/health/config',
+      {},
+      env({ SUPABASE_JWT_SECRET: undefined }),
+      ctx,
+    );
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      publishableKeyWorks: true,
+      serviceRoleKeyWorks: true,
+      anonymousSignInsOn: false,
+      legacyJwtSecretSet: false,
+    });
+    expect(String(body.tokenCheck)).toMatch(/NOT POSSIBLE/);
+    expect(JSON.stringify(body)).not.toMatch(/sk|pk/);
   });
 
   it('staff check: staff, not staff, and a failed lookup (never reported as "not staff")', async () => {

@@ -222,3 +222,26 @@ bash supabase/tests/run.sh                             # database tests on a thr
 ```
 
 Local emails (codes) appear in the mail viewer at http://127.0.0.1:54324.
+
+## Troubleshooting
+
+**Settings self-check.** Open `https://zenoapi.midnightpoetry.studio/v1/health/config` in a browser. It answers yes/no only (no keys or secrets):
+
+| Field                        | If it's wrong                                                                                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `supabaseUrl`                | Must be `https://<project-ref>.supabase.co`, the same project as the apps' `VITE_SUPABASE_URL`.                                                              |
+| `publishableKeyWorks: false` | `SUPABASE_PUBLISHABLE_KEY` on the zeno-api Worker isn't this project's publishable key.                                                                      |
+| `serviceRoleKeyWorks: false` | `SUPABASE_SERVICE_ROLE_KEY` isn't this project's secret key.                                                                                                 |
+| `tokenCheck: NOT POSSIBLE…`  | The project signs with its legacy JWT secret: add `SUPABASE_JWT_SECRET` (Supabase → Project Settings → JWT Keys → Legacy JWT Secret) to the zeno-api Worker. |
+| `anonymousSignInsOn: false`  | Guests can't start: Supabase → Authentication → Sign In / Providers → **Allow anonymous sign-ins**.                                                          |
+
+**Error codes shown in the admin portal or on the app's welcome screen:**
+
+- `jwt_secret_needed` / `jwt_secret_mismatch`: set or re-copy `SUPABASE_JWT_SECRET` on the zeno-api Worker.
+- `token_wrong_project`: `SUPABASE_URL` on the zeno-api Worker is a different project from the one people sign in to.
+- `jwks_unavailable`: the API can't reach `SUPABASE_URL`; check it's spelled correctly.
+- `staff_check_failed`: `SUPABASE_SERVICE_ROLE_KEY` is wrong.
+- `anonymous_provider_disabled` (Start as a guest): turn on anonymous sign-ins (above).
+- `turnstile_failed` / `captcha_failed` (Start as a guest): in Cloudflare → Turnstile, the widget's hostnames must include `zenoapp.midnightpoetry.studio` and `zeno.midnightpoetry.studio`; the app's `VITE_TURNSTILE_SITE_KEY` and Supabase's Bot protection secret must come from that same widget.
+
+After changing a Worker secret or variable, Cloudflare uses it on the next request; after changing a `VITE_` build variable, re-run that Worker's build.
