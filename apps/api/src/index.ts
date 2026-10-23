@@ -243,9 +243,9 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
 /** Worker settings a request needs. Scans also need Workers AI. */
 export function missingSettings(env: Env, path: string): string[] {
   const has = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
-  const missing = (['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY'] as const).filter(
-    (k) => !has(env[k]),
-  );
+  const missing: string[] = (
+    ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY'] as const
+  ).filter((k) => !has(env[k]));
   if (path === '/v1/scans' || path === '/v1/scans/') {
     if (!env.AI) missing.push('AI (Workers AI binding)');
     if (!has(env.OCR_MODEL)) missing.push('OCR_MODEL');
