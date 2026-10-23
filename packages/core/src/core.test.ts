@@ -110,3 +110,31 @@ describe('tax names', () => {
     expect(receiptTaxName(null, 'DE')).toBe('VAT');
   });
 });
+
+describe('currency conversion', () => {
+  it('converts between currencies with different minor units', async () => {
+    const { convertCents } = await import('./fx');
+    expect(convertCents(10000, 'JPY', 'SGD', 0.0092)).toBe(9200); // ¥10,000 → S$92.00
+    expect(convertCents(9200, 'SGD', 'JPY', 108.7)).toBe(10000); // S$92 → ¥10,000
+    expect(convertCents(1005, 'SGD', 'MYR', 3.5)).toBe(3518); // 35.175 → 35.18 (half up)
+  });
+  it('keeps converted shares adding up to the converted total', async () => {
+    const { convertShares } = await import('./fx');
+    const shares = [3333, 3333, 3334];
+    const out = convertShares(shares, 10000, 'SGD', 'JPY', 113.37);
+    expect(out.totalCents).toBe(11337);
+    expect(out.shares.reduce((a, b) => a + b, 0)).toBe(11337);
+    const odd = convertShares([101, 101, 101, 97], 400, 'USD', 'SGD', 1.3337);
+    expect(odd.shares.reduce((a, b) => a + b, 0)).toBe(odd.totalCents);
+    for (let i = 0; i < 4; i++)
+      expect(Math.abs(odd.shares[i]! - [101, 101, 101, 97][i]! * 1.3337)).toBeLessThan(1);
+  });
+  it('picks a currency for a country and formats rates', async () => {
+    const { currencyForCountry, formatRate } = await import('./fx');
+    expect(currencyForCountry('sg')).toBe('SGD');
+    expect(currencyForCountry('DE')).toBe('EUR');
+    expect(currencyForCountry('ZZ')).toBeNull();
+    expect(formatRate('JPY', 'SGD', 0.009234)).toBe('1 JPY = 0.009234 SGD');
+    expect(formatRate('SGD', 'JPY', 108.2954)).toBe('1 SGD = 108.30 JPY');
+  });
+});

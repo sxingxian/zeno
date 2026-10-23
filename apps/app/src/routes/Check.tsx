@@ -2,6 +2,7 @@ import type { Adjustment, AdjustmentKind, ParsedReceipt, ReceiptItem } from '@ze
 import { checkArithmetic, currencySymbol, formatMoney, LIMITS, sum } from '@zeno/core';
 import { DateField, TimeField, todayIso } from '@zeno/ui';
 import { useReceiptTax } from '../lib/tax';
+import { CurrencyCard } from '../components/CurrencyCard';
 import { useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
@@ -170,6 +171,8 @@ export function Check() {
             </select>
           </p>
         </section>
+
+        <CurrencyCard draft={draft} update={update} />
 
         {flaggedCount > 0 && (
           <p className="z-note z-note--warn note-icon" role="status">

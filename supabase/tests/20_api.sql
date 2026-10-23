@@ -111,4 +111,32 @@ do $$ begin
 exception when check_violation then raise notice 'ok - lifetime always means the paid tier';
 end $$;
 
+
+-- Currency conversion: a JPY receipt settled in SGD keeps both
+create temp table fxb (id uuid);
+insert into fxb select public.save_bill('00000000-0000-0000-0000-00000000000a', '{
+  "merchant": "Ichiran", "currency": "JPY", "totalCents": 10000, "splitMode": "even",
+  "fx": {"currency": "SGD", "rate": 0.0092, "date": "2026-10-23", "source": "reference", "totalCents": 9200},
+  "items": [{"position": 0, "name": "Ramen", "qty": 2, "totalCents": 10000}],
+  "participants": [
+    {"position": 0, "name": "Alicia", "isOwner": true, "isPayer": true, "shareCents": 5000, "itemsCents": 0, "adjustmentsCents": 0, "fxShareCents": 4600},
+    {"position": 1, "name": "Ben", "shareCents": 5000, "itemsCents": 0, "adjustmentsCents": 0, "fxShareCents": 4600}
+  ],
+  "allocations": []
+}'::jsonb);
+select pg_temp.ok((select fx_currency = 'SGD' and fx_rate = 0.0092 and fx_total_cents = 9200 and fx_source = 'reference'
+  from public.bills where id = (select id from fxb)), 'conversion saved with the bill');
+select pg_temp.ok((select sum(fx_share_cents) from public.bill_participants where bill_id = (select id from fxb)) = 9200,
+  'converted shares saved');
+do $$ begin
+  update public.bills set fx_currency = 'JPY' where id = (select id from fxb);
+  raise exception 'converting to the same currency accepted';
+exception when check_violation then raise notice 'ok - no conversion into the receipt''s own currency';
+end $$;
+do $$ begin
+  update public.bills set fx_rate = null where id = (select id from fxb);
+  raise exception 'half a conversion accepted';
+exception when check_violation then raise notice 'ok - a conversion is all or nothing';
+end $$;
+
 rollback;

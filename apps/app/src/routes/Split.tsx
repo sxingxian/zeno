@@ -8,6 +8,7 @@ import { computeShares, useDraft, type Draft } from '../lib/draft';
 import { useSession } from '../lib/session';
 import type { Person } from '../lib/types';
 import { useReceiptTax } from '../lib/tax';
+import { formatRate } from '@zeno/core';
 
 const MAX_PEOPLE = 30;
 
@@ -21,7 +22,10 @@ export function Split() {
   if (!draft || !result) return <Navigate to="/scan" replace />;
 
   const cur = draft.receipt.currency;
-  const { shares, unassigned } = result;
+  const { shares, unassigned, fx } = result;
+  // Each person's share in the currency the group settles in.
+  const owed = (sh: (typeof shares)[number]) =>
+    fx && sh.convertedCents != null ? formatMoney(sh.convertedCents, fx.to) : formatMoney(sh.shareCents, cur);
   const unassignedCents = unassigned.reduce((s, i) => s + (draft.receipt.items[i]?.totalCents ?? 0), 0);
   const ready = draft.mode === 'even' || unassigned.length === 0;
 
@@ -73,12 +77,12 @@ export function Split() {
                 className="person-chip"
                 style={{ background: tintVar(s.person.colourIndex) }}
                 onClick={() => setEditing(s.index)}
-                aria-label={`${s.person.name}, ${formatMoney(s.shareCents, cur)}. Edit`}
+                aria-label={`${s.person.name}, ${owed(s)}. Edit`}
               >
                 <Avatar name={s.person.name} colourIndex={s.person.colourIndex} size={30} />
                 <span className="person-chip-text">
                   <strong>{s.person.isOwner ? 'You' : s.person.name}</strong>
-                  <span>{formatMoney(s.shareCents, cur)}</span>
+                  <span>{owed(s)}</span>
                 </span>
               </button>
             </li>
@@ -182,7 +186,10 @@ export function Split() {
                   ? ` (${[s.person.isOwner ? 'you' : '', s.index === draft.payerIndex ? 'paid' : ''].filter(Boolean).join(', ')})`
                   : ''}
               </span>
-              <span className="amt strong push">{formatMoney(s.shareCents, cur)}</span>
+              <span className="amt strong push">
+                {owed(s)}
+                {fx && <span className="orig">{formatMoney(s.shareCents, cur)}</span>}
+              </span>
             </li>
           ))}
         </ul>
@@ -194,6 +201,12 @@ export function Split() {
         )}
         <p className="z-muted tiny">
           Total {formatMoney(draft.receipt.totalCents, cur)}
+          {fx && (
+            <>
+              {' '}
+              = {formatMoney(fx.totalCents, fx.to)} at {formatRate(cur, fx.to, fx.rate)}
+            </>
+          )}
           {draft.mode === 'items'
             ? ` · discount, service charge and ${tax} shared in proportion to each person’s items.`
             : ''}

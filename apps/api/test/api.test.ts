@@ -4,6 +4,7 @@ import { createApp } from '../src/index';
 import type { Env } from '../src/env';
 import { buildBillPayload, BillInput } from '../src/routes/bills';
 import { scanRoutes } from '../src/routes/scans';
+import { fetchRate, fxRoutes } from '../src/routes/fx';
 import {
   classifyAiError,
   extractJson,
@@ -133,6 +134,90 @@ describe('bill payload', () => {
   });
 });
 
+describe('currency conversion', () => {
+  const base = {
+    currency: 'JPY',
+    items: [{ name: 'Ramen', qty: 3, totalCents: 10001 }],
+    totalCents: 10001,
+    participants: [{ name: 'Alicia', isOwner: true }, { name: 'Ben' }, { name: 'Chen' }],
+    allocations: [[0, 1, 2]],
+  };
+  it('converts every share so they add up to the converted total', () => {
+    const p = buildBillPayload(
+      BillInput.parse({
+        ...base,
+        fx: { currency: 'SGD', rate: 0.0092, date: '2026-10-23', source: 'reference' },
+      }),
+    );
+    expect(p.fx).toMatchObject({ currency: 'SGD', rate: 0.0092, totalCents: 9201, source: 'reference' });
+    const conv = p.participants.map((x) => x.fxShareCents!);
+    expect(conv.reduce((a, b) => a + b, 0)).toBe(9201);
+    expect(p.participants.map((x) => x.shareCents).reduce((a, b) => a + b, 0)).toBe(10001);
+  });
+  it('refuses converting into the same currency or a silly rate', () => {
+    expect(() =>
+      BillInput.parse({ ...base, fx: { currency: 'JPY', rate: 1, date: null, source: 'manual' } }),
+    ).toThrow();
+    expect(() =>
+      BillInput.parse({ ...base, fx: { currency: 'SGD', rate: 0, date: null, source: 'manual' } }),
+    ).toThrow();
+    expect(buildBillPayload(BillInput.parse(base)).fx).toBeNull();
+  });
+  it('reads the reference rate, and falls back to the market rate', async () => {
+    const real = globalThis.fetch;
+    const urls: string[] = [];
+    globalThis.fetch = (async (u: string) => {
+      urls.push(u);
+      if (u.includes('frankfurter') && u.includes('/VND/'))
+        return new Response('{"status":422,"message":"invalid"}', { status: 422 });
+      if (u.includes('frankfurter'))
+        return Response.json({ date: '2026-10-22', base: 'JPY', quote: 'SGD', rate: 0.0092 });
+      return Response.json({
+        result: 'success',
+        time_last_update_unix: 1792713600,
+        rates: { SGD: 0.0000521 },
+      });
+    }) as typeof fetch;
+    try {
+      expect(await fetchRate('JPY', 'SGD', '2026-10-20')).toEqual({
+        rate: 0.0092,
+        date: '2026-10-22',
+        source: 'reference',
+      });
+      expect(urls[0]).toBe('https://api.frankfurter.dev/v2/rate/JPY/SGD?date=2026-10-20');
+      expect(await fetchRate('VND', 'SGD', null)).toMatchObject({ rate: 0.0000521, source: 'market' });
+      expect(urls.at(-1)).toBe('https://open.er-api.com/v6/latest/VND');
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+  it('serves exchange rates and says when none can be found', async () => {
+    const seen: string[] = [];
+    const app = createApp({
+      fx: fxRoutes(async (from, to, date) => {
+        seen.push(`${from}-${to}-${date}`);
+        return to === 'XXX' ? null : { rate: 0.0092, date: '2026-10-23', source: 'reference' };
+      }),
+    });
+    const t = await token();
+    const get = (q: string) =>
+      app.request(`/v1/fx?${q}`, { headers: { Authorization: `Bearer ${t}` } }, env(), ctx);
+    const ok = await get('from=JPY&to=SGD&date=2026-10-23');
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({
+      from: 'JPY',
+      to: 'SGD',
+      rate: 0.0092,
+      date: '2026-10-23',
+      source: 'reference',
+    });
+    expect(seen).toEqual(['JPY-SGD-2026-10-23']);
+    expect((await get('from=JPY&to=XXX')).status).toBe(503);
+    expect((await get('from=SGD&to=SGD')).status).toBe(400);
+    expect((await get('from=sgd&to=JPY')).status).toBe(400);
+  });
+});
+
 describe('ocr helpers', () => {
   it('sniffs image types by magic bytes', () => {
     expect(sniffImage(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]))).toBe('image/jpeg');
@@ -180,6 +265,8 @@ describe('reports', () => {
         myShareCents: 50,
         paidByMe: false,
         status: 'open',
+        receiptCurrency: 'SGD',
+        receiptShareCents: 50,
       },
     ]);
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`);

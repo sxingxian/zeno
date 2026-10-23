@@ -1,4 +1,4 @@
-import { formatAmount, formatMoney } from '@zeno/core';
+import { formatAmount, formatMoney, formatRate } from '@zeno/core';
 import { personColour, SHARE_IMAGE } from '@zeno/tokens';
 import type { ComputedShare } from './draft';
 
@@ -26,6 +26,15 @@ export interface ShareImageInput {
   title?: string;
   /** What the fee line is called, e.g. "Discount, service & GST". */
   feesLabel?: string;
+  /** Settled in another currency: totals are shown converted, item lines as printed. */
+  fx?: { to: string; rate: number; totalCents: number } | null;
+}
+
+/** A person's share in the currency the group settles in. */
+function owed(input: ShareImageInput, share: ComputedShare): string {
+  return input.fx && share.convertedCents != null
+    ? formatMoney(share.convertedCents, input.fx.to)
+    : formatMoney(share.shareCents, input.currency);
 }
 
 const MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
@@ -241,6 +250,19 @@ function paper(
     ctx.fillStyle = SHARE_IMAGE.muted;
     y += 6 * s + 26 * s;
     put(fit(ctx, sub, inner), x + width / 2, y, 'center');
+    if (input.fx) {
+      y += 30 * s;
+      put(
+        fit(
+          ctx,
+          `Prices in ${cur} · split in ${input.fx.to} at ${formatRate(cur, input.fx.to, input.fx.rate)}`,
+          inner,
+        ),
+        x + width / 2,
+        y,
+        'center',
+      );
+    }
     y += 18 * s;
     if (draw) dashed(ctx, left, right, y);
     y += 18 * s;
@@ -273,7 +295,7 @@ function paper(
     ctx.textBaseline = 'middle';
     ctx.font = `600 ${(story ? 40 : 36) * s}px ${MONO}`;
     ctx.fillStyle = SHARE_IMAGE.ink;
-    const total = formatMoney(share.shareCents, cur);
+    const total = owed(input, share);
     const totalW = ctx.measureText(total).width;
     put(total, bandX + inner - 18 * s, mid, 'right');
     // Name and pill
@@ -345,7 +367,18 @@ function paper(
   put('TOTAL', left + 18 * s, y);
   setSpacing(ctx, 0);
   ctx.font = `600 ${(story ? 44 : 40) * s}px ${MONO}`;
-  put(formatMoney(input.totalCents, cur), right - 18 * s, y, 'right');
+  put(
+    input.fx ? formatMoney(input.fx.totalCents, input.fx.to) : formatMoney(input.totalCents, cur),
+    right - 18 * s,
+    y,
+    'right',
+  );
+  if (input.fx) {
+    y += 30 * s;
+    ctx.font = `400 ${(story ? 22 : 20) * s}px ${MONO}`;
+    ctx.fillStyle = SHARE_IMAGE.muted;
+    put(`${formatMoney(input.totalCents, cur)} on the receipt`, right - 18 * s, y, 'right');
+  }
 
   // Who paid
   y += (story ? 22 : 18) * s + 30 * s;
@@ -518,8 +551,12 @@ export async function renderShareImage(input: ShareImageInput, sizeName: ShareSi
 export function shareText(input: ShareImageInput): string {
   const cur = input.currency;
   const lines = [`${input.merchant ?? 'Receipt'}${input.date ? ` · ${longDate(input.date)}` : ''}`];
-  for (const s of input.shares) lines.push(`${firstName(s.person.name)}: ${formatMoney(s.shareCents, cur)}`);
-  lines.push(`Total ${formatMoney(input.totalCents, cur)}`);
+  for (const s of input.shares) lines.push(`${firstName(s.person.name)}: ${owed(input, s)}`);
+  lines.push(
+    input.fx
+      ? `Total ${formatMoney(input.fx.totalCents, input.fx.to)} (${formatMoney(input.totalCents, cur)} at ${formatRate(cur, input.fx.to, input.fx.rate)})`
+      : `Total ${formatMoney(input.totalCents, cur)}`,
+  );
   lines.push(settleLine(input));
   lines.push('Split fairly with Zeno · zeno.midnightpoetry.studio');
   return lines.join('\n');

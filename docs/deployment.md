@@ -182,7 +182,7 @@ Deploy `zeno-api` first.
 | `IP_HASH_SECRET`                                       | Secret           | 32+ random characters (`openssl rand -base64 32`); changing it resets guest per-network limits |
 | `SUPABASE_JWT_SECRET`                                  | Secret, optional | Only for projects still on the legacy HS256 secret. New projects use JWKS automatically        |
 
-Workers AI and the Rate Limiting bindings come from `wrangler.jsonc`; nothing to set.
+Workers AI and the Rate Limiting bindings come from `wrangler.jsonc`; nothing to set. Exchange rates for currency conversion (`/v1/fx`) need no key either: reference rates from Frankfurter (central banks, by receipt date), falling back to ExchangeRate-API's daily market rate. Only the two currency codes and a date are sent, and answers are cached at the edge.
 
 ### Custom domains
 

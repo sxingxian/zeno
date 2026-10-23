@@ -13,6 +13,17 @@ const SYMBOLS: Record<string, string> = {
   GBP: '£',
   JPY: '¥',
   AUD: 'A$',
+  NZD: 'NZ$',
+  CAD: 'C$',
+  HKD: 'HK$',
+  TWD: 'NT$',
+  CNY: 'CN¥',
+  KRW: '₩',
+  THB: '฿',
+  INR: '₹',
+  PHP: '₱',
+  IDR: 'Rp ',
+  VND: '₫',
 };
 
 /** Currencies with no minor unit. */

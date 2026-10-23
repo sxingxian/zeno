@@ -15,12 +15,15 @@ import { adminRoutes } from './routes/admin';
 import { billingRoutes, stripeWebhook } from './routes/billing';
 import { billRoutes, participantRoutes } from './routes/bills';
 import { meRoutes } from './routes/me';
+import { fxRoutes } from './routes/fx';
 import { scanRoutes } from './routes/scans';
 import { reportRoutes, sendMonthlyReports } from './reports';
 
 const DEV_ORIGINS = ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:4321'];
 
-export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) {
+export function createApp(
+  deps: { scans?: ReturnType<typeof scanRoutes>; fx?: ReturnType<typeof fxRoutes> } = {},
+) {
   const app = new Hono<AppEnv>();
 
   app.use('*', requestId());
@@ -212,6 +215,7 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
   app.route('/v1/scans', deps.scans ?? scanRoutes());
   app.route('/v1/me', meRoutes());
   app.route('/v1/bills', billRoutes());
+  app.route('/v1/fx', deps.fx ?? fxRoutes());
   app.route('/v1', participantRoutes());
   app.route('/v1/billing', billingRoutes());
   app.route('/v1/webhooks/stripe', stripeWebhook());

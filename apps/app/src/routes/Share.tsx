@@ -73,8 +73,9 @@ export function Share() {
 
   const input = useMemo<ShareImageInput | null>(() => {
     if (!draft) return null;
-    const { shares } = computeShares(draft);
+    const { shares, fx } = computeShares(draft);
     return {
+      fx: fx ? { to: fx.to, rate: fx.rate, totalCents: fx.totalCents } : null,
       merchant: draft.receipt.merchant,
       date: draft.receipt.date,
       currency: draft.receipt.currency,
@@ -110,6 +111,10 @@ export function Share() {
   if (!draft || !input) return <Navigate to="/history" replace />;
   const d = draft;
   const cur = d.receipt.currency;
+  const owed = (sh: (typeof input.shares)[number]) =>
+    input.fx && sh.convertedCents != null
+      ? formatMoney(sh.convertedCents, input.fx.to)
+      : formatMoney(sh.shareCents, cur);
   const title = d.receipt.merchant ?? 'Your bill';
   const heading = mealTitle(d);
 
@@ -164,7 +169,7 @@ export function Share() {
             {preview ? (
               <img
                 src={preview.url}
-                alt={`Share image: ${input.shares.map((s) => `${s.person.name} ${formatMoney(s.shareCents, cur)}`).join(', ')}`}
+                alt={`Share image: ${input.shares.map((s) => `${s.person.name} ${owed(s)}`).join(', ')}`}
               />
             ) : (
               <span className="z-spinner" role="status" aria-label="Drawing the image" />
@@ -209,11 +214,11 @@ export function Share() {
                   <span className="owe-text">
                     <strong>
                       {p.isOwner ? `${p.name} (you)` : p.name}
-                      {!isPayer && <span className="z-mono"> {formatMoney(s.shareCents, cur)}</span>}
+                      {!isPayer && <span className="z-mono"> {owed(s)}</span>}
                     </strong>
                     <span className={p.friendId || p.linked ? 'good-ink small' : 'z-muted small'}>{sub}</span>
                   </span>
-                  {isPayer && <span className="z-mono strong">{formatMoney(s.shareCents, cur)}</span>}
+                  {isPayer && <span className="z-mono strong">{owed(s)}</span>}
                   {!isPayer && (
                     <button
                       type="button"

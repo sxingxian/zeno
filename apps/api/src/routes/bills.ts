@@ -2,7 +2,9 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import {
   AdjustmentSchema,
+  convertShares,
   formatMoney,
+  validRate,
   Platform,
   ReceiptItemSchema,
   splitByItems,
@@ -54,8 +56,25 @@ export const BillInput = z
     splitMode: z.enum(['items', 'even']).default('items'),
     status: z.enum(['open', 'settled']).default('open'),
     platform: Platform.default('pwa'),
+    /** Settle in another currency: shares are converted at this rate (to per one unit of `currency`). */
+    fx: z
+      .object({
+        currency: z.string().regex(/^[A-Z]{3}$/),
+        rate: z.number().refine(validRate, 'rate out of range'),
+        date: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .nullable()
+          .default(null),
+        source: z.enum(['reference', 'market', 'manual']),
+      })
+      .nullable()
+      .default(null),
   })
   .superRefine((b, ctx) => {
+    if (b.fx && b.fx.currency === b.currency) {
+      ctx.addIssue({ code: 'custom', message: 'convert to a different currency', path: ['fx'] });
+    }
     if (b.participants.filter((p) => p.isOwner).length !== 1) {
       ctx.addIssue({
         code: 'custom',
@@ -113,9 +132,30 @@ export function buildBillPayload(b: BillInput) {
     }));
   }
 
+  // Converted shares add up exactly to the converted total (largest remainder).
+  const fx = b.fx
+    ? convertShares(
+        shares.map((s) => s.shareCents),
+        b.totalCents,
+        b.currency,
+        b.fx.currency,
+        b.fx.rate,
+      )
+    : null;
+
   return {
     merchant: b.merchant,
     receiptDate: b.date,
+    fx:
+      b.fx && fx
+        ? {
+            currency: b.fx.currency,
+            rate: b.fx.rate,
+            date: b.fx.date,
+            source: b.fx.source,
+            totalCents: fx.totalCents,
+          }
+        : null,
     receiptTime: b.time,
     currency: b.currency,
     category: b.category,
@@ -141,6 +181,7 @@ export function buildBillPayload(b: BillInput) {
       isPayer: payer >= 0 ? position === payer : p.isOwner,
       paid: p.paid || (payer >= 0 ? position === payer : p.isOwner),
       ...shares[position]!,
+      fxShareCents: fx ? fx.shares[position]! : null,
     })),
     allocations:
       b.splitMode === 'items'
@@ -154,13 +195,14 @@ export function buildBillPayload(b: BillInput) {
 async function requireOwnerBill(env: Env, user: AuthUser, billId: string) {
   const { data } = await serviceClient(env)
     .from('bills')
-    .select('id, owner_id, merchant, currency, receipt_date')
+    .select('id, owner_id, merchant, currency, receipt_date, fx_currency')
     .eq('id', billId)
     .maybeSingle();
   if (!data || data.owner_id !== user.id) throw notFound();
   return data as {
     id: string;
     owner_id: string;
+    fx_currency: string | null;
     merchant: string | null;
     currency: string;
     receipt_date: string | null;
@@ -230,7 +272,7 @@ export function billRoutes() {
       db
         .from('bill_participants')
         .select(
-          'id, position, display_name, colour_index, user_id, invite_status, share_cents, items_cents, adjustments_cents, paid_at',
+          'id, position, display_name, colour_index, user_id, invite_status, share_cents, items_cents, adjustments_cents, paid_at, fx_share_cents',
         )
         .eq('bill_id', id.data)
         .order('position'),
@@ -300,7 +342,7 @@ export function billRoutes() {
     const svc = serviceClient(c.env);
     const { data: participant } = await svc
       .from('bill_participants')
-      .select('id, user_id, display_name, share_cents')
+      .select('id, user_id, display_name, share_cents, fx_share_cents')
       .eq('id', pid)
       .eq('bill_id', billId)
       .maybeSingle();
@@ -309,7 +351,11 @@ export function billRoutes() {
 
     const { data: owner } = await svc.from('profiles').select('display_name').eq('id', user.id).maybeSingle();
     const ownerName = owner?.display_name || 'A friend';
-    const share = formatMoney(Number(participant.share_cents), bill.currency);
+    // In the currency the group settles in, with the receipt's amount alongside.
+    const share =
+      bill.fx_currency && participant.fx_share_cents != null
+        ? `${formatMoney(Number(participant.fx_share_cents), bill.fx_currency)} (${formatMoney(Number(participant.share_cents), bill.currency)})`
+        : formatMoney(Number(participant.share_cents), bill.currency);
     const place = bill.merchant || 'a bill';
 
     if ('friendId' in body) {

@@ -1,4 +1,4 @@
-import { formatMoney, sum } from '@zeno/core';
+import { formatMoney, formatRate, sum } from '@zeno/core';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
@@ -57,6 +57,12 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
   const b = bill.bill;
   const cur = b.currency;
   const me = bill.participants.find((p) => p.isMe);
+  // Settled in another currency: shares show converted, with the receipt's amount underneath.
+  const fxCur = b.fx_currency && b.fx_total_cents != null ? b.fx_currency : null;
+  const owed = (p: { share_cents: number; fx_share_cents?: number | null }) =>
+    fxCur && p.fx_share_cents != null
+      ? formatMoney(Number(p.fx_share_cents), fxCur)
+      : formatMoney(Number(p.share_cents), cur);
   const itemsTotal = sum(bill.items.map((i) => Number(i.total_cents)));
   const whoHad = (itemId: string) =>
     bill.allocations
@@ -109,8 +115,8 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
         {me && !bill.isOwner && me.invite_status === 'pending' && (
           <section className="z-card invite-card">
             <p>
-              You were added to this bill. Your share is{' '}
-              <strong>{formatMoney(Number(me.share_cents), cur)}</strong>.
+              You were added to this bill. Your share is <strong>{owed(me)}</strong>
+              {fxCur ? ` (${formatMoney(Number(me.share_cents), cur)} on the receipt)` : ''}.
             </p>
             <div className="two-col">
               <button
@@ -174,6 +180,15 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
               <span>TOTAL</span>
               <span>{formatMoney(Number(b.total_cents), cur)}</span>
             </li>
+            {fxCur && b.fx_rate != null && (
+              <li className="receipt-conv">
+                <span>
+                  In {fxCur} at {formatRate(cur, fxCur, Number(b.fx_rate))}
+                  {b.fx_source === 'manual' ? ' (rate entered by hand)' : ''}
+                </span>
+                <span>{formatMoney(Number(b.fx_total_cents), fxCur)}</span>
+              </li>
+            )}
           </ul>
         </article>
 
@@ -189,8 +204,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                   <span className="owe-text">
                     <strong>
                       {p.display_name}
-                      {p.isMe ? ' (you)' : ''}{' '}
-                      <span className="amt">{formatMoney(Number(p.share_cents), cur)}</span>
+                      {p.isMe ? ' (you)' : ''} <span className="amt">{owed(p)}</span>
                     </strong>
                     <span className="z-muted small">
                       {payer
@@ -419,7 +433,7 @@ export function LocalBillDetail() {
     );
 
   const d: Draft = bill.draft;
-  const { shares } = computeShares(d);
+  const { shares, fx } = computeShares(d);
   const cur = d.receipt.currency;
   const open = (to: string) => {
     start({ ...d, dirty: false });
@@ -478,6 +492,14 @@ export function LocalBillDetail() {
               <span>TOTAL</span>
               <span>{formatMoney(d.receipt.totalCents, cur)}</span>
             </li>
+            {fx && (
+              <li className="receipt-conv">
+                <span>
+                  In {fx.to} at {formatRate(cur, fx.to, fx.rate)}
+                </span>
+                <span>{formatMoney(fx.totalCents, fx.to)}</span>
+              </li>
+            )}
           </ul>
         </article>
         <section className="z-card owes">
@@ -491,7 +513,11 @@ export function LocalBillDetail() {
                     {s.index === d.payerIndex ? 'Paid the bill' : s.person.paid ? 'Paid' : 'To pay'}
                   </span>
                 </span>
-                <span className="amt strong">{formatMoney(s.shareCents, cur)}</span>
+                <span className="amt strong">
+                  {fx && s.convertedCents != null
+                    ? formatMoney(s.convertedCents, fx.to)
+                    : formatMoney(s.shareCents, cur)}
+                </span>
               </li>
             ))}
           </ul>

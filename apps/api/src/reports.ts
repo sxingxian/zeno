@@ -17,6 +17,9 @@ export interface ReportRow {
   currency: string;
   billTotalCents: number;
   myShareCents: number;
+  /** Receipt currency and amount when the bill was converted (otherwise the same as above). */
+  receiptCurrency: string;
+  receiptShareCents: number;
   paidByMe: boolean;
   status: string;
 }
@@ -26,7 +29,7 @@ export async function reportRows(env: Env, userId: string, from: string, to: str
   const { data, error } = await serviceClient(env)
     .from('bill_participants')
     .select(
-      'share_cents, invite_status, paid_at, bills!inner(id, owner_id, merchant, category, currency, total_cents, receipt_date, created_at, status, payer_participant_id), id',
+      'share_cents, fx_share_cents, invite_status, paid_at, bills!inner(id, owner_id, merchant, category, currency, total_cents, fx_currency, fx_total_cents, receipt_date, created_at, status, payer_participant_id), id',
     )
     .eq('user_id', userId)
     .in('invite_status', ['accepted'])
@@ -37,7 +40,10 @@ export async function reportRows(env: Env, userId: string, from: string, to: str
   type Row = {
     id: string;
     share_cents: number;
+    fx_share_cents: number | null;
     bills: {
+      fx_currency: string | null;
+      fx_total_cents: number | null;
       merchant: string | null;
       category: string | null;
       currency: string;
@@ -48,16 +54,22 @@ export async function reportRows(env: Env, userId: string, from: string, to: str
       payer_participant_id: string | null;
     };
   };
-  return ((data ?? []) as unknown as Row[]).map((r) => ({
-    date: r.bills.receipt_date ?? r.bills.created_at.slice(0, 10),
-    place: r.bills.merchant ?? 'Receipt',
-    category: r.bills.category ?? '',
-    currency: r.bills.currency,
-    billTotalCents: Number(r.bills.total_cents),
-    myShareCents: Number(r.share_cents),
-    paidByMe: r.bills.payer_participant_id === r.id,
-    status: r.bills.status,
-  }));
+  return ((data ?? []) as unknown as Row[]).map((r) => {
+    // Spending counts in the currency the bill was settled in.
+    const fx = r.bills.fx_currency && r.fx_share_cents != null && r.bills.fx_total_cents != null;
+    return {
+      date: r.bills.receipt_date ?? r.bills.created_at.slice(0, 10),
+      place: r.bills.merchant ?? 'Receipt',
+      category: r.bills.category ?? '',
+      currency: fx ? r.bills.fx_currency! : r.bills.currency,
+      billTotalCents: Number(fx ? r.bills.fx_total_cents : r.bills.total_cents),
+      myShareCents: Number(fx ? r.fx_share_cents : r.share_cents),
+      receiptCurrency: r.bills.currency,
+      receiptShareCents: Number(r.share_cents),
+      paidByMe: r.bills.payer_participant_id === r.id,
+      status: r.bills.status,
+    };
+  });
 }
 
 function csvCell(v: string): string {
@@ -76,6 +88,8 @@ export function toCsv(rows: ReportRow[]): string {
     'Your share',
     'You paid the bill',
     'Status',
+    'Receipt currency',
+    'Your share on the receipt',
   ];
   const lines = rows.map((r) =>
     [
@@ -87,6 +101,8 @@ export function toCsv(rows: ReportRow[]): string {
       formatAmount(r.myShareCents, r.currency),
       r.paidByMe ? 'yes' : 'no',
       r.status,
+      r.receiptCurrency,
+      formatAmount(r.receiptShareCents, r.receiptCurrency),
     ]
       .map(csvCell)
       .join(','),
@@ -115,28 +131,30 @@ export async function toPdf(rows: ReportRow[], title: string): Promise<Uint8Arra
     y -= 16;
   };
   drawHead();
-  let total = 0;
+  // Totals per currency: amounts in different currencies are never added together.
+  const totals = new Map<string, number>();
   for (const r of rows) {
     if (y < 60) {
       page = doc.addPage([595, 842]);
       y = 790;
       drawHead();
     }
-    total += r.myShareCents;
+    totals.set(r.currency, (totals.get(r.currency) ?? 0) + r.myShareCents);
     // Standard fonts are WinAnsi only; strip anything else.
     const place = r.place.replace(/[^\x20-\x7E]/g, '?').slice(0, 30);
     const cells = [
       r.date,
       place,
-      formatAmount(r.billTotalCents, r.currency),
-      formatAmount(r.myShareCents, r.currency),
+      `${r.currency} ${formatAmount(r.billTotalCents, r.currency)}`,
+      `${r.currency} ${formatAmount(r.myShareCents, r.currency)}`,
       r.paidByMe ? 'You' : '',
     ];
     cells.forEach((t, i) => page.drawText(t, { x: cols[i]!, y, size: 10, font, color: ink }));
     y -= 15;
   }
   y -= 10;
-  page.drawText(`Your total: ${formatAmount(total)}  ·  ${rows.length} bills`, {
+  const sums = [...totals].map(([cur, cents]) => `${cur} ${formatAmount(cents, cur)}`).join(' + ');
+  page.drawText(`Your total: ${sums || '0.00'}  ·  ${rows.length} bills`, {
     x: 48,
     y,
     size: 11,

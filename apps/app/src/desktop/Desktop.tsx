@@ -233,6 +233,7 @@ function MonthBars({
 
 export function Overview() {
   const { me } = useSession();
+  const homeCur = me?.profile?.currency ?? 'SGD';
   const { rows, error } = useReportRows(6);
   const [owed, setOwed] = useState<{ cents: number; names: string[] } | null>(null);
   const [recent, setRecent] = useState<MyBill[] | null>(null);
@@ -253,9 +254,13 @@ export function Overview() {
           const d = await api.get<BillDetail>(`/v1/bills/${b.bill_id}`);
           const payer = d.participants.find((p) => p.id === d.bill.payer_participant_id);
           if (!payer?.isMe) continue;
+          // Only amounts in your own currency are added up (converted bills count in what they were settled in).
+          const fxCur = d.bill.fx_currency && d.bill.fx_total_cents != null ? d.bill.fx_currency : null;
+          const billCur = fxCur ?? d.bill.currency;
+          if (billCur !== homeCur) continue;
           for (const p of d.participants) {
             if (p.id !== payer.id && !p.paid_at) {
-              cents += Number(p.share_cents);
+              cents += Number(fxCur && p.fx_share_cents != null ? p.fx_share_cents : p.share_cents);
               names.add(p.display_name.split(' ')[0] ?? p.display_name);
             }
           }
@@ -263,7 +268,7 @@ export function Overview() {
         setOwed({ cents, names: [...names] });
       })
       .catch(() => setOwed({ cents: 0, names: [] }));
-  }, []);
+  }, [homeCur]);
 
   const cur = me?.profile?.currency ?? 'SGD';
   const stats = useMemo(() => {
@@ -409,10 +414,8 @@ function BillTable({ bills, shared = false }: { bills: MyBill[] | null; shared?:
                 {shared && <span className="z-muted small block">shared with you</span>}
               </td>
               <td>{Number(b.people)}</td>
-              <td className="num amt">
-                {b.my_share_cents != null ? formatMoney(Number(b.my_share_cents), b.currency) : '—'}
-              </td>
-              <td className="num amt">{formatMoney(Number(b.total_cents), b.currency)}</td>
+              <td className="num amt">{b.my_share_cents != null ? myShare(b) : '—'}</td>
+              <td className="num amt">{billTotal(b)}</td>
               <td>
                 {b.status === 'settled' ? (
                   <span className="z-chip z-chip--good">Settled</span>
@@ -511,8 +514,7 @@ export function Splits() {
           <span>
             <strong>You were added to {b.merchant ?? 'a bill'}</strong>
             <span className="z-muted small block">
-              {shortDay(b.receipt_date ?? b.created_at)} · {Number(b.people)} people · your share{' '}
-              {formatMoney(Number(b.my_share_cents ?? 0), b.currency)}
+              {shortDay(b.receipt_date ?? b.created_at)} · {Number(b.people)} people · your share {myShare(b)}
             </span>
           </span>
           <span className="z-row">
@@ -676,4 +678,17 @@ export function DesktopGuard({ children }: { children: ReactNode }) {
   if (!ready) return <Spinner />;
   if (me?.tier !== 'paid') return <DesktopGate />;
   return <>{children}</>;
+}
+
+/** Your share of a bill, in the currency it was settled in. */
+function myShare(b: MyBill): string {
+  return b.fx_currency && b.my_fx_share_cents != null
+    ? formatMoney(Number(b.my_fx_share_cents), b.fx_currency)
+    : formatMoney(Number(b.my_share_cents ?? 0), b.currency);
+}
+
+function billTotal(b: MyBill): string {
+  return b.fx_currency && b.fx_total_cents != null
+    ? formatMoney(Number(b.fx_total_cents), b.fx_currency)
+    : formatMoney(Number(b.total_cents), b.currency);
 }

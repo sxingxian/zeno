@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeShares, fromBillDetail, newDraft, toBillInput, type Draft } from './draft';
+import { computeShares, fromBillDetail, newDraft, toBillInput, withCurrency, type Draft } from './draft';
 import { firstName, shareText } from './share-image';
 import type { BillDetail } from './types';
 
@@ -52,6 +52,28 @@ describe('draft maths', () => {
     expect(unassigned).toEqual([]);
     expect(shares.map((s) => s.shareCents)).toEqual([5593, 3651, 3705]);
     expect(shares.reduce((a, s) => a + s.shareCents, 0)).toBe(12949);
+  });
+
+  it('converts each share into the settle currency, adding up exactly', () => {
+    const d: Draft = { ...cafe(), fx: { to: 'MYR', rate: 3.4567, date: '2026-10-23', source: 'reference' } };
+    const { shares, fx } = computeShares(d);
+    expect(fx?.totalCents).toBe(44761); // S$129.49 × 3.4567
+    expect(shares.reduce((a, s) => a + s.convertedCents!, 0)).toBe(44761);
+    expect(toBillInput(d).fx).toEqual({
+      currency: 'MYR',
+      rate: 3.4567,
+      date: '2026-10-23',
+      source: 'reference',
+    });
+    // Converting into the receipt's own currency is no conversion at all.
+    expect(computeShares({ ...d, fx: { ...d.fx!, to: 'SGD' } }).fx).toBeNull();
+    expect(toBillInput({ ...d, fx: { ...d.fx!, rate: NaN } }).fx).toBeNull();
+  });
+
+  it('keeps the printed numbers when the receipt currency is corrected', () => {
+    const r = withCurrency({ ...receipt, adjustments: [], subtotalCents: null, totalCents: 1200 }, 'JPY');
+    expect(r.items[0]!.totalCents).toBe(18);
+    expect(withCurrency(r, 'SGD').items[0]!.totalCents).toBe(1800);
   });
 
   it('splits evenly with the leftover cent going to the payer', () => {

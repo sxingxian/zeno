@@ -12,6 +12,7 @@ import { useSession } from '../lib/session';
 import type { MyBill, Quota } from '../lib/types';
 import { quotaText } from './Scan';
 import { useCountry } from '../lib/tax';
+import { computeShares } from '../lib/draft';
 import { receiptTaxName } from '@zeno/core';
 
 interface Row {
@@ -100,7 +101,14 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
         sub: b.is_owner
           ? `${shortDay(day)} · ${people === 1 ? 'just you' : `${people} people`}`
           : `${shortDay(day)} · shared by ${b.owner_name ?? 'a friend'}`,
-        amount: formatMoney(b.is_owner ? Number(b.total_cents) : Number(b.my_share_cents ?? 0), b.currency),
+        // In the currency the bill was settled in, when it was converted.
+        amount:
+          b.fx_currency && b.fx_total_cents != null
+            ? formatMoney(
+                b.is_owner ? Number(b.fx_total_cents) : Number(b.my_fx_share_cents ?? 0),
+                b.fx_currency,
+              )
+            : formatMoney(b.is_owner ? Number(b.total_cents) : Number(b.my_share_cents ?? 0), b.currency),
         chip:
           b.status === 'settled'
             ? { text: 'Settled', tone: 'good' }
@@ -125,7 +133,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
           when: day,
           sortKey: l.createdAt,
           sub: `${shortDay(day)} · ${l.people === 1 ? 'just you' : `${l.people} people`} · on this phone`,
-          amount: formatMoney(l.totalCents, l.currency),
+          amount: localAmount(l),
           category: l.draft.category ?? null,
         });
       }
@@ -225,12 +233,19 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
                     day: 'numeric',
                     month: 'short',
                   })}{' '}
-                  · {Number(b.people)} people · {formatMoney(Number(b.total_cents), b.currency)}
+                  · {Number(b.people)} people ·{' '}
+                  {b.fx_currency && b.fx_total_cents != null
+                    ? formatMoney(Number(b.fx_total_cents), b.fx_currency)
+                    : formatMoney(Number(b.total_cents), b.currency)}
                 </span>
               </span>
               <span className="request-share">
                 <span>Your share</span>
-                <strong className="z-mono">{formatMoney(Number(b.my_share_cents ?? 0), b.currency)}</strong>
+                <strong className="z-mono">
+                  {b.fx_currency && b.my_fx_share_cents != null
+                    ? formatMoney(Number(b.my_fx_share_cents), b.fx_currency)
+                    : formatMoney(Number(b.my_share_cents ?? 0), b.currency)}
+                </strong>
               </span>
             </div>
             <p className="z-muted small">
@@ -314,4 +329,10 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
       <TabBar />
     </div>
   );
+}
+
+/** A bill kept on this phone, in the currency it was settled in. */
+function localAmount(l: LocalBill): string {
+  const fx = computeShares(l.draft).fx;
+  return fx ? formatMoney(fx.totalCents, fx.to) : formatMoney(l.totalCents, l.currency);
 }

@@ -1,5 +1,13 @@
-import type { ArithmeticResult, ParsedReceipt } from '@zeno/core';
-import { checkArithmetic, formatAmount, splitByItems, splitEvenly } from '@zeno/core';
+import type { ArithmeticResult, Conversion, ParsedReceipt } from '@zeno/core';
+import {
+  checkArithmetic,
+  convertShares,
+  formatAmount,
+  minorUnits,
+  splitByItems,
+  splitEvenly,
+  validRate,
+} from '@zeno/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { BillDetail, Person } from './types';
 
@@ -17,6 +25,13 @@ export interface Draft {
   mode: 'items' | 'even';
   payerIndex: number;
   category: string | null;
+  /**
+   * Settle in another currency than the receipt's. `null` = no conversion.
+   * Shares are worked out in the receipt's currency, then converted.
+   */
+  fx?: Conversion | null;
+  /** Set once the person picked "Split in" themselves (so it isn't auto-filled again). */
+  fxChosen?: boolean;
   /** Server id once saved (signed-in) or local id (guest). */
   savedId?: string;
   savedLocally?: boolean;
@@ -88,6 +103,35 @@ export function toBillInput(d: Draft) {
         : d.receipt.items.map(() => []),
     splitMode: d.mode,
     platform: 'pwa' as const,
+    fx: activeFx(d) ? { currency: d.fx!.to, rate: d.fx!.rate, date: d.fx!.date, source: d.fx!.source } : null,
+  };
+}
+
+/** The conversion in use, if any (a valid rate into a different currency). */
+export function activeFx(d: Draft): Conversion | null {
+  const fx = d.fx;
+  return fx && fx.to !== d.receipt.currency && validRate(fx.rate) ? fx : null;
+}
+
+/**
+ * Change the receipt's currency without changing the printed numbers
+ * (¥1,200 read as SGD becomes S$1,200.00, not S$12.00).
+ */
+export function withCurrency(r: ParsedReceipt, currency: string): ParsedReceipt {
+  const k = 10 ** (minorUnits(currency) - minorUnits(r.currency));
+  const scale = (c: number) => Math.round(c * k);
+  if (k === 1) return { ...r, currency };
+  return {
+    ...r,
+    currency,
+    items: r.items.map((it) => ({
+      ...it,
+      totalCents: scale(it.totalCents),
+      unitPriceCents: it.unitPriceCents == null ? it.unitPriceCents : scale(it.unitPriceCents),
+    })),
+    adjustments: r.adjustments.map((a) => ({ ...a, amountCents: scale(a.amountCents) })),
+    subtotalCents: r.subtotalCents == null ? null : scale(r.subtotalCents),
+    totalCents: scale(r.totalCents),
   };
 }
 
@@ -136,6 +180,16 @@ export function fromBillDetail(b: BillDetail): Draft {
     mode: b.bill.split_mode,
     payerIndex: Math.max(0, payer),
     category: b.bill.category,
+    fx:
+      b.bill.fx_currency && b.bill.fx_rate != null && b.bill.fx_source
+        ? {
+            to: b.bill.fx_currency,
+            rate: Number(b.bill.fx_rate),
+            date: b.bill.fx_date ?? null,
+            source: b.bill.fx_source,
+          }
+        : null,
+    fxChosen: true,
     savedId: b.bill.id,
     savedLocally: false,
     dirty: false,
@@ -192,13 +246,40 @@ export interface ComputedShare {
   index: number;
   person: Person;
   shareCents: number;
+  /** Share in the settle currency when the bill is converted. */
+  convertedCents: number | null;
   itemsCents: number;
   adjustmentsCents: number;
   lines: { name: string; cents: number; sharedBy: number }[];
 }
 
-/** Live shares for a draft, using the same maths as the server. */
-export function computeShares(d: Draft): { shares: ComputedShare[]; unassigned: number[] } {
+export interface Computed {
+  shares: ComputedShare[];
+  unassigned: number[];
+  /** Converted total when the bill is settled in another currency. */
+  fx: (Conversion & { totalCents: number }) | null;
+}
+
+/** Live shares for a draft, using the same maths as the server (conversion included). */
+export function computeShares(d: Draft): Computed {
+  const base = splitShares(d);
+  const fx = activeFx(d);
+  if (!fx) return { ...base, fx: null };
+  const conv = convertShares(
+    base.shares.map((s) => s.shareCents),
+    d.receipt.totalCents,
+    d.receipt.currency,
+    fx.to,
+    fx.rate,
+  );
+  return {
+    ...base,
+    shares: base.shares.map((s, i) => ({ ...s, convertedCents: conv.shares[i]! })),
+    fx: { ...fx, totalCents: conv.totalCents },
+  };
+}
+
+function splitShares(d: Draft): { shares: ComputedShare[]; unassigned: number[] } {
   const ids = d.people.map((_, i) => `p${i}`);
   const payerId = ids[d.payerIndex] ?? ids[0];
   if (d.mode === 'even') {
@@ -208,6 +289,7 @@ export function computeShares(d: Draft): { shares: ComputedShare[]; unassigned: 
         index,
         person,
         shareCents: even.get(ids[index]!)!,
+        convertedCents: null,
         itemsCents: 0,
         adjustmentsCents: 0,
         lines: [],
@@ -230,6 +312,7 @@ export function computeShares(d: Draft): { shares: ComputedShare[]; unassigned: 
       index,
       person: d.people[index]!,
       shareCents: s.shareCents,
+      convertedCents: null,
       itemsCents: s.itemsCents,
       adjustmentsCents: s.adjustmentsCents,
       lines: s.lines.map((l) => ({ name: l.name ?? '', cents: l.cents, sharedBy: l.sharedBy })),

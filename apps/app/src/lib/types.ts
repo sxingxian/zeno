@@ -86,6 +86,10 @@ export interface MyBill {
   to_settle?: number;
   /** Who added you (their name on the bill). */
   owner_name?: string | null;
+  /** Settled in another currency: the converted total and your converted share. */
+  fx_currency?: string | null;
+  fx_total_cents?: number | null;
+  my_fx_share_cents?: number | null;
 }
 
 export interface BillDetail {
@@ -104,6 +108,11 @@ export interface BillDetail {
     status: 'open' | 'settled';
     payer_participant_id: string | null;
     created_at: string;
+    fx_currency?: string | null;
+    fx_rate?: number | string | null;
+    fx_date?: string | null;
+    fx_source?: 'reference' | 'market' | 'manual' | null;
+    fx_total_cents?: number | null;
   };
   isOwner: boolean;
   items: {
@@ -124,6 +133,7 @@ export interface BillDetail {
     items_cents: number;
     adjustments_cents: number;
     paid_at: string | null;
+    fx_share_cents?: number | null;
     isMe: boolean;
     isLinked: boolean;
   }[];
