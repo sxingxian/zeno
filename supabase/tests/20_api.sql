@@ -161,6 +161,17 @@ select pg_temp.ok(exists (
   where conname = 'bill_participants_bill_id_fkey' and conrelid = 'public.bill_participants'::regclass
 ), 'reports join hint names a real foreign key');
 
+-- authenticator sign-in tries: 5 per 15 minutes per address
+select public.claim_authenticator_attempt(repeat('d', 64), 'ipx') from generate_series(1, 5);
+select pg_temp.ok(public.claim_authenticator_attempt(repeat('d', 64), 'ipx') = 'locked', 'authenticator sign-in locks after 5 tries');
+select pg_temp.ok(public.claim_authenticator_attempt(repeat('e', 64), 'ipx') = 'ok', 'other addresses are not locked');
+reset role;
+insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at)
+values (gen_random_uuid(), '00000000-0000-0000-0000-00000000000b', 'phone', 'totp', 'verified', now(), now());
+set local role service_role;
+select pg_temp.ok(public.verified_totp_factor('00000000-0000-0000-0000-00000000000b') is not null, 'finds a working authenticator');
+select pg_temp.ok(public.verified_totp_factor('00000000-0000-0000-0000-00000000000a') is null, 'no authenticator, no authenticator sign-in');
+
 -- sign-in codes go only to confirmed, unbanned accounts
 select pg_temp.ok(public.find_confirmed_user_id_by_email('alicia@example.com') is null, 'no sign-in code for an unconfirmed email');
 reset role;

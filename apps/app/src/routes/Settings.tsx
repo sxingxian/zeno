@@ -9,7 +9,7 @@ import {
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { Icon, type IconName } from '../components/Icon';
-import { CodeBoxes } from '@zeno/ui';
+import { CodeBoxes, rememberAuthenticator } from '@zeno/ui';
 import { Avatar, ErrorNote, PageHeader, Sheet, SubHeader, TabBar } from '../components/ui';
 import {
   APP_ICONS,
@@ -710,8 +710,9 @@ export function SecuritySettings() {
       const { error: err } = await supabase.auth.mfa.challengeAndVerify({ factorId: enroll.factorId, code });
       if (err) throw err;
       setEnroll(null);
+      await rememberAuthenticator(me?.email, true);
       setDone(
-        'Authenticator app is on. Next time you sign in, Zeno asks for its code after your email code.',
+        'Authenticator app is on. Next time, sign in with its code instead of an email code. Password sign-in asks for it too.',
       );
       await refresh();
     } catch {
@@ -730,7 +731,8 @@ export function SecuritySettings() {
       if (err) throw err;
       await supabase.auth.refreshSession();
       setConfirmOff(false);
-      setDone('Authenticator app is off. Sign-in now uses an email code only.');
+      await rememberAuthenticator(me?.email, false);
+      setDone('Authenticator app is off. Sign-in uses an email code again.');
       await refresh();
     } catch {
       setError('Could not turn it off. Sign in again with your authenticator code, then try again.');
@@ -762,7 +764,7 @@ export function SecuritySettings() {
               <span className="method-text">
                 <strong>Email code</strong>
                 <span>
-                  {state?.enrolled ? 'Always the first step' : 'Current'} · a code to {maskEmail(me?.email)}
+                  {state?.enrolled ? 'Backup' : 'Current'} · a code to {maskEmail(me?.email)}
                 </span>
               </span>
             </button>
@@ -781,7 +783,7 @@ export function SecuritySettings() {
                 <strong>Authenticator app</strong>
                 <span>
                   {state?.enrolled
-                    ? 'On · asked for after the email code'
+                    ? 'On · sign in with its code instead of an email code'
                     : 'Works offline, no waiting for email'}
                 </span>
               </span>
@@ -789,7 +791,9 @@ export function SecuritySettings() {
             </button>
           </div>
           <p className="z-muted small">
-            Your password stays as the backup when an email code doesn’t arrive.
+            {state?.enrolled
+              ? 'Your password is the last backup. It asks for your authenticator code too.'
+              : 'Your password stays as the backup when an email code doesn’t arrive.'}
           </p>
         </section>
 

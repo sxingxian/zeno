@@ -43,7 +43,7 @@ export function StaffPage() {
     <div className="page">
       <PageTitle
         title="Staff"
-        sub="Staff sign in with an email code and an authenticator app. Invites work once and expire after 24 hours."
+        sub="Staff sign in with their email and authenticator app (an email code the first time, to set it up). Invites work once and expire after 24 hours."
       />
       <Notice error={error} ok={ok} />
       <div className="grid2 wide-left">

@@ -184,11 +184,15 @@ export function Login() {
             supabase={supabase}
             turnstileSiteKey={turnstileSiteKey}
             apiUrl={apiUrl}
+            authenticatorFirst="always"
             onSignedIn={refresh}
             intro={
               <>
                 <h1 className="z-display auth-title">Staff sign-in</h1>
-                <p className="z-muted">We’ll email you a 6-digit code. Then your authenticator app.</p>
+                <p className="z-muted">
+                  Your email, then the code from your authenticator app. New here? Email yourself a code, then
+                  set up your authenticator.
+                </p>
               </>
             }
           />

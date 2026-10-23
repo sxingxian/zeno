@@ -5,7 +5,7 @@ import { hmacHex, safeEqual, secretOr } from '../lib/crypto';
 import { esc, sendEmail } from '../lib/email';
 import { ApiError, badRequest, parseJson, tooMany } from '../lib/http';
 import { burst, clientIp } from '../lib/limits';
-import { serviceClient } from '../lib/supabase';
+import { serviceClient, supabaseOrigin } from '../lib/supabase';
 
 /**
  * Sign-in codes sent by Zeno (as Zyra does), not by Supabase.
@@ -27,10 +27,44 @@ import { serviceClient } from '../lib/supabase';
 
 const CODE_TTL_SECONDS = 600;
 const RESEND_GAP_SECONDS = 30;
+export const MIN_REFUSAL_MS = 1200;
 
 const Email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 const SendBody = z.object({ email: Email, captchaToken: z.string().max(4096).optional() });
 const VerifyBody = z.object({ email: Email, code: z.string().regex(/^\d{6}$/) });
+const AuthenticatorBody = z.object({
+  email: Email,
+  code: z.string().regex(/^\d{6}$/),
+  captchaToken: z.string().max(4096).optional(),
+});
+
+interface GoTrueSession {
+  access_token?: string;
+  refresh_token?: string;
+  id?: string;
+}
+
+/** A call to Supabase Auth as the user (or with just the publishable key). */
+async function gotrue(env: Env, path: string, body: unknown, accessToken?: string) {
+  try {
+    const res = await fetch(`${supabaseOrigin(env)}/auth/v1/${path}`, {
+      method: 'POST',
+      headers: {
+        apikey: (env.SUPABASE_PUBLISHABLE_KEY ?? '').trim(),
+        'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: JSON.stringify(body ?? {}),
+    });
+    const data = (await res.json().catch(() => ({}))) as GoTrueSession & {
+      error_code?: string;
+      code?: string;
+    };
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: {} as GoTrueSession & { error_code?: string; code?: string } };
+  }
+}
 
 /** Key for code and address HMACs: CODE_HMAC_SECRET, else IP_HASH_SECRET, else derived. */
 async function codeSecret(env: Env): Promise<string> {
@@ -217,6 +251,82 @@ export function authRoutes() {
     }
     const type = link.properties.verification_type === 'signup' ? 'signup' : 'magiclink';
     return c.json({ tokenHash, type });
+  });
+
+  /**
+   * Sign in with the authenticator app's code instead of an email code (the
+   * app's choice once one is set up; the admin portal's default). The code is
+   * checked here, and only a right code gets a session, already at AAL2.
+   *
+   * The session is made on the server: a one-time token (no email) gives an
+   * AAL1 session, the authenticator code lifts it to AAL2, and only then are
+   * the tokens returned. A wrong code signs that half-made session out again.
+   */
+  r.post('/authenticator', burst('SENSITIVE_BURST'), async (c) => {
+    const { email, code, captchaToken } = await parseJson(c, AuthenticatorBody);
+    if (!(await turnstileOk(c, captchaToken))) throw badRequest('captcha_failed');
+    // Every "that code didn't work" takes about as long, so timing doesn't show
+    // whether the address has an account or an authenticator.
+    const started = Date.now();
+    const refuse = async () => {
+      const wait = MIN_REFUSAL_MS - (Date.now() - started);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      return badRequest('invalid_code');
+    };
+
+    const svc = serviceClient(c.env);
+    const secret = await codeSecret(c.env);
+    const { data: claim, error: claimErr } = await svc.rpc('claim_authenticator_attempt', {
+      p_email_hash: await emailHash(secret, email),
+      p_ip_hash: c.get('ipHash'),
+    });
+    if (claimErr) {
+      console.error('totp_claim_failed', claimErr.code);
+      throw new ApiError(503, 'unavailable');
+    }
+    if (claim === 'locked') throw tooMany('too_many_attempts');
+    if (claim !== 'ok') throw tooMany('slow_down');
+
+    const { data: userId } = await svc.rpc('find_confirmed_user_id_by_email', { p_email: email });
+    if (!userId) throw await refuse();
+    const { data: factorId } = await svc.rpc('verified_totp_factor', { p_user: userId });
+    if (!factorId) throw await refuse();
+
+    const { data: link, error: linkErr } = await svc.auth.admin.generateLink({ type: 'magiclink', email });
+    const tokenHash = link?.properties?.hashed_token;
+    if (linkErr || !tokenHash || link.user?.id !== userId) {
+      console.error('totp_link_failed', linkErr?.code ?? linkErr?.status);
+      throw new ApiError(503, 'unavailable');
+    }
+    const first = await gotrue(c.env, 'verify', { type: 'magiclink', token_hash: tokenHash });
+    const aal1 = first.data.access_token;
+    if (!first.ok || !aal1) {
+      console.error('totp_session_failed', first.status, first.data.error_code ?? first.data.code);
+      throw new ApiError(503, 'unavailable');
+    }
+    const signOut = () => gotrue(c.env, 'logout?scope=local', {}, aal1);
+
+    const challenge = await gotrue(c.env, `factors/${factorId}/challenge`, {}, aal1);
+    if (!challenge.ok || !challenge.data.id) {
+      await signOut();
+      console.error(
+        'totp_challenge_failed',
+        challenge.status,
+        challenge.data.error_code ?? challenge.data.code,
+      );
+      throw new ApiError(503, 'unavailable');
+    }
+    const verified = await gotrue(
+      c.env,
+      `factors/${factorId}/verify`,
+      { challenge_id: challenge.data.id, code },
+      aal1,
+    );
+    if (!verified.ok || !verified.data.access_token || !verified.data.refresh_token) {
+      await signOut();
+      throw await refuse();
+    }
+    return c.json({ accessToken: verified.data.access_token, refreshToken: verified.data.refresh_token });
   });
 
   return r;

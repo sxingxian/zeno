@@ -2,7 +2,14 @@ export { Monkey, Logo } from './Monkey';
 export { createApi, ApiRequestError, type ApiClient } from './api';
 export { createBrowserSupabase, mfaState, type MfaState } from './supabase';
 export { useTurnstile } from './turnstile';
-export { AuthFlow, AuthScreen, CodeBoxes, MIN_PASSWORD, type AuthFlowProps } from './auth';
+export {
+  AuthFlow,
+  AuthScreen,
+  CodeBoxes,
+  MIN_PASSWORD,
+  rememberAuthenticator,
+  type AuthFlowProps,
+} from './auth';
 export { applyTheme, readTheme, effectiveTheme, type ThemePreference } from './theme';
 
 /** Friendly copy for API error codes, shared by the app and the admin portal. */
@@ -10,7 +17,8 @@ export const ERROR_COPY: Record<string, string> = {
   scan_limit_reached: "You've used all your scans for now.",
   receipt_unreadable: "Zeno couldn't read that receipt. Try a flatter, brighter photo.",
   ocr_failed: 'Zeno couldn’t read the receipt just now. Please try again, or type it in.',
-  ocr_timeout: 'Reading the receipt took too long. Try again with the receipt flat, filling the frame, in good light.',
+  ocr_timeout:
+    'Reading the receipt took too long. Try again with the receipt flat, filling the frame, in good light.',
   image_too_large: 'That photo is too large. Try again with a smaller one.',
   unsupported_image: 'Please use a JPEG, PNG or WebP photo.',
   challenge_failed: 'Please complete the check and try again.',

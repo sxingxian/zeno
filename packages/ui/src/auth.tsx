@@ -20,7 +20,8 @@ import { useTurnstile } from './turnstile';
  * Messages never reveal whether an email address has an account.
  */
 
-export type AuthStep = 'signin' | 'code' | 'password' | 'signup' | 'signup-code' | 'forgot' | 'reset';
+export type AuthStep =
+  'signin' | 'code' | 'authenticator' | 'password' | 'signup' | 'signup-code' | 'forgot' | 'reset';
 
 export const MIN_PASSWORD = 12;
 
@@ -55,6 +56,14 @@ export interface AuthFlowProps {
   emailRedirectTo?: string;
   /** The Zeno API, which sends and checks sign-in codes (Supabase never sends them). */
   apiUrl: string;
+  /**
+   * Which code comes first after the email:
+   * - 'always' (admin portal): the authenticator app;
+   * - 'remembered' (app, default): an email code, unless this device has seen
+   *   the account sign in with an authenticator set up.
+   * Either way the other one is a tap away.
+   */
+  authenticatorFirst?: 'always' | 'remembered';
 }
 
 /** POST to the Zeno API's sign-in code routes. */
@@ -73,9 +82,51 @@ async function postCode(
   return { status: res.status, data };
 }
 
+// ---- "This account uses an authenticator", remembered on this device only.
+// Never asked of the server: that would tell anyone which emails have accounts.
+const TOTP_MEMO = 'zeno:auth:authenticator';
+
+async function emailKey(email: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(`zeno:${email.trim().toLowerCase()}`),
+  );
+  return [...new Uint8Array(digest)]
+    .slice(0, 12)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+function readMemo(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(TOTP_MEMO) ?? '[]') as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 20) : [];
+  } catch {
+    return [];
+  }
+}
+/** Remember (or forget) that this email signs in with an authenticator on this device. */
+export async function rememberAuthenticator(email: string | null | undefined, on: boolean): Promise<void> {
+  if (!email) return;
+  try {
+    const key = await emailKey(email);
+    const rest = readMemo().filter((k) => k !== key);
+    localStorage.setItem(TOTP_MEMO, JSON.stringify(on ? [key, ...rest].slice(0, 20) : rest));
+  } catch {
+    // Private mode or storage off: the email code simply comes first.
+  }
+}
+async function remembersAuthenticator(email: string): Promise<boolean> {
+  try {
+    return readMemo().includes(await emailKey(email));
+  } catch {
+    return false;
+  }
+}
+
 const STEP_LABEL: Record<AuthStep, string> = {
   signin: 'Step 1 of 2 · Your email',
   code: 'Step 2 of 2 · Confirm it’s you',
+  authenticator: 'Step 2 of 2 · Authenticator code',
   password: 'Sign in with your password',
   signup: 'Step 1 of 2 · Create your account',
   'signup-code': 'Step 2 of 2 · Check your email',
@@ -85,6 +136,7 @@ const STEP_LABEL: Record<AuthStep, string> = {
 
 const BACK: Partial<Record<AuthStep, AuthStep>> = {
   code: 'signin',
+  authenticator: 'signin',
   password: 'signin',
   'signup-code': 'signup',
   forgot: 'password',
@@ -306,8 +358,10 @@ export function AuthFlow({
   codeTip,
   emailRedirectTo,
   apiUrl,
+  authenticatorFirst = 'remembered',
 }: AuthFlowProps) {
   const [step, setStep] = useState<AuthStep>(initial);
+  const [totpFirst, setTotpFirst] = useState(authenticatorFirst === 'always');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -326,6 +380,30 @@ export function AuthFlow({
 
   const cleanEmail = email.trim().toLowerCase();
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
+
+  useEffect(() => {
+    if (authenticatorFirst === 'always') return;
+    let alive = true;
+    if (!emailOk) {
+      setTotpFirst(false);
+      return;
+    }
+    void remembersAuthenticator(cleanEmail).then((on) => alive && setTotpFirst(on));
+    return () => {
+      alive = false;
+    };
+  }, [authenticatorFirst, cleanEmail, emailOk]);
+
+  /** Signed in: note whether this account has an authenticator (for next time on this device), then hand over. */
+  async function signedIn() {
+    try {
+      const { data } = await supabase.auth.mfa.listFactors();
+      await rememberAuthenticator(cleanEmail, !!data?.totp?.some((f) => f.status === 'verified'));
+    } catch {
+      // Only a convenience.
+    }
+    await onSignedIn();
+  }
 
   function go(next: AuthStep) {
     setError(null);
@@ -420,7 +498,56 @@ export function AuthFlow({
         setError('That code didn’t work. Send a new code, or sign in with your password.');
         return;
       }
-      await onSignedIn();
+      await signedIn();
+    });
+  };
+
+  // ---- Sign in with the authenticator app's code (no email code)
+  const goAuthenticator = (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!emailOk) return setError('Please enter a valid email address.');
+    go('authenticator');
+  };
+
+  const signInAuthenticator = (e: FormEvent) => {
+    e.preventDefault();
+    return run(async () => {
+      const { status, data } = await postCode(apiUrl, 'authenticator', {
+        email: cleanEmail,
+        code,
+        captchaToken: await captcha(),
+      });
+      if (status === 429) {
+        setError(
+          data.error === 'too_many_attempts'
+            ? 'Too many tries. Wait 15 minutes, or email yourself a code instead.'
+            : 'Too many tries. Please wait a minute and try again.',
+        );
+        return;
+      }
+      if (status === 400 && data.error === 'captcha_failed') {
+        throw Object.assign(new Error('captcha'), { code: 'captcha_failed' });
+      }
+      if (status === 503) {
+        setError('Authenticator sign-in isn’t available right now. Email yourself a code instead.');
+        return;
+      }
+      if (status !== 200 || typeof data.accessToken !== 'string' || typeof data.refreshToken !== 'string') {
+        if (status === 400) {
+          setCode('');
+          setError(
+            'That code didn’t work. Use the newest code in your authenticator app (your phone’s clock must be set automatically), or email yourself a code.',
+          );
+          return;
+        }
+        throw Object.assign(new Error('totp_failed'), { status });
+      }
+      const { error: err } = await supabase.auth.setSession({
+        access_token: data.accessToken,
+        refresh_token: data.refreshToken,
+      });
+      if (err) throw err;
+      await signedIn();
     });
   };
 
@@ -454,7 +581,7 @@ export function AuthFlow({
         );
         return;
       }
-      await onSignedIn();
+      await signedIn();
     });
   };
 
@@ -475,7 +602,7 @@ export function AuthFlow({
       setPassword('');
       setConfirm('');
       if (data.session) {
-        await onSignedIn();
+        await signedIn();
         return;
       }
       setCode('');
@@ -532,7 +659,7 @@ export function AuthFlow({
       if (upd) throw upd;
       setPassword('');
       setConfirm('');
-      await onSignedIn();
+      await signedIn();
     });
   };
 
@@ -633,20 +760,40 @@ export function AuthFlow({
       {step === 'signin' && (
         <AuthScreen
           {...frame}
-          onSubmit={sendCode}
+          onSubmit={totpFirst ? goAuthenticator : sendCode}
           noValidate
           actions={
-            <>
-              {pair(
-                secondary('Use password', () => go('password')),
-                primary('Email me a code', 'Sending…', !email),
-              )}
-            </>
+            totpFirst
+              ? pair(
+                  secondary('Email me a code', () => void sendCode()),
+                  primary('Next', 'Sending…', !email),
+                )
+              : pair(
+                  secondary('Use password', () => go('password')),
+                  primary('Email me a code', 'Sending…', !email),
+                )
           }
         >
-          {intro ?? heading('Sign in', 'We’ll email you a 6-digit code. No password needed.')}
+          {intro ??
+            heading(
+              'Sign in',
+              totpFirst
+                ? 'Next, enter the code from your authenticator app.'
+                : 'We’ll email you a 6-digit code. No password needed.',
+            )}
           {emailField}
           {messages}
+          <p className={`z-muted z-small${screen ? '' : ' z-center'}`}>
+            {totpFirst ? (
+              <button type="button" className="z-link" onClick={() => go('password')}>
+                Use your password
+              </button>
+            ) : (
+              <button type="button" className="z-link" onClick={() => goAuthenticator()}>
+                Use your authenticator app
+              </button>
+            )}
+          </p>
           {allowSignUp && (
             <p className={`z-muted z-small${screen ? '' : ' z-center'}`}>
               New to Zeno?{' '}
@@ -655,6 +802,36 @@ export function AuthFlow({
               </button>
             </p>
           )}
+        </AuthScreen>
+      )}
+
+      {step === 'authenticator' && (
+        <AuthScreen
+          {...frame}
+          onSubmit={signInAuthenticator}
+          actions={primary('Sign in', 'Checking…', code.length !== 6)}
+        >
+          {heading(
+            'Open your authenticator',
+            <>
+              Enter the 6-digit code your authenticator app shows for Zeno, signing in as{' '}
+              <strong>{maskEmail(cleanEmail)}</strong>.
+            </>,
+          )}
+          <div>
+            <CodeField id="auth-totp" label="Authenticator code" value={code} onChange={setCode} />
+            <p className={`z-muted z-small${screen ? '' : ' z-center'}`}>
+              No phone to hand?{' '}
+              <button type="button" className="z-link" onClick={() => void sendCode()} disabled={busy}>
+                Email me a code instead
+              </button>
+              {' · '}
+              <button type="button" className="z-link" onClick={() => go('password')}>
+                Use your password
+              </button>
+            </p>
+          </div>
+          {messages}
         </AuthScreen>
       )}
 

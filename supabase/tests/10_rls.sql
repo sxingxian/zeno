@@ -171,6 +171,25 @@ reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-00000000000a', 'aal2');
 set local role authenticated;
 select pg_temp.ok((select count(*) from public.bills) = 1, 'aal2 session allowed');
+-- One proof per sign-in: an email code (amr "otp") is enough in the app; a password isn't.
+reset role;
+select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000000a', 'role', 'authenticated',
+  'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'otp', 'timestamp', 1)))::text, true);
+set local role authenticated;
+select pg_temp.ok((select count(*) from public.bills) = 1, 'an email-code sign-in needs no authenticator');
+reset role;
+select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000000a', 'role', 'authenticated',
+  'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'password', 'timestamp', 1)))::text, true);
+set local role authenticated;
+select pg_temp.ok((select count(*) from public.bills) = 0, 'a password sign-in still needs the authenticator');
+reset role;
+insert into public.admin_roles (user_id, role) values ('00000000-0000-0000-0000-00000000000a', 'support');
+select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000000a', 'role', 'authenticated',
+  'aal', 'aal1', 'amr', json_build_array(json_build_object('method', 'otp', 'timestamp', 1)))::text, true);
+set local role authenticated;
+select pg_temp.ok((select count(*) from public.bills) = 0, 'staff always need the authenticator');
+reset role;
+delete from public.admin_roles where user_id = '00000000-0000-0000-0000-00000000000a';
 
 -- Quota: PWA guest default is 3 per month; IP subject capped per day
 reset role;

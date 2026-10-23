@@ -287,7 +287,11 @@ export function missingSettings(env: Env, path: string): string[] {
   }
   if (path.startsWith('/v1/auth/')) {
     if (!has(env.RESEND_API_KEY)) missing.push('RESEND_API_KEY');
-    if (path === '/v1/auth/code' && env.ENVIRONMENT === 'production' && !has(env.TURNSTILE_SECRET_KEY))
+    if (
+      (path === '/v1/auth/code' || path === '/v1/auth/authenticator') &&
+      env.ENVIRONMENT === 'production' &&
+      !has(env.TURNSTILE_SECRET_KEY)
+    )
       missing.push('TURNSTILE_SECRET_KEY');
   }
   return missing;
@@ -330,9 +334,12 @@ export default {
     }
     ctx.waitUntil(
       (async () => {
-        const { data, error } = await serviceClient(env).rpc('purge_expired');
+        const svc = serviceClient(env);
+        const { data, error } = await svc.rpc('purge_expired');
         if (error) console.error('purge_failed', error.code);
         else console.warn('purge', JSON.stringify(data));
+        const tries = await svc.rpc('purge_authenticator_attempts');
+        if (tries.error) console.error('purge_attempts_failed', tries.error.code);
       })(),
     );
   },

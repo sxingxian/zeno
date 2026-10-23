@@ -51,13 +51,16 @@ Copy these from `supabase/config.toml`. The CLI applies them locally only.
   | Reset password   | Reset your Zeno password                | `reset-password.html` |
   | Reauthentication | Confirm the change to your Zeno account | `confirm-change.html` |
 
-How people sign in:
+How people sign in (one code per sign-in):
 
-- **Default:** email → 6-digit code by email, sent by the Zeno API through Resend (`POST /v1/auth/code`). The code lasts 10 minutes, allows 5 tries and works once; a new one can be sent every 30 seconds, at most 5 an hour per address and 20 an hour per network. Only hashes are stored, and the answer is the same whether or not the address has an account. Codes only sign in accounts whose email is confirmed. The admin portal uses the same codes; its sign-in card shows the build (commit) it's running, so you can check the latest deploy is live. Check `/v1/health/config` → `signInCodes` after deploying.
-- **Fallback:** "Didn't get a code? Use your password." Everyone sets a password when they create an account.
+- **App, default:** email → 6-digit code by email, sent by the Zeno API through Resend (`POST /v1/auth/code`). The authenticator isn't asked for after it. The code lasts 10 minutes, allows 5 tries and works once; a new one can be sent every 30 seconds, at most 5 an hour per address and 20 an hour per network. Only hashes are stored, and the answer is the same whether or not the address has an account. Codes only sign in accounts whose email is confirmed. Check `/v1/health/config` → `signInCodes` after deploying.
+- **App, with an authenticator set up** (Account → Security): email → the authenticator code instead (`POST /v1/auth/authenticator`), with "Email me a code instead" as the backup. The device remembers that the account uses an authenticator after signing in there once; on a new device the email code comes first and "Use your authenticator app" is one tap away (the server is never asked whether an email has an authenticator). Authenticator sign-in: Turnstile, 5 tries per 15 minutes per address and 30 an hour per network, and a session only for a right code.
+- **Admin portal:** email → authenticator code (default). New staff email themselves a code the first time, then set up their authenticator; staff sessions always need the authenticator (AAL2) before any admin action. The sign-in card shows the build (commit) it's running, so you can check the latest deploy is live.
+- **Password:** "Use your password" is always there. When an authenticator is set up, a password sign-in asks for it too.
 - **New accounts:** email + password → a confirmation link by email → "Email confirmed" page → sign in. Signing in before confirming sends a fresh link.
-- **Optional:** an authenticator app as a second step (Account → Security). **Staff always use one.**
 - Forgot password: a 6-digit code by email, then a new password.
+
+The database rule behind this is `mfa_satisfied()`: a session counts as complete when it's AAL2, the person has no authenticator, or (not staff) it was made with an email code (`amr` = `otp`).
 
 ## 1b. Email (Resend)
 

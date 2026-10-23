@@ -15,7 +15,7 @@ import {
 import { toCsv } from '../src/reports';
 import { publicPrices, saleOpen } from '../src/lib/pricing';
 import { effectiveTier } from '../src/lib/tier';
-import { codeHash, emailHash, sixDigits } from '../src/routes/auth';
+import { codeHash, emailHash, MIN_REFUSAL_MS, sixDigits } from '../src/routes/auth';
 import { secretOr } from '../src/lib/crypto';
 
 const SECRET = 'test-secret-test-secret-test-secret-123';
@@ -688,6 +688,82 @@ describe('sign-in codes', () => {
     const unconfirmed = await post('/v1/auth/code/verify', { email: 'alicia@example.com', code: '123456' });
     expect(unconfirmed.status).toBe(400);
     expect(calls.some((k) => k.startsWith('PUT') || k.includes('generate_link'))).toBe(false);
+  });
+
+  it('signs in with the authenticator alone, handing out a session only for a right code', async () => {
+    human();
+    const FACTOR = '11111111-1111-1111-1111-111111111111';
+    routes['POST /rest/v1/rpc/claim_authenticator_attempt'] = () => 'ok';
+    routes['POST /rest/v1/rpc/find_confirmed_user_id_by_email'] = () => USER;
+    routes['POST /rest/v1/rpc/verified_totp_factor'] = () => FACTOR;
+    routes['POST /auth/v1/admin/generate_link'] = () => ({
+      id: USER,
+      email: 'alicia@example.com',
+      hashed_token: 'th_2',
+      verification_type: 'magiclink',
+    });
+    let verifyBody: Record<string, unknown> = {};
+    routes['POST /auth/v1/verify'] = (_u, init) => {
+      verifyBody = JSON.parse(String(init.body));
+      return { access_token: 'aal1', refresh_token: 'r1' };
+    };
+    routes[`POST /auth/v1/factors/${FACTOR}/challenge`] = () => ({ id: 'ch1' });
+    let totpBody: Record<string, unknown> = {};
+    routes[`POST /auth/v1/factors/${FACTOR}/verify`] = (_u, init) => {
+      totpBody = JSON.parse(String(init.body));
+      return { access_token: 'aal2', refresh_token: 'r2' };
+    };
+    const ok = await post('/v1/auth/authenticator', {
+      email: 'Alicia@example.com',
+      code: '424242',
+      captchaToken: 't',
+    });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ accessToken: 'aal2', refreshToken: 'r2' });
+    expect(verifyBody).toEqual({ type: 'magiclink', token_hash: 'th_2' });
+    expect(totpBody).toEqual({ challenge_id: 'ch1', code: '424242' });
+    expect(calls).not.toContain('POST /emails');
+
+    // A wrong code: no tokens, and the half-made session is signed out again.
+    routes[`POST /auth/v1/factors/${FACTOR}/verify`] = () => {
+      throw new Error('invalid');
+    };
+    routes['POST /auth/v1/logout'] = () => ({});
+    const wrong = await post('/v1/auth/authenticator', {
+      email: 'alicia@example.com',
+      code: '000000',
+      captchaToken: 't',
+    });
+    expect(wrong.status).toBe(400);
+    const body = await wrong.json();
+    expect(body).toMatchObject({ error: 'invalid_code' });
+    expect(JSON.stringify(body)).not.toContain('aal1');
+    expect(calls).toContain('POST /auth/v1/logout');
+  });
+
+  it('answers the same for no account or no authenticator, and stops after 5 tries', async () => {
+    human();
+    routes['POST /rest/v1/rpc/claim_authenticator_attempt'] = () => 'ok';
+    routes['POST /rest/v1/rpc/find_confirmed_user_id_by_email'] = () => null;
+    const start = Date.now();
+    const none = await post('/v1/auth/authenticator', {
+      email: 'nobody@example.com',
+      code: '123456',
+      captchaToken: 't',
+    });
+    expect(none.status).toBe(400);
+    expect(await none.json()).toMatchObject({ error: 'invalid_code' });
+    expect(Date.now() - start).toBeGreaterThanOrEqual(MIN_REFUSAL_MS - 50);
+    expect(calls.some((k) => k.includes('generate_link'))).toBe(false);
+
+    routes['POST /rest/v1/rpc/claim_authenticator_attempt'] = () => 'locked';
+    const locked = await post('/v1/auth/authenticator', {
+      email: 'alicia@example.com',
+      code: '123456',
+      captchaToken: 't',
+    });
+    expect(locked.status).toBe(429);
+    expect(await locked.json()).toMatchObject({ error: 'too_many_attempts' });
   });
 
   it('refuses a wrong, used-up or locked code', async () => {

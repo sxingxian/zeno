@@ -28,9 +28,12 @@ export async function mfaState(supabase: SupabaseClient): Promise<MfaState> {
   const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   const { data: factors } = await supabase.auth.mfa.listFactors();
   const totp = factors?.totp?.find((f) => f.status === 'verified') ?? null;
-  return {
-    enrolled: !!totp,
-    factorId: totp?.id ?? null,
-    required: data?.nextLevel === 'aal2' && data.currentLevel !== 'aal2',
-  };
+  let required = data?.nextLevel === 'aal2' && data.currentLevel !== 'aal2';
+  if (required) {
+    // The database has the last word: in the app an email-code sign-in counts on
+    // its own (staff and password sign-ins still need the authenticator).
+    const { data: ok, error } = await supabase.rpc('mfa_satisfied');
+    if (!error && ok === true) required = false;
+  }
+  return { enrolled: !!totp, factorId: totp?.id ?? null, required };
 }
