@@ -242,6 +242,7 @@ Local emails (codes) appear in the mail viewer at http://127.0.0.1:54324.
 - `jwks_unavailable`: the API can't reach `SUPABASE_URL`; check it's spelled correctly.
 - `staff_check_failed`: `SUPABASE_SERVICE_ROLE_KEY` is wrong.
 - `anonymous_provider_disabled` (Start as a guest): turn on anonymous sign-ins (above).
+- Scanning shows its code under the message. `invalid_token`, `jwt_secret_*`, `token_wrong_project`: the sign-in settings above. `ocr_failed:ai_daily_limit`: the Workers AI free allowance (10,000 neurons a day) is used up; it resets at 00:00 UTC, or move the Cloudflare account to Workers Paid. `ocr_failed:ai_busy`: Workers AI was at capacity; try again. `ocr_failed:ai_unavailable`: check the `AI` binding on the zeno-api Worker and `OCR_MODEL`; the Worker's logs (Workers → zeno-api → Logs, search `ocr_failed`) show Cloudflare's exact message. `receipt_unreadable`: the photo itself couldn't be read. `internal_error`: the response includes a `requestId` to find in the logs.
 - `turnstile_failed` / `captcha_failed` (Start as a guest): in Cloudflare → Turnstile, the widget's hostnames must include `zenoapp.midnightpoetry.studio` and `zeno.midnightpoetry.studio`; the app's `VITE_TURNSTILE_SITE_KEY` and Supabase's Bot protection secret must come from that same widget.
 
 After changing a Worker secret or variable, Cloudflare uses it on the next request; after changing a `VITE_` build variable, re-run that Worker's build.

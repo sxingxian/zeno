@@ -47,6 +47,7 @@ export function Scan() {
   const [quota, setQuota] = useState<Quota | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [limitOpen, setLimitOpen] = useState(false);
 
   useEffect(() => {
@@ -109,6 +110,7 @@ export function Scan() {
 
   async function upload(getImage: () => Promise<Blob>) {
     setError(null);
+    setErrorCode(null);
     if (outOfScans) {
       setLimitOpen(true);
       return;
@@ -126,11 +128,24 @@ export function Scan() {
     } catch (e) {
       if (e instanceof ApiRequestError) {
         if (e.code === 'scan_limit_reached') setLimitOpen(true);
-        else setError(errorMessage(e.code));
+        else {
+          // ocr_failed carries why the reader failed (AI limit, busy, timeout…).
+          const detail = typeof e.body.detail === 'string' ? e.body.detail : null;
+          const code = detail ? `${e.code}:${detail}` : e.code;
+          setError(errorMessage(detail && detail !== 'timeout' ? detail : e.code));
+          setErrorCode(`${code} (${e.status})`);
+        }
       } else if (e instanceof Error && e.message === 'not_an_image') {
         setError(errorMessage('unsupported_image'));
+      } else if (
+        e instanceof Error &&
+        /image_too_large|camera_not_ready|encode_failed|canvas_unavailable/.test(e.message)
+      ) {
+        setError(errorMessage(e.message === 'image_too_large' ? 'image_too_large' : 'request_failed'));
+        setErrorCode(e.message);
       } else {
         setError(errorMessage('network'));
+        setErrorCode('network');
       }
     } finally {
       setBusy(false);
@@ -232,6 +247,7 @@ export function Scan() {
 
       <div className="scan-bottom">
         <ErrorNote message={error} />
+        {error && errorCode && <p className="cam-code">Error code: {errorCode}</p>}
         <div className="cam-controls">
           <button type="button" className="cam-side" onClick={() => library.current?.click()} disabled={busy}>
             <span>

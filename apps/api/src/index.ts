@@ -108,6 +108,8 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
       emailSignInsOn: settings?.ok ? settings.email : null,
       signingKeys: signingKeys.length ? signingKeys : 'none published (project uses the legacy JWT secret)',
       legacyJwtSecretSet: !!env.SUPABASE_JWT_SECRET,
+      workersAiBound: !!env.AI,
+      ocrModel: env.OCR_MODEL ?? null,
       tokenCheck:
         signingKeys.length > 0
           ? 'signing keys (JWKS)'

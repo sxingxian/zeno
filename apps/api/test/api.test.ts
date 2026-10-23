@@ -4,7 +4,13 @@ import { createApp } from '../src/index';
 import type { Env } from '../src/env';
 import { buildBillPayload, BillInput } from '../src/routes/bills';
 import { scanRoutes } from '../src/routes/scans';
-import { extractJson, sniffImage, type OcrProvider } from '../src/ocr/workers-ai';
+import {
+  classifyAiError,
+  extractJson,
+  sniffImage,
+  WorkersAiOcr,
+  type OcrProvider,
+} from '../src/ocr/workers-ai';
 import { toCsv } from '../src/reports';
 
 const SECRET = 'test-secret-test-secret-test-secret-123';
@@ -134,6 +140,29 @@ describe('ocr helpers', () => {
     expect(extractJson({ response: { total: '1.00' } })).toEqual({ total: '1.00' });
     expect(extractJson({ response: 'Sure! {"total":"2.00"} hope that helps' })).toEqual({ total: '2.00' });
     expect(extractJson({ response: 'nope' })).toBeNull();
+  });
+  it('sorts Workers AI failures into actionable reasons', async () => {
+    expect(
+      classifyAiError(
+        new Error('3036: Account limited, you have used up your daily free allocation of 10,000 neurons'),
+      ),
+    ).toBe('ai_daily_limit');
+    expect(classifyAiError(new Error('3040: Capacity temporarily exceeded'))).toBe('ai_busy');
+    expect(classifyAiError(new Error('5007: No such model'))).toBe('ai_unavailable');
+    expect(classifyAiError(new Error('timeout'))).toBe('timeout');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ocr = new WorkersAiOcr({
+      ...({} as Env),
+      OCR_MODEL: 'm',
+      OCR_STRUCTURE_MODEL: 't',
+      AI: { run: async () => Promise.reject(new Error('3036: daily free allocation used')) } as unknown as Ai,
+    });
+    const out = await ocr.extract(
+      new Uint8Array([0xff, 0xd8, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+      'image/jpeg',
+    );
+    expect(out).toMatchObject({ ok: false, reason: 'error', detail: 'ai_daily_limit' });
+    errors.mockRestore();
   });
 });
 
@@ -408,6 +437,30 @@ describe('scans', () => {
     await Promise.all(waits);
     expect(res.status).toBe(422);
     expect(calls).toContain('POST /rest/v1/rpc/refund_scan');
+  });
+
+  it('says why the reader failed', async () => {
+    mockDb({ allowed: true, used: 4 });
+    const busy: OcrProvider = {
+      extract: async () => ({
+        ok: false,
+        reason: 'error',
+        detail: 'ai_daily_limit',
+        model: 'm',
+        latencyMs: 1,
+      }),
+    };
+    const waits: Promise<unknown>[] = [];
+    const c2 = { ...ctx, waitUntil: (p: Promise<unknown>) => waits.push(p) } as unknown as ExecutionContext;
+    const res = await createApp({ scans: scanRoutes(() => busy) }).request(
+      '/v1/scans',
+      { method: 'POST', body: form(jpeg), headers: { Authorization: `Bearer ${await token()}` } },
+      env(),
+      c2,
+    );
+    await Promise.all(waits);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ error: 'ocr_failed', detail: 'ai_daily_limit' });
   });
 
   it('guests are also capped per network', async () => {

@@ -144,6 +144,7 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
         undefined,
         {
           quota: quotaBody({ ...quota, used: Math.max(0, quota.used - 1) }),
+          ...(result.reason !== 'unreadable' && result.detail ? { detail: result.detail } : {}),
         },
       );
     }

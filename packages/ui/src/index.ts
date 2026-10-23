@@ -29,6 +29,20 @@ export const ERROR_COPY: Record<string, string> = {
   billing_not_configured: 'Payments are not set up yet.',
   price_not_set: 'Plus isn’t on sale just yet. Please check back soon.',
   network: "You're offline. Check your connection and try again.",
+  // Server set-up problems: the code shown with the message names the setting.
+  invalid_token: 'Zeno couldn’t confirm your sign-in. Please try again shortly.',
+  jwt_secret_needed: 'Zeno couldn’t confirm your sign-in. Please try again shortly.',
+  jwt_secret_mismatch: 'Zeno couldn’t confirm your sign-in. Please try again shortly.',
+  token_wrong_project: 'Zeno couldn’t confirm your sign-in. Please try again shortly.',
+  jwks_unavailable: 'Zeno couldn’t confirm your sign-in. Please try again shortly.',
+  jwks_no_matching_key: 'Zeno couldn’t confirm your sign-in. Please try again shortly.',
+  token_expired: 'Your session ended. Please try again.',
+  database_error: 'Zeno’s server had a problem. Please try again shortly.',
+  internal_error: 'Zeno’s server had a problem. Please try again shortly.',
+  ai_daily_limit:
+    'Zeno has read all the receipts it can for today. Please try again tomorrow, or type it in.',
+  ai_busy: 'Zeno’s reader is busy right now. Please try again in a minute.',
+  ai_unavailable: 'Zeno’s reader isn’t available right now. Please try again shortly, or type it in.',
 };
 
 export function errorMessage(code: string | undefined | null): string {

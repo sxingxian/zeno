@@ -17,7 +17,30 @@ import type { Env } from '../env';
 
 export type OcrOutcome =
   | { ok: true; receipt: ParsedReceipt; check: ArithmeticResult; model: string; latencyMs: number }
-  | { ok: false; reason: 'unreadable' | 'timeout' | 'error'; model: string; latencyMs: number };
+  | {
+      ok: false;
+      reason: 'unreadable' | 'timeout' | 'error';
+      /** Why Workers AI failed, when it did (never contains image data). */
+      detail?: AiFailure;
+      model: string;
+      latencyMs: number;
+    };
+
+export type AiFailure = 'timeout' | 'ai_daily_limit' | 'ai_busy' | 'ai_unavailable';
+
+/**
+ * Sort a Workers AI error into something actionable. Codes: 3036 daily free
+ * allocation used up; 3040 / 3043 out of capacity; 5007 / 5016 / 5018 model not
+ * available to this account (or needs a licence agreement); anything else is
+ * treated as unavailable.
+ */
+export function classifyAiError(e: unknown): AiFailure {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (msg === 'timeout') return 'timeout';
+  if (/\b3036\b|daily free allocation|neurons/i.test(msg)) return 'ai_daily_limit';
+  if (/\b(3040|3043)\b|capacity|overloaded|too many requests|rate limit/i.test(msg)) return 'ai_busy';
+  return 'ai_unavailable';
+}
 
 export interface OcrProvider {
   extract(image: Uint8Array, mime: SupportedMime): Promise<OcrOutcome>;
@@ -183,12 +206,10 @@ export class WorkersAiOcr implements OcrProvider {
       return { ok: true, receipt: parsed.receipt, check: checkArithmetic(parsed.receipt), model, latencyMs };
     } catch (e) {
       const latencyMs = Date.now() - started;
-      return {
-        ok: false,
-        reason: (e as Error).message === 'timeout' ? 'timeout' : 'error',
-        model,
-        latencyMs,
-      };
+      const detail = classifyAiError(e);
+      // For Cloudflare logs: the model and the platform's error text only, never the image.
+      console.error('ocr_failed', model, detail, String((e as Error)?.message ?? e).slice(0, 300));
+      return { ok: false, reason: detail === 'timeout' ? 'timeout' : 'error', detail, model, latencyMs };
     }
   }
 }
