@@ -87,6 +87,8 @@ select pg_temp.ok(public.respond_to_bill('30000000-0000-0000-0000-00000000000b',
 select pg_temp.ok((select count(*) from public.friendships) = 1, 'accepting creates a friendship');
 select pg_temp.ok(public.set_participant_paid('30000000-0000-0000-0000-00000000000b', true) is not null, 'participant marks own share paid');
 select pg_temp.ok((select my_share_cents from public.my_bills) = 3651, 'my_bills shows only my share');
+select pg_temp.ok((select owner_name from public.my_bills) = 'Alicia', 'my_bills names who added you');
+select pg_temp.ok((select to_settle from public.my_bills) = 2, 'my_bills counts who still has to settle');
 
 do $$ begin
   perform public.set_participant_paid('30000000-0000-0000-0000-00000000000c', true);

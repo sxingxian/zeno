@@ -2,11 +2,12 @@ import { formatMoney } from '@zeno/core';
 import { ApiRequestError, Monkey, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate } from 'react-router';
-import { Icon } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
 import { Avatar, ErrorNote, PageHeader, TabBar } from '../components/ui';
 import { api } from '../lib/clients';
-import { monthKey, monthLabel, shortDay } from '../lib/format';
+import { formatDate, monthKey, monthLabel, shortDay } from '../lib/format';
 import { listLocalBills, type LocalBill } from '../lib/guest-store';
+import { usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
 import type { MyBill, Quota } from '../lib/types';
 import { quotaText } from './Scan';
@@ -19,11 +20,25 @@ interface Row {
   sortKey: string;
   sub: string;
   amount: string;
+  category: string | null;
+  shared?: boolean;
   chip?: { text: string; tone: 'good' | 'warn' | 'plain' };
 }
 
+/** Category tile on each row, as in the mockup. */
+const CATEGORY_ICON: Record<string, { icon: IconName; tint: string }> = {
+  Dining: { icon: 'fork', tint: 'var(--z-p1-tint)' },
+  Groceries: { icon: 'basket', tint: 'var(--z-p3-tint)' },
+  Retail: { icon: 'bag', tint: 'var(--z-p5-tint)' },
+  Transport: { icon: 'car', tint: 'var(--z-p2-tint)' },
+  Travel: { icon: 'send', tint: 'var(--z-p2-tint)' },
+  Entertainment: { icon: 'tag', tint: 'var(--z-p4-tint)' },
+};
+const OTHER = { icon: 'receipt' as IconName, tint: 'var(--z-p6-tint)' };
+
 export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
   const { ready, session, signedIn, isGuest, me } = useSession();
+  const plans = usePublicPlans();
   const [bills, setBills] = useState<MyBill[] | null>(null);
   const [local, setLocal] = useState<LocalBill[] | null>(null);
   const [quota, setQuota] = useState<Quota | null>(null);
@@ -70,15 +85,18 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
       if (!b.is_owner && b.my_invite_status !== 'accepted') continue;
       const day = b.receipt_date ?? b.created_at.slice(0, 10);
       const people = Number(b.people);
+      const toSettle = Number(b.to_settle ?? 0);
       out.push({
         id: b.bill_id,
         href: `/bills/${b.bill_id}`,
         merchant: b.merchant ?? 'Receipt',
         when: day,
         sortKey: b.created_at,
+        category: b.category ?? null,
+        shared: !b.is_owner,
         sub: b.is_owner
           ? `${shortDay(day)} · ${people === 1 ? 'just you' : `${people} people`}`
-          : `${shortDay(day)} · shared with you`,
+          : `${shortDay(day)} · shared by ${b.owner_name ?? 'a friend'}`,
         amount: formatMoney(b.is_owner ? Number(b.total_cents) : Number(b.my_share_cents ?? 0), b.currency),
         chip:
           b.status === 'settled'
@@ -88,7 +106,9 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
                 ? { text: 'Paid', tone: 'good' }
                 : { text: 'To pay', tone: 'warn' }
               : people > 1
-                ? { text: 'Open', tone: 'plain' }
+                ? toSettle > 0
+                  ? { text: `${toSettle} to settle`, tone: 'warn' }
+                  : { text: 'Settled', tone: 'good' }
                 : undefined,
       });
     }
@@ -103,12 +123,15 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
           sortKey: l.createdAt,
           sub: `${shortDay(day)} · ${l.people === 1 ? 'just you' : `${l.people} people`} · on this phone`,
           amount: formatMoney(l.totalCents, l.currency),
+          category: l.draft.category ?? null,
         });
       }
     }
     const q = query.trim().toLowerCase();
     return out
-      .filter((r) => !q || r.merchant.toLowerCase().includes(q))
+      .filter(
+        (r) => !q || r.merchant.toLowerCase().includes(q) || (r.category ?? '').toLowerCase().includes(q),
+      )
       .sort((a, b) => b.sortKey.localeCompare(a.sortKey));
   }, [bills, local, query, sharedOnly]);
 
@@ -123,6 +146,8 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
 
   if (ready && !session) return <Navigate to="/" replace />;
   const loading = (signedIn && bills === null) || local === null;
+  const used = quota?.max != null ? Math.max(0, quota.max - (quota.remaining ?? 0)) : 0;
+  const usedPct = quota?.max ? Math.min(100, Math.round((used / quota.max) * 100)) : 0;
   const name = me?.profile?.display_name ?? me?.email ?? 'Guest';
 
   return (
@@ -132,56 +157,83 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
           <Avatar name={name} colourIndex={0} size={40} />
         </Link>
       </PageHeader>
-      <main className="screen-main">
-        <label className="search">
+      <main className="screen-main history-main">
+        <label className="search-pill history-search">
+          <Icon name="search" size={18} />
           <span className="z-sr">Search receipts</span>
           <input
-            className="z-input"
             type="search"
-            placeholder="Search receipts"
+            placeholder="Search merchant or category"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
 
         {quota && (
-          <div className="plan-banner z-between">
-            <span>
-              <strong>{isGuest ? 'Guest' : me?.tier === 'paid' ? 'Plus' : 'Free plan'}</strong>
-              <span className="z-muted small block">{quotaText(quota, me?.tier)}</span>
-            </span>
+          <section className="plan-card" aria-label="Plan usage">
+            <div className="z-between">
+              <p className="strong">{isGuest ? 'Guest' : me?.tier === 'paid' ? 'Plus' : 'Free plan'}</p>
+              {isGuest ? (
+                <Link to="/signup" className="plan-link">
+                  Create account
+                </Link>
+              ) : me?.tier !== 'paid' ? (
+                <Link to="/settings/plan" className="plan-link">
+                  Upgrade
+                </Link>
+              ) : null}
+            </div>
+            <p className="z-muted small">{quotaText(quota, me?.tier)}</p>
+            {quota.max != null && (
+              <div
+                className="usage"
+                role="progressbar"
+                aria-label="Scans used"
+                aria-valuemin={0}
+                aria-valuemax={quota.max}
+                aria-valuenow={used}
+              >
+                <span style={{ width: `${usedPct}%` }} />
+              </div>
+            )}
             {isGuest ? (
-              <Link to="/signup" className="z-btn z-btn--sm">
-                Create account
-              </Link>
-            ) : me?.tier !== 'paid' ? (
-              <Link to="/settings/plan" className="z-btn z-btn--sm">
-                Upgrade
-              </Link>
+              <p className="z-muted tiny">Guest bills stay on this phone only.</p>
+            ) : me?.tier !== 'paid' && plans?.historyDaysFree ? (
+              <p className="z-muted tiny">Free history is kept for {plans.historyDaysFree} days.</p>
             ) : null}
-          </div>
-        )}
-        {isGuest && (
-          <p className="z-note small">
-            Guest bills stay on this phone only. Create a free account to keep them if you change phones.
-          </p>
+          </section>
         )}
         <ErrorNote message={error} />
 
         {pending.map((b) => (
-          <section key={b.bill_id} className="z-card invite-card" aria-label="Bill shared with you">
-            <p className="z-eyebrow">Added you to a bill</p>
-            <h2 className="z-display invite-title">{b.merchant ?? 'Receipt'}</h2>
-            <p className="z-muted small">
-              {shortDay(b.receipt_date ?? b.created_at)} · {Number(b.people)} people ·{' '}
-              {formatMoney(Number(b.total_cents), b.currency)}
-            </p>
-            <div className="z-between invite-share">
-              <span>Your share</span>
-              <span className="z-display">{formatMoney(Number(b.my_share_cents ?? 0), b.currency)}</span>
+          <section key={b.bill_id} className="request-card" aria-labelledby={`req-${b.bill_id}`}>
+            <div className="z-row">
+              <Avatar name={b.owner_name ?? '?'} colourIndex={0} size={36} />
+              <h2 id={`req-${b.bill_id}`} className="request-title">
+                {b.owner_name ?? 'Someone'} added you to a bill
+              </h2>
+            </div>
+            <div className="request-bill">
+              <span>
+                <strong>{b.merchant ?? 'Receipt'}</strong>
+                <span>
+                  {formatDate(b.receipt_date ?? b.created_at, {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short',
+                  })}{' '}
+                  · {Number(b.people)} people · {formatMoney(Number(b.total_cents), b.currency)}
+                </span>
+              </span>
+              <span className="request-share">
+                <span>Your share</span>
+                <strong className="z-mono">{formatMoney(Number(b.my_share_cents ?? 0), b.currency)}</strong>
+              </span>
             </div>
             <p className="z-muted small">
-              Accept to keep it in your history. Only your share counts toward your spending.
+              Your items plus your part of the fees and GST.{' '}
+              <Link to={`/bills/${b.bill_id}`}>See the bill</Link>. Accept to keep it in your history; only
+              your share counts toward your spending.
             </p>
             <div className="two-col">
               <button
@@ -195,9 +247,6 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
                 Accept
               </button>
             </div>
-            <Link to={`/bills/${b.bill_id}`} className="small">
-              See the bill
-            </Link>
           </section>
         ))}
 
@@ -210,35 +259,41 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
             {!query && <p className="z-muted">Scan your first receipt and split it in under a minute.</p>}
             {!query && (
               <Link to="/scan" className="z-btn">
-                <Icon name="camera" /> Scan a receipt
+                <Icon name="frame" /> Scan a receipt
               </Link>
             )}
           </div>
         ) : (
           groups.map(([k, list]) => (
             <section key={k} aria-label={monthLabel(k)}>
-              <h2 className="z-eyebrow month">{monthLabel(k)}</h2>
+              <h2 className="month">{monthLabel(k)}</h2>
               <ul className="plain-list bill-list">
-                {list.map((r) => (
-                  <li key={r.id}>
-                    <Link to={r.href} className="bill-row">
-                      <span className="bill-main">
-                        <strong>{r.merchant}</strong>
-                        <span className="z-muted small">{r.sub}</span>
-                      </span>
-                      <span className="bill-side">
-                        <span className="z-mono strong">{r.amount}</span>
-                        {r.chip && (
-                          <span
-                            className={`z-chip ${r.chip.tone === 'good' ? 'z-chip--good' : r.chip.tone === 'warn' ? 'z-chip--warn' : ''}`}
-                          >
-                            {r.chip.text}
-                          </span>
-                        )}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
+                {list.map((r) => {
+                  const cat = (r.category && CATEGORY_ICON[r.category]) || OTHER;
+                  return (
+                    <li key={r.id}>
+                      <Link to={r.href} className={`bill-row${r.shared ? ' is-shared' : ''}`}>
+                        <span className="bill-icon" style={{ background: cat.tint }} aria-hidden="true">
+                          <Icon name={cat.icon} size={20} />
+                        </span>
+                        <span className="bill-main">
+                          <strong>{r.merchant}</strong>
+                          <span>{r.sub}</span>
+                        </span>
+                        <span className="bill-side">
+                          <span className="amt">{r.amount}</span>
+                          {r.chip && (
+                            <span
+                              className={`z-chip ${r.chip.tone === 'good' ? 'z-chip--good' : r.chip.tone === 'warn' ? 'z-chip--warn' : ''}`}
+                            >
+                              {r.chip.text}
+                            </span>
+                          )}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ))
@@ -246,7 +301,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
         {more && signedIn && bills && (
           <button
             type="button"
-            className="z-btn z-btn--ghost z-btn--block"
+            className="z-btn z-btn--soft z-btn--block"
             onClick={() => load(bills[bills.length - 1]?.created_at)}
           >
             Load older bills

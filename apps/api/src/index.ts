@@ -64,17 +64,21 @@ export function createApp(deps: { scans?: ReturnType<typeof scanRoutes> } = {}) 
    * and the app always show what's set in the admin portal.
    */
   app.get('/v1/public/plans', burst('API_BURST'), async (c) => {
-    const [limits, prices] = await Promise.all([
-      serviceClient(c.env).from('scan_limits').select('tier, max_scans, period').eq('platform', 'pwa'),
+    const svc = serviceClient(c.env);
+    const [limits, prices, history] = await Promise.all([
+      svc.from('scan_limits').select('tier, max_scans, period').eq('platform', 'pwa'),
       loadPrices(c.env),
+      svc.from('app_settings').select('value').eq('key', 'history_days_free').maybeSingle(),
     ]);
     if (limits.error) throw new ApiError(503, 'unavailable');
+    const days = Number(history.data?.value);
     c.header('Cache-Control', 'public, max-age=300');
     return c.json({
       pwa: Object.fromEntries(
         (limits.data ?? []).map((r) => [r.tier, { max: r.max_scans, period: r.period }]),
       ),
       prices: publicPrices(prices),
+      historyDaysFree: Number.isInteger(days) && days > 0 ? days : null,
     });
   });
 

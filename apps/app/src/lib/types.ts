@@ -79,6 +79,11 @@ export interface MyBill {
   my_share_cents: number | null;
   my_paid_at: string | null;
   people: number;
+  category?: string | null;
+  /** People (other than whoever paid) who haven't settled yet. */
+  to_settle?: number;
+  /** Who added you (their name on the bill). */
+  owner_name?: string | null;
 }
 
 export interface BillDetail {

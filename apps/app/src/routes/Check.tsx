@@ -27,6 +27,22 @@ function baseFor(kind: AdjustmentKind, r: ParsedReceipt, exclude: number): numbe
   return items;
 }
 
+/** After items change, percentage charges follow: discounts, then service, then GST. */
+function withRates(rc: ParsedReceipt): ParsedReceipt {
+  let out = rc;
+  for (const kind of ['discount', 'service', 'tax'] as const) {
+    out = {
+      ...out,
+      adjustments: out.adjustments.map((a, i) => {
+        if (a.kind !== kind || a.ratePercent == null) return a;
+        const amount = Math.round((baseFor(kind, out, i) * a.ratePercent) / 100);
+        return { ...a, amountCents: kind === 'discount' ? -amount : amount };
+      }),
+    };
+  }
+  return out;
+}
+
 export function Check() {
   const { draft, update } = useDraft();
   const navigate = useNavigate();
@@ -66,6 +82,16 @@ export function Check() {
     setAdjEdit(r.adjustments.length);
   }
 
+  const scanned = draft.scannedAt
+    ? new Date(draft.scannedAt).toLocaleString('en-SG', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : null;
+
   return (
     <div className="screen">
       <FlowHeader
@@ -76,7 +102,7 @@ export function Check() {
           <button
             type="button"
             className="z-icon-btn glass"
-            aria-label="Scan again"
+            aria-label="Retake photo"
             onClick={() => navigate('/scan')}
           >
             <Icon name="camera" />
@@ -84,8 +110,8 @@ export function Check() {
         }
       />
       <main className="screen-main with-footer">
-        <section className="z-card z-stack" aria-label="Receipt details">
-          <label className="z-field small-label" htmlFor="merchant">
+        <section className="z-card z-stack details-card" aria-label="Receipt details">
+          <label className="z-field" htmlFor="merchant">
             Merchant
             <input
               id="merchant"
@@ -97,7 +123,7 @@ export function Check() {
             />
           </label>
           <div className="two-col">
-            <label className="z-field small-label" htmlFor="date">
+            <label className="z-field" htmlFor="date">
               Receipt date
               <input
                 id="date"
@@ -107,7 +133,7 @@ export function Check() {
                 onChange={(e) => setReceipt((rc) => ({ ...rc, date: e.target.value || null }))}
               />
             </label>
-            <label className="z-field small-label" htmlFor="time">
+            <label className="z-field" htmlFor="time">
               Time
               <input
                 id="time"
@@ -118,11 +144,12 @@ export function Check() {
               />
             </label>
           </div>
-          <label className="z-field small-label" htmlFor="category">
-            Category
+          <p className="meta-line">
+            {scanned && <>Scanned {scanned} · </>}
+            <label htmlFor="category">Category:</label>{' '}
             <select
               id="category"
-              className="z-select"
+              className="inline-select"
               value={draft.category ?? ''}
               onChange={(e) => update((d) => ({ ...d, category: e.target.value || null }))}
             >
@@ -131,7 +158,7 @@ export function Check() {
                 <option key={c}>{c}</option>
               ))}
             </select>
-          </label>
+          </p>
         </section>
 
         {flaggedCount > 0 && (
@@ -161,9 +188,11 @@ export function Check() {
                   <span className="qty">{it.qty}×</span>
                   <span className="item-name">
                     {it.name || <em className="z-muted">Unnamed item</em>}
-                    {draft.flagged.includes(i) && <span className="flag-note">Please check this line</span>}
+                    {draft.flagged.includes(i) && (
+                      <span className="flag-note">{draft.flagNotes?.[i] ?? 'Check the name and price'}</span>
+                    )}
                   </span>
-                  <span className="z-mono price">{formatMoney(it.totalCents, cur, { symbol: false })}</span>
+                  <span className="price">{formatMoney(it.totalCents, cur, { symbol: false })}</span>
                   <button
                     type="button"
                     className="row-btn"
@@ -181,45 +210,12 @@ export function Check() {
           </button>
         </section>
 
-        <section className="z-card z-stack" aria-labelledby="fees-head">
-          <h2 id="fees-head" className="card-title">
-            Discounts, service charge and tax
-          </h2>
-          {r.adjustments.length === 0 && <p className="z-muted small">None on this receipt.</p>}
-          <ul className="plain-list item-rows">
-            {r.adjustments.map((a, i) => (
-              <li key={i} className="item-row">
-                <span className="item-name">
-                  {a.label || KIND_LABEL[a.kind]}
-                  {a.ratePercent != null && <span className="z-muted small"> · {a.ratePercent}%</span>}
-                </span>
-                <span className={`z-mono price ${a.amountCents < 0 ? 'good-ink' : ''}`}>
-                  {formatMoney(a.amountCents, cur)}
-                </span>
-                <button
-                  type="button"
-                  className="row-btn"
-                  aria-label={`Edit ${a.label}`}
-                  onClick={() => setAdjEdit(i)}
-                >
-                  <Icon name="pencil" size={16} />
-                </button>
-              </li>
-            ))}
-          </ul>
-          <div className="chip-row">
-            {(['discount', 'service', 'tax', 'rounding'] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                className="z-btn z-btn--sm z-btn--ghost"
-                onClick={() => addAdjustment(k)}
-              >
-                + {KIND_LABEL[k]}
-              </button>
-            ))}
-          </div>
-        </section>
+        <FeesCard
+          receipt={r}
+          onChange={(adjustments) => setReceipt((rc) => ({ ...rc, adjustments }))}
+          onEditOther={setAdjEdit}
+          onAddOther={() => addAdjustment('other')}
+        />
 
         <section className="z-card" aria-label="Totals check">
           <dl className="totals">
@@ -227,34 +223,39 @@ export function Check() {
             <dd>{formatMoney(itemsTotal, cur)}</dd>
             {r.adjustments.map((a, i) => (
               <div key={i} className="contents">
-                <dt>{a.label}</dt>
-                <dd className={a.amountCents < 0 ? 'good-ink' : ''}>{formatMoney(a.amountCents, cur)}</dd>
+                <dt>{a.label || KIND_LABEL[a.kind]}</dt>
+                <dd className={a.amountCents < 0 ? 'good-ink' : ''}>
+                  {a.amountCents < 0 ? '−' : ''}
+                  {formatMoney(Math.abs(a.amountCents), cur)}
+                </dd>
               </div>
             ))}
-            <dt className="total-dt">
-              <label htmlFor="total">Total on receipt</label>
-            </dt>
-            <dd className="total-dd">
-              <MoneyInput
-                id="total"
-                cents={r.totalCents}
-                currency={cur}
-                className="z-input money-input total-input"
-                onChange={(c) => setReceipt((rc) => ({ ...rc, totalCents: c }))}
-              />
-            </dd>
+            <dt className="total-dt">Total</dt>
+            <dd className="total-dd z-display total-figure">{formatMoney(r.totalCents, cur)}</dd>
           </dl>
           {!totalMismatch && check.ok ? (
             <p className="match good-ink">
-              <Icon name="check" size={18} /> Matches the total printed on the receipt
+              <span className="match-tick" aria-hidden="true">
+                <Icon name="check" size={13} stroke={2.2} />
+              </span>
+              Matches the total printed on the receipt
             </p>
           ) : (
             <div className="z-note z-note--warn mismatch">
               <p>
                 Items and charges add up to <strong>{formatMoney(calcTotal, cur)}</strong>, but the total says{' '}
-                <strong>{formatMoney(r.totalCents, cur)}</strong>. Check the lines above, or use the
-                calculated total.
+                <strong>{formatMoney(r.totalCents, cur)}</strong>. Check the lines above, or fix the total.
               </p>
+              <label className="z-field total-fix" htmlFor="total">
+                Total printed on the receipt
+                <MoneyInput
+                  id="total"
+                  cents={r.totalCents}
+                  currency={cur}
+                  className="z-input money-input"
+                  onChange={(c) => setReceipt((rc) => ({ ...rc, totalCents: c }))}
+                />
+              </label>
               <button
                 type="button"
                 className="z-btn z-btn--sm z-btn--quiet"
@@ -291,7 +292,7 @@ export function Check() {
           const i = itemEdit!;
           update((d) => ({
             ...d,
-            receipt: { ...d.receipt, items: d.receipt.items.map((x, j) => (j === i ? item : x)) },
+            receipt: withRates({ ...d.receipt, items: d.receipt.items.map((x, j) => (j === i ? item : x)) }),
             flagged: d.flagged.filter((f) => f !== i),
           }));
           setItemEdit(null);
@@ -302,7 +303,7 @@ export function Check() {
                 const i = itemEdit!;
                 update((d) => ({
                   ...d,
-                  receipt: { ...d.receipt, items: d.receipt.items.filter((_, j) => j !== i) },
+                  receipt: withRates({ ...d.receipt, items: d.receipt.items.filter((_, j) => j !== i) }),
                   allocations: d.allocations.filter((_, j) => j !== i),
                   flagged: d.flagged.filter((f) => f !== i).map((f) => (f > i ? f - 1 : f)),
                 }));
@@ -588,5 +589,220 @@ function AdjustmentForm({
         <Icon name="trash" size={18} /> Remove
       </button>
     </form>
+  );
+}
+
+const isTip = (a: Adjustment) => a.kind === 'other' && /tip/i.test(a.label);
+const stripRate = (label: string) => label.replace(/\s*\d+(\.\d+)?\s*%$/, '').trim();
+function discountLabel(a: Adjustment | null): string {
+  const base = a ? stripRate(a.label) : '';
+  if (!base) return 'Discount';
+  return /discount/i.test(base) ? base : `${base} discount`;
+}
+
+/**
+ * Discounts, service charge, GST and tip edited in place, as in the mockup.
+ * Each standard row binds to the first charge of its kind (created when a
+ * value is entered, removed when cleared). Anything else on the receipt
+ * (rounding, extra charges) is listed below with its own editor.
+ */
+function FeesCard({
+  receipt: r,
+  onChange,
+  onEditOther,
+  onAddOther,
+}: {
+  receipt: ParsedReceipt;
+  onChange: (a: Adjustment[]) => void;
+  onEditOther: (i: number) => void;
+  onAddOther: () => void;
+}) {
+  const cur = r.currency;
+  const find = (pred: (a: Adjustment) => boolean) => r.adjustments.findIndex(pred);
+  const idx = {
+    discount: find((a) => a.kind === 'discount'),
+    service: find((a) => a.kind === 'service'),
+    tax: find((a) => a.kind === 'tax'),
+    tip: find(isTip),
+  };
+  const standard = new Set(Object.values(idx).filter((i) => i >= 0));
+  const others = r.adjustments.map((a, i) => ({ a, i })).filter(({ i }) => !standard.has(i));
+
+  /** Replace, add or remove the charge at `i` (−1 = not on the receipt yet). */
+  function put(i: number, next: Adjustment | null) {
+    const list = [...r.adjustments];
+    if (i < 0) {
+      if (next && list.length >= LIMITS.maxAdjustments) return;
+      if (next) list.push(next);
+    } else if (next) list[i] = next;
+    else list.splice(i, 1);
+    // Keep a sensible order: discounts, service, tax, then the rest.
+    const rank = (a: Adjustment) =>
+      a.kind === 'discount' ? 0 : a.kind === 'service' ? 1 : a.kind === 'tax' ? 2 : isTip(a) ? 4 : 3;
+    onChange(
+      list
+        .map((a, n) => ({ a, n }))
+        .sort((x, y) => rank(x.a) - rank(y.a) || x.n - y.n)
+        .map((x) => x.a),
+    );
+  }
+
+  function setRate(kind: 'discount' | 'service' | 'tax', i: number, text: string) {
+    const clean = text.replace(/[^\d.]/g, '').slice(0, 6);
+    if (clean === '' || Number(clean) === 0) return put(i, null);
+    const rate = Math.min(100, Number(clean));
+    if (!Number.isFinite(rate)) return;
+    const base = baseFor(kind, r, i);
+    const amount = Math.round((base * rate) / 100);
+    const fallback = kind === 'discount' ? 'Discount' : kind === 'service' ? 'Service charge' : 'GST';
+    const prev = i >= 0 ? stripRate(r.adjustments[i]!.label) : '';
+    put(i, {
+      kind,
+      label: `${prev || fallback} ${rate}%`,
+      ratePercent: rate,
+      amountCents: kind === 'discount' ? -amount : amount,
+    });
+  }
+
+  const disc = (idx.discount >= 0 ? r.adjustments[idx.discount] : null) ?? null;
+  const [discMode, setDiscMode] = useState<'pct' | 'amt'>(disc && disc.ratePercent == null ? 'amt' : 'pct');
+  const rateText = (i: number) => {
+    const a = i >= 0 ? r.adjustments[i] : null;
+    return a?.ratePercent != null ? String(a.ratePercent) : '';
+  };
+
+  return (
+    <section className="z-card fees-card" aria-labelledby="fees-head">
+      <h2 id="fees-head" className="card-title">
+        Discounts, service charge and tax
+      </h2>
+      <div className="fees-grid">
+        <label htmlFor="fee-disc">
+          {discountLabel(disc)}
+          <span>Before service charge</span>
+        </label>
+        <div className="fee-input">
+          <div className="mini-seg" role="group" aria-label="Discount as">
+            <button type="button" aria-pressed={discMode === 'pct'} onClick={() => setDiscMode('pct')}>
+              %
+            </button>
+            <button type="button" aria-pressed={discMode === 'amt'} onClick={() => setDiscMode('amt')}>
+              S$
+            </button>
+          </div>
+          {discMode === 'pct' ? (
+            <RateInput
+              id="fee-disc"
+              value={rateText(idx.discount)}
+              onChange={(t) => setRate('discount', idx.discount, t)}
+            />
+          ) : (
+            <MoneyInput
+              id="fee-disc"
+              cents={Math.abs(disc?.amountCents ?? 0)}
+              currency={cur}
+              className="z-input fee-field"
+              onChange={(c) =>
+                put(
+                  idx.discount,
+                  c === 0
+                    ? null
+                    : {
+                        kind: 'discount',
+                        label: (disc && stripRate(disc.label)) || 'Discount',
+                        ratePercent: null,
+                        amountCents: -Math.abs(c),
+                      },
+                )
+              }
+            />
+          )}
+        </div>
+
+        <label htmlFor="fee-svc">Service charge</label>
+        <div className="fee-input">
+          <RateInput
+            id="fee-svc"
+            value={rateText(idx.service)}
+            onChange={(t) => setRate('service', idx.service, t)}
+          />
+          <span className="unit">%</span>
+        </div>
+
+        <label htmlFor="fee-gst">
+          GST<span>On subtotal + service charge</span>
+        </label>
+        <div className="fee-input">
+          <RateInput id="fee-gst" value={rateText(idx.tax)} onChange={(t) => setRate('tax', idx.tax, t)} />
+          <span className="unit">%</span>
+        </div>
+
+        <label htmlFor="fee-tip">Tip</label>
+        <div className="fee-input">
+          <span className="unit">S$</span>
+          <MoneyInput
+            id="fee-tip"
+            cents={idx.tip >= 0 ? r.adjustments[idx.tip]!.amountCents : 0}
+            currency={cur}
+            className="z-input fee-field"
+            onChange={(c) =>
+              put(idx.tip, c <= 0 ? null : { kind: 'other', label: 'Tip', ratePercent: null, amountCents: c })
+            }
+          />
+        </div>
+      </div>
+
+      {others.length > 0 && (
+        <ul className="plain-list item-rows other-fees">
+          {others.map(({ a, i }) => (
+            <li key={i} className="item-row">
+              <span className="item-name">{a.label || KIND_LABEL[a.kind]}</span>
+              <span className={`price ${a.amountCents < 0 ? 'good-ink' : ''}`}>
+                {formatMoney(a.amountCents, cur)}
+              </span>
+              <button
+                type="button"
+                className="row-btn"
+                aria-label={`Edit ${a.label}`}
+                onClick={() => onEditOther(i)}
+              >
+                <Icon name="pencil" size={16} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" className="link-btn add-other" onClick={onAddOther}>
+        + Another charge or rounding
+      </button>
+    </section>
+  );
+}
+
+/** Percentage field that keeps what is typed (e.g. "9." while typing "9.5"). */
+function RateInput({ id, value, onChange }: { id: string; value: string; onChange: (t: string) => void }) {
+  const [text, setText] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const shown = focused ? text : value;
+  return (
+    <input
+      id={id}
+      className="z-input fee-field"
+      inputMode="decimal"
+      autoComplete="off"
+      placeholder="0"
+      value={shown}
+      onFocus={(e) => {
+        setFocused(true);
+        setText(value);
+        e.target.select();
+      }}
+      onBlur={() => setFocused(false)}
+      onChange={(e) => {
+        const t = e.target.value.replace(/[^\d.]/g, '').slice(0, 6);
+        setText(t);
+        if (!t.endsWith('.')) onChange(t);
+      }}
+    />
   );
 }

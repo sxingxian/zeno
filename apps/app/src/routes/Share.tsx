@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, FlowHeader } from '../components/ui';
 import { api } from '../lib/clients';
 import { computeShares, toBillInput, useDraft, type Draft } from '../lib/draft';
+import { config } from '../lib/config';
 import { downloadBlob } from '../lib/format';
 import { saveLocalBill } from '../lib/guest-store';
 import { useSession } from '../lib/session';
@@ -67,7 +68,6 @@ export function Share() {
   const [preview, setPreview] = useState<{ url: string; blob: Blob } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const input = useMemo<ShareImageInput | null>(() => {
     if (!draft) return null;
@@ -107,6 +107,7 @@ export function Share() {
   const d = draft;
   const cur = d.receipt.currency;
   const title = d.receipt.merchant ?? 'Your bill';
+  const heading = mealTitle(d);
 
   async function share() {
     if (!preview || !input) return;
@@ -125,15 +126,15 @@ export function Share() {
     }
   }
 
-  async function copyText() {
+  /** WhatsApp and Telegram get the itemised text; "More" sends the picture itself. */
+  function openChat(app: 'whatsapp' | 'telegram') {
     if (!input) return;
-    try {
-      await navigator.clipboard.writeText(shareText(input));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setError('Copying isn’t allowed here.');
-    }
+    const text = shareText(input);
+    const url =
+      app === 'whatsapp'
+        ? `https://wa.me/?text=${encodeURIComponent(text)}`
+        : `https://t.me/share/url?url=${encodeURIComponent(config.siteUrl)}&text=${encodeURIComponent(text)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   async function done() {
@@ -167,7 +168,7 @@ export function Share() {
           </div>
           <figcaption className="share-caption">
             <span className="z-eyebrow">Share image</span>
-            <span className="z-display share-title">{title}</span>
+            <span className="z-display share-title">{heading}</span>
             <span className="z-muted small">
               Itemised, first names only. Looks the same in light or dark mode.
             </span>
@@ -203,11 +204,12 @@ export function Share() {
                   <Avatar name={p.name} colourIndex={p.colourIndex} size={30} />
                   <span className="owe-text">
                     <strong>
-                      {p.isOwner ? `${p.name} (you)` : p.name}{' '}
-                      <span className="z-mono">{formatMoney(s.shareCents, cur)}</span>
+                      {p.isOwner ? `${p.name} (you)` : p.name}
+                      {!isPayer && <span className="z-mono"> {formatMoney(s.shareCents, cur)}</span>}
                     </strong>
                     <span className={p.friendId || p.linked ? 'good-ink small' : 'z-muted small'}>{sub}</span>
                   </span>
+                  {isPayer && <span className="z-mono strong">{formatMoney(s.shareCents, cur)}</span>}
                   {!isPayer && (
                     <button
                       type="button"
@@ -232,9 +234,15 @@ export function Share() {
 
         <ul className="share-actions plain-list" aria-label="Share to">
           <li>
-            <button type="button" onClick={share} disabled={!preview}>
-              <Icon name="share" size={22} />
-              Share
+            <button type="button" onClick={() => openChat('whatsapp')}>
+              <Icon name="chat" size={22} stroke={1.7} />
+              WhatsApp
+            </button>
+          </li>
+          <li>
+            <button type="button" onClick={() => openChat('telegram')}>
+              <Icon name="send" size={22} stroke={1.7} />
+              Telegram
             </button>
           </li>
           <li>
@@ -243,27 +251,39 @@ export function Share() {
               onClick={() => preview && downloadBlob(preview.blob, fileName(d))}
               disabled={!preview}
             >
-              <Icon name="download" size={22} />
+              <Icon name="download" size={22} stroke={1.7} />
               Save
             </button>
           </li>
           <li>
-            <button type="button" onClick={copyText}>
-              <Icon name="copy" size={22} />
-              {copied ? 'Copied' : 'Copy text'}
+            <button type="button" onClick={share} disabled={!preview}>
+              <Icon name="share" size={22} stroke={1.7} />
+              More
             </button>
           </li>
         </ul>
         <ErrorNote message={error} />
         <p className="z-muted tiny center">
           No payment details are shared. People settle their own way, then you mark them paid.
+          {signedIn ? ' Done saves the bill and sends any requests.' : ' Done saves the bill on this phone.'}
         </p>
       </main>
       <div className="footer-cta">
         <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={done} disabled={busy}>
-          {busy ? 'Saving…' : signedIn ? 'Save bill' : 'Save on this phone'}
+          {busy ? 'Saving…' : 'Done'}
         </button>
       </div>
     </div>
   );
+}
+
+/** "Dinner at Midnight Poetry Cafe" for meals (by receipt time), otherwise the merchant. */
+function mealTitle(d: Draft): string {
+  const m = d.receipt.merchant;
+  if (!m) return 'Your bill';
+  if (d.category && d.category !== 'Dining') return m;
+  const h = d.receipt.time ? Number(d.receipt.time.slice(0, 2)) : NaN;
+  if (!Number.isFinite(h)) return m;
+  const meal = h < 11 ? 'Breakfast' : h < 16 ? 'Lunch' : 'Dinner';
+  return `${meal} at ${m}`;
 }

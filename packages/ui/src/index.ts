@@ -2,7 +2,7 @@ export { Monkey, Logo } from './Monkey';
 export { createApi, ApiRequestError, type ApiClient } from './api';
 export { createBrowserSupabase, mfaState, type MfaState } from './supabase';
 export { useTurnstile } from './turnstile';
-export { AuthFlow, MIN_PASSWORD, type AuthFlowProps } from './auth';
+export { AuthFlow, AuthScreen, CodeBoxes, MIN_PASSWORD, type AuthFlowProps } from './auth';
 export { applyTheme, readTheme, effectiveTheme, type ThemePreference } from './theme';
 
 /** Friendly copy for API error codes, shared by the app and the admin portal. */

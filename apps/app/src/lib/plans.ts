@@ -5,6 +5,8 @@ import { config } from './config';
 export interface PublicPlans {
   pwa: Record<string, { max: number | null; period: string }>;
   prices: Partial<Record<'monthly' | 'yearly', { amountCents: number; currency: string }>>;
+  /** How long Free keeps history (admin setting); null when not set. */
+  historyDaysFree?: number | null;
 }
 
 /** Plus prices and scan allowances as set in the admin portal. */
@@ -24,6 +26,6 @@ export function usePublicPlans(): PublicPlans | null {
 }
 
 export function priceLabel(p: PublicPlans | null, period: 'monthly' | 'yearly'): string | null {
-  const price = p?.prices[period];
+  const price = p?.prices?.[period];
   return price ? formatMoney(price.amountCents, price.currency) : null;
 }

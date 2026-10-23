@@ -1,8 +1,10 @@
 import { formatMoney } from '@zeno/core';
-import { AuthFlow, mfaState } from '@zeno/ui';
+import { AuthFlow, AuthScreen, CodeBoxes, mfaState } from '@zeno/ui';
 import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
-import { CodeInput, ErrorNote, FlowHeader } from '../components/ui';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { MailScene } from '../components/Scenes';
+import { Icon } from '../components/Icon';
+import { ErrorNote } from '../components/ui';
 import { api, supabase } from '../lib/clients';
 import { toBillInput } from '../lib/draft';
 import { config } from '../lib/config';
@@ -95,86 +97,116 @@ export function SignIn({ mode = 'signin' }: { mode?: 'signin' | 'signup' }) {
     else navigate(next, { replace: true });
   }
 
-  return (
-    <div className="screen">
-      <FlowHeader
-        title={step === 'import' ? 'Your guest bills' : mode === 'signup' ? 'Create account' : 'Sign in'}
-        backTo="/"
-      />
-      <main className="screen-main narrow">
-        {step === 'auth' && (
-          <AuthFlow
-            supabase={supabase}
-            turnstileSiteKey={config.turnstileSiteKey}
-            initial={mode}
-            allowSignUp
-            onSignedIn={afterSignIn}
-            termsNote={
-              <p className="z-muted small center">
-                By creating an account you agree to the <a href={`${config.siteUrl}/terms`}>Terms</a> and{' '}
-                <a href={`${config.siteUrl}/privacy`}>Privacy Policy</a>.
-              </p>
-            }
-          />
-        )}
+  const codeTip = (
+    <div className="tip-card">
+      <Icon name="shieldcheck" size={22} />
+      <p>
+        Want sign-in without waiting for email? Switch to an <strong>authenticator app</strong> any time in{' '}
+        <Link to="/settings/security">Settings › Security</Link>.
+      </p>
+    </div>
+  );
 
-        {step === 'totp' && (
-          <form className="z-stack" onSubmit={verifyTotp}>
-            <p className="z-eyebrow">Authenticator</p>
-            <h2 className="z-display big-title">Enter your code</h2>
-            <p className="z-muted">Open your authenticator app and enter the 6-digit code for Zeno.</p>
-            <CodeInput id="totp" label="Authenticator code" value={code} onChange={setCode} />
-            <ErrorNote message={error} />
+  return (
+    <div className="screen auth-page">
+      {step === 'auth' && (
+        <AuthFlow
+          supabase={supabase}
+          turnstileSiteKey={config.turnstileSiteKey}
+          initial={mode}
+          allowSignUp
+          variant="screen"
+          art={<MailScene />}
+          codeTip={codeTip}
+          onExit={() => navigate('/')}
+          onSignedIn={afterSignIn}
+          termsNote={
+            <p>
+              By creating an account you agree to the <a href={`${config.siteUrl}/terms`}>Terms</a> and{' '}
+              <a href={`${config.siteUrl}/privacy`}>Privacy Policy</a>.
+            </p>
+          }
+        />
+      )}
+
+      {step === 'totp' && (
+        <AuthScreen
+          label="Last step · Your authenticator"
+          art={<MailScene />}
+          onBack={async () => {
+            await supabase.auth.signOut();
+            setStep('auth');
+          }}
+          onSubmit={verifyTotp}
+          actions={
             <button className="z-btn z-btn--block z-btn--lg" disabled={busy || code.length !== 6}>
-              {busy ? 'Checking…' : 'Continue'}
+              {busy ? 'Checking…' : 'Verify and continue'}
             </button>
+          }
+        >
+          <div className="z-auth-heading">
+            <h2 className="z-display z-auth-title">Open your authenticator</h2>
+            <p className="z-muted z-auth-lede">Enter the 6-digit code it shows for Zeno.</p>
+          </div>
+          <CodeBoxes id="totp" label="Authenticator code" value={code} onChange={setCode} />
+          <ErrorNote message={error} />
+          <p className="z-muted z-small">
+            Wrong account?{' '}
             <button
               type="button"
-              className="z-btn z-btn--block z-btn--ghost"
+              className="z-link"
               onClick={async () => {
                 await supabase.auth.signOut();
                 setStep('auth');
               }}
             >
-              Use a different account
+              Sign in with a different one
             </button>
-          </form>
-        )}
+          </p>
+        </AuthScreen>
+      )}
 
-        {step === 'import' && (
-          <div className="z-stack">
-            <h2 className="z-display big-title">Move your guest bills?</h2>
-            <p className="z-muted">
+      {step === 'import' && (
+        <AuthScreen
+          label="Welcome to your account"
+          actions={
+            <>
+              <button
+                type="button"
+                className="z-btn z-btn--block z-btn--lg"
+                onClick={importBills}
+                disabled={busy}
+              >
+                {busy ? 'Moving…' : 'Move to my account'}
+              </button>
+              <button
+                type="button"
+                className="z-btn z-btn--block z-btn--soft z-btn--lg"
+                onClick={() => navigate(next, { replace: true })}
+              >
+                Keep them on this phone
+              </button>
+            </>
+          }
+        >
+          <div className="z-auth-heading">
+            <h2 className="z-display z-auth-title">Move your guest bills?</h2>
+            <p className="z-muted z-auth-lede">
               You have {local.length} bill{local.length === 1 ? '' : 's'} saved on this phone. Move them into
               your account to keep them if you change phones.
             </p>
-            <ul className="plain-list card-list">
-              {local.slice(0, 6).map((b) => (
-                <li key={b.id} className="z-between">
-                  <span>{b.merchant ?? 'Receipt'}</span>
-                  <span className="z-mono">{formatMoney(b.totalCents, b.currency)}</span>
-                </li>
-              ))}
-            </ul>
-            <ErrorNote message={error} />
-            <button
-              type="button"
-              className="z-btn z-btn--block z-btn--lg"
-              onClick={importBills}
-              disabled={busy}
-            >
-              {busy ? 'Moving…' : 'Move to my account'}
-            </button>
-            <button
-              type="button"
-              className="z-btn z-btn--block z-btn--ghost"
-              onClick={() => navigate(next, { replace: true })}
-            >
-              Keep them on this phone
-            </button>
           </div>
-        )}
-      </main>
+          <ul className="plain-list card-list">
+            {local.slice(0, 6).map((b) => (
+              <li key={b.id} className="z-between">
+                <span>{b.merchant ?? 'Receipt'}</span>
+                <span className="amt">{formatMoney(b.totalCents, b.currency)}</span>
+              </li>
+            ))}
+          </ul>
+          <ErrorNote message={error} />
+        </AuthScreen>
+      )}
     </div>
   );
 }

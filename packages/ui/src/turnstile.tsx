@@ -44,7 +44,14 @@ export function useTurnstile(siteKey: string, enabled: boolean) {
   const widget = useRef<string | null>(null);
   const token = useRef<string | null>(null);
   const waiters = useRef<((t: string) => void)[]>([]);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailedState] = useState(false);
+  const failedRef = useRef(false);
+  const setFailed = (v: boolean) => {
+    failedRef.current = v;
+    setFailedState(v);
+    // Anyone waiting for a token hears about it now, not after the timeout.
+    if (v) waiters.current.splice(0).forEach((w) => w(''));
+  };
   const active = enabled && !!siteKey;
 
   useEffect(() => {
@@ -85,10 +92,12 @@ export function useTurnstile(siteKey: string, enabled: boolean) {
       if (widget.current && window.turnstile) window.turnstile.reset(widget.current);
       return Promise.resolve(t);
     }
+    if (failedRef.current) return Promise.reject(new Error('challenge_failed'));
     return new Promise((resolve, reject) => {
       const timer = window.setTimeout(() => reject(new Error('challenge_failed')), 30_000);
       waiters.current.push((tok) => {
         window.clearTimeout(timer);
+        if (!tok) return reject(new Error('challenge_failed'));
         token.current = null;
         if (widget.current && window.turnstile) window.turnstile.reset(widget.current);
         resolve(tok);

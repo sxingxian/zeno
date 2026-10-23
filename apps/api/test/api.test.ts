@@ -559,10 +559,12 @@ describe('plus pricing', () => {
     ];
     mockAdmin();
     routes['GET /rest/v1/scan_limits'] = () => [{ tier: 'guest', max_scans: 3, period: 'month' }];
+    routes['GET /rest/v1/app_settings'] = () => ({ value: 90 });
     const pub = await createApp().request('/v1/public/plans', {}, env(), ctx);
     expect(await pub.json()).toEqual({
       pwa: { guest: { max: 3, period: 'month' } },
       prices: { yearly: { amountCents: 4800, currency: 'SGD' } },
+      historyDaysFree: 90,
     });
 
     routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;

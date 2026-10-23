@@ -68,16 +68,42 @@ export function FlowHeader({
         <h1 className="flow-title">{title}</h1>
         {action ?? <span style={{ width: 44 }} />}
       </div>
-      {step != null && (
-        <ol className="steps" aria-label="Progress">
-          {STEPS.map((s, i) => (
-            <li key={s} aria-current={i === step ? 'step' : undefined} data-done={i <= step}>
-              <span />
-              {s}
-            </li>
-          ))}
-        </ol>
-      )}
+      {step != null && <Steps step={step} />}
+    </header>
+  );
+}
+
+/** The 4-step bar (Scan · Check · Split · Share), the same on every step screen. */
+export function Steps({ step, onDark = false }: { step: number; onDark?: boolean }) {
+  return (
+    <ol className={`steps${onDark ? ' steps--dark' : ''}`} aria-label="Progress">
+      {STEPS.map((s, i) => (
+        <li key={s} aria-current={i === step ? 'step' : undefined} data-done={i <= step}>
+          <span />
+          {s}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Settings sub-pages: "‹ Settings" and a large serif title, as in the Appearance mockup. */
+export function SubHeader({
+  title,
+  back = '/settings',
+  backLabel = 'Settings',
+}: {
+  title: string;
+  back?: string;
+  backLabel?: string;
+}) {
+  return (
+    <header className="sub-header">
+      <Link to={back} className="sub-back">
+        <Icon name="back" size={18} />
+        {backLabel}
+      </Link>
+      <h1 className="z-display sub-title">{title}</h1>
     </header>
   );
 }
@@ -96,11 +122,14 @@ export function Sheet({
   open,
   onClose,
   title,
+  hideTitle = false,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
+  /** The content brings its own heading; the title still names the dialog. */
+  hideTitle?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -122,12 +151,24 @@ export function Sheet({
     >
       {open && (
         <div className="sheet-body">
-          <div className="z-between sheet-head">
-            <h2 className="sheet-title">{title}</h2>
-            <button type="button" className="z-icon-btn" aria-label="Close" onClick={onClose}>
+          <span className="grabber" aria-hidden="true" />
+          {hideTitle ? (
+            <button
+              type="button"
+              className="z-icon-btn sheet-close sheet-close--float"
+              aria-label="Close"
+              onClick={onClose}
+            >
               <Icon name="close" />
             </button>
-          </div>
+          ) : (
+            <div className="z-between sheet-head">
+              <h2 className="z-display sheet-title">{title}</h2>
+              <button type="button" className="z-icon-btn sheet-close" aria-label="Close" onClick={onClose}>
+                <Icon name="close" />
+              </button>
+            </div>
+          )}
           {children}
         </div>
       )}
@@ -138,9 +179,9 @@ export function Sheet({
 export function TabBar() {
   return (
     <nav className="tabbar" aria-label="Main">
-      <TabLink to="/history" icon="history" label="History" />
+      <TabLink to="/history" icon="bill" label="History" />
       <Link to="/scan" className="tab-scan" aria-label="Scan a receipt">
-        <Icon name="camera" size={24} />
+        <Icon name="frame" size={26} stroke={1.9} />
       </Link>
       <TabLink to="/settings" icon="user" label="Account" />
     </nav>

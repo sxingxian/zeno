@@ -1,5 +1,6 @@
 import type { Session } from '@supabase/supabase-js';
 import { applyTheme, mfaState, readTheme, type ThemePreference } from '@zeno/ui';
+import { applyAppIcon } from './icon';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, supabase } from './clients';
 import type { Me } from './types';
@@ -51,6 +52,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return null;
     }
   }, []);
+
+  // Home Screen and tab icon follow the chosen app icon (and its night version in dark mode).
+  const appIcon = me?.profile?.app_icon;
+  useEffect(() => {
+    applyAppIcon(appIcon, theme);
+    if (theme !== 'system') return;
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    const on = () => applyAppIcon(appIcon, theme);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [appIcon, theme]);
 
   useEffect(() => {
     applyTheme(theme);

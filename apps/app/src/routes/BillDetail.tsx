@@ -190,7 +190,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                     <strong>
                       {p.display_name}
                       {p.isMe ? ' (you)' : ''}{' '}
-                      <span className="z-mono">{formatMoney(Number(p.share_cents), cur)}</span>
+                      <span className="amt">{formatMoney(Number(p.share_cents), cur)}</span>
                     </strong>
                     <span className="z-muted small">
                       {payer
@@ -491,7 +491,7 @@ export function LocalBillDetail() {
                     {s.index === d.payerIndex ? 'Paid the bill' : s.person.paid ? 'Paid' : 'To pay'}
                   </span>
                 </span>
-                <span className="z-mono strong">{formatMoney(s.shareCents, cur)}</span>
+                <span className="amt strong">{formatMoney(s.shareCents, cur)}</span>
               </li>
             ))}
           </ul>

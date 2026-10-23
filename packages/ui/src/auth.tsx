@@ -29,6 +29,101 @@ export interface AuthFlowProps {
   /** Shown above the sign-in form instead of the default heading. */
   intro?: ReactNode;
   termsNote?: ReactNode;
+  /**
+   * 'card' (admin): steps stack inside the caller's card.
+   * 'screen' (app): full-screen steps as in the PWA mockups: back button and
+   * step label on top, an illustration, and the main button pinned to the bottom.
+   */
+  variant?: 'card' | 'screen';
+  /** Illustration shown at the top of each step (screen variant). */
+  art?: ReactNode;
+  /** Back from the first step (screen variant), e.g. to the welcome screen. */
+  onExit?: () => void;
+  /** Extra tip under the sign-in code (screen variant). */
+  codeTip?: ReactNode;
+}
+
+const STEP_LABEL: Record<AuthStep, string> = {
+  signin: 'Step 1 of 2 · Your email',
+  code: 'Step 2 of 2 · Confirm it’s you',
+  password: 'Sign in with your password',
+  signup: 'Step 1 of 2 · Create your account',
+  'signup-code': 'Step 2 of 2 · Confirm your email',
+  forgot: 'Step 1 of 2 · Reset your password',
+  reset: 'Step 2 of 2 · Choose a new password',
+};
+
+const BACK: Partial<Record<AuthStep, AuthStep>> = {
+  code: 'signin',
+  password: 'signin',
+  'signup-code': 'signup',
+  forgot: 'password',
+  reset: 'forgot',
+};
+
+/**
+ * Layout for one sign-in step. In the screen variant the actions sit at the
+ * bottom of the screen; in the card variant everything stacks.
+ */
+export function AuthScreen({
+  variant = 'screen',
+  label,
+  onBack,
+  art,
+  onSubmit,
+  children,
+  actions,
+  noValidate,
+}: {
+  variant?: 'card' | 'screen';
+  label?: string;
+  onBack?: () => void;
+  art?: ReactNode;
+  onSubmit?: (e: FormEvent) => void;
+  children: ReactNode;
+  actions?: ReactNode;
+  noValidate?: boolean;
+}) {
+  if (variant === 'card') {
+    return (
+      <form className="z-stack" onSubmit={onSubmit} noValidate={noValidate}>
+        {children}
+        {actions}
+      </form>
+    );
+  }
+  return (
+    <form className="z-auth-screen" onSubmit={onSubmit} noValidate={noValidate}>
+      <header className="z-auth-head">
+        {onBack ? (
+          <button type="button" className="z-icon-btn z-auth-back" aria-label="Back" onClick={onBack}>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+          </button>
+        ) : (
+          <span className="z-auth-spacer" />
+        )}
+        {label && <p className="z-auth-label">{label}</p>}
+        <span className="z-auth-spacer" />
+      </header>
+      <div className="z-auth-body">
+        {art && <div className="z-auth-art">{art}</div>}
+        {children}
+      </div>
+      {actions && <div className="z-auth-actions">{actions}</div>}
+    </form>
+  );
 }
 
 function maskEmail(email: string): string {
@@ -36,34 +131,59 @@ function maskEmail(email: string): string {
   return `${user.slice(0, 1)}•••••@${domain}`;
 }
 
-function CodeField({
+/**
+ * Six boxes, one real input: paste, SMS/email autofill and screen readers all
+ * see a single field; the boxes only draw what has been typed.
+ */
+export function CodeBoxes({
   id,
   value,
   onChange,
   label,
+  autoFocus = true,
 }: {
   id: string;
   value: string;
   onChange: (v: string) => void;
   label: string;
+  autoFocus?: boolean;
 }) {
+  const [focused, setFocused] = useState(false);
   return (
-    <label className="z-field" htmlFor={id}>
-      {label}
-      <input
-        id={id}
-        className="z-input z-code"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        pattern="[0-9]*"
-        maxLength={6}
-        value={value}
-        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
-        autoFocus
-      />
-    </label>
+    <div className="z-code-field">
+      <label className="z-code-label" htmlFor={id}>
+        {label}
+      </label>
+      <div className="z-code-boxes">
+        <input
+          id={id}
+          className="z-code-input"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]*"
+          maxLength={6}
+          value={value}
+          onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          autoFocus={autoFocus}
+          spellCheck={false}
+        />
+        {Array.from({ length: 6 }, (_, i) => {
+          const active = focused && i === Math.min(value.length, 5);
+          return (
+            <span key={i} className={`z-code-box${active ? ' is-active' : ''}`} aria-hidden="true">
+              {value[i] ?? ''}
+              {active && value.length < 6 && <span className="z-code-caret" />}
+            </span>
+          );
+        })}
+      </div>
+    </div>
   );
 }
+
+const CodeField = CodeBoxes;
 
 function PasswordField({
   id,
@@ -145,6 +265,10 @@ export function AuthFlow({
   onSignedIn,
   intro,
   termsNote,
+  variant = 'card',
+  art,
+  onExit,
+  codeTip,
 }: AuthFlowProps) {
   const [step, setStep] = useState<AuthStep>(initial);
   const [email, setEmail] = useState('');
@@ -370,18 +494,19 @@ export function AuthFlow({
     </label>
   );
 
-  const resendLine = (onResend: () => void) => (
-    <p className="z-muted z-small z-center">
+  const resendLine = (onResend: () => void, extra?: ReactNode) => (
+    <p className={`z-muted z-small${screen ? '' : ' z-center'}`}>
       Didn’t get it?{' '}
       {cooldown > 0 ? (
-        <span>
-          Send again in {Math.floor(cooldown / 60)}:{String(cooldown % 60).padStart(2, '0')}
+        <span className="z-strong">
+          Resend in {Math.floor(cooldown / 60)}:{String(cooldown % 60).padStart(2, '0')}
         </span>
       ) : (
         <button type="button" className="z-link" onClick={onResend} disabled={busy}>
           Send a new code
         </button>
       )}
+      {extra}
     </p>
   );
 
@@ -400,60 +525,109 @@ export function AuthFlow({
     </>
   );
 
+  const screen = variant === 'screen';
+  const back = BACK[step];
+  const frame = {
+    variant,
+    label: STEP_LABEL[step],
+    art,
+    onBack: back ? () => go(back) : onExit,
+  };
+  const heading = (title: string, body?: ReactNode) => (
+    <div className="z-auth-heading">
+      <h2 className="z-display z-auth-title">{title}</h2>
+      {body && <p className="z-muted z-auth-lede">{body}</p>}
+    </div>
+  );
+  const primary = (label: string, busyLabel: string, disabled: boolean) => (
+    <button className={`z-btn z-btn--block${screen ? ' z-btn--lg' : ''}`} disabled={busy || disabled}>
+      {busy ? busyLabel : label}
+    </button>
+  );
+  const secondary = (label: string, onClick: () => void) => (
+    <button
+      type="button"
+      className={`z-btn z-btn--block ${screen ? 'z-btn--soft z-btn--lg' : 'z-btn--quiet'}`}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  );
+
   return (
-    <div className="z-auth">
+    <div className={`z-auth${screen ? ' z-auth--screen' : ''}`}>
       {/* Kept mounted across steps, so every request gets a fresh Turnstile token. */}
       {element}
 
       {step === 'signin' && (
-        <form className="z-stack" onSubmit={sendCode} noValidate>
-          {intro ?? (
+        <AuthScreen
+          {...frame}
+          onSubmit={sendCode}
+          noValidate
+          actions={
             <>
-              <h2 className="z-display z-auth-title">Sign in</h2>
-              <p className="z-muted">We’ll email you a 6-digit code.</p>
+              {primary('Email me a code', 'Sending…', !email)}
+              {secondary('Sign in with password instead', () => go('password'))}
             </>
-          )}
+          }
+        >
+          {intro ?? heading('Sign in', 'We’ll email you a 6-digit code. No password needed.')}
           {emailField}
           {messages}
-          <button className="z-btn z-btn--block" disabled={busy || !email}>
-            {busy ? 'Sending…' : 'Email me a code'}
-          </button>
-          <button type="button" className="z-btn z-btn--block z-btn--quiet" onClick={() => go('password')}>
-            Sign in with password instead
-          </button>
           {allowSignUp && (
-            <p className="z-muted z-small z-center">
+            <p className={`z-muted z-small${screen ? '' : ' z-center'}`}>
               New to Zeno?{' '}
               <button type="button" className="z-link" onClick={() => go('signup')}>
                 Create an account
               </button>
             </p>
           )}
-        </form>
+        </AuthScreen>
       )}
 
       {step === 'code' && (
-        <form className="z-stack" onSubmit={verifyCode}>
-          <h2 className="z-display z-auth-title">Check your email</h2>
-          <p className="z-muted">
-            If <strong>{maskEmail(cleanEmail)}</strong> has a Zeno account, a 6-digit code is on its way. It
-            works once and expires in 10 minutes.
-          </p>
-          <CodeField id="auth-code" label="Sign-in code" value={code} onChange={setCode} />
+        <AuthScreen
+          {...frame}
+          onSubmit={verifyCode}
+          actions={primary('Verify and continue', 'Checking…', code.length !== 6)}
+        >
+          {heading(
+            'Check your email',
+            <>
+              If <strong>{maskEmail(cleanEmail)}</strong> has a Zeno account, a 6-digit code is on its way. It
+              works once and expires in 10 minutes.
+            </>,
+          )}
+          <div>
+            <CodeField id="auth-code" label="Sign-in code" value={code} onChange={setCode} />
+            {resendLine(
+              () => sendCode(),
+              <>
+                {' · '}
+                <button type="button" className="z-link" onClick={() => go('password')}>
+                  Use your password
+                </button>
+              </>,
+            )}
+          </div>
           {messages}
-          <button className="z-btn z-btn--block" disabled={busy || code.length !== 6}>
-            {busy ? 'Checking…' : 'Continue'}
-          </button>
-          {resendLine(() => sendCode())}
-          <button type="button" className="z-btn z-btn--block z-btn--quiet" onClick={() => go('password')}>
-            No code? Use your password
-          </button>
-        </form>
+          {codeTip}
+        </AuthScreen>
       )}
 
       {step === 'password' && (
-        <form className="z-stack" onSubmit={signInPassword} noValidate>
-          <h2 className="z-display z-auth-title">Sign in with password</h2>
+        <AuthScreen
+          {...frame}
+          onSubmit={signInPassword}
+          noValidate
+          actions={
+            <>
+              {primary('Sign in', 'Signing in…', !email || !password)}
+              {secondary('Email me a code instead', () => go('signin'))}
+            </>
+          }
+        >
+          {heading('Sign in with your password', 'Use this when an email code doesn’t arrive.')}
           {emailField}
           <PasswordField
             id="auth-password"
@@ -463,27 +637,30 @@ export function AuthFlow({
             autoComplete="current-password"
           />
           {messages}
-          <button className="z-btn z-btn--block" disabled={busy || !email || !password}>
-            {busy ? 'Signing in…' : 'Sign in'}
-          </button>
-          <p className="z-muted z-small z-center">
+          <p className={`z-muted z-small${screen ? '' : ' z-center'}`}>
             <button type="button" className="z-link" onClick={() => go('forgot')}>
-              Forgot password?
-            </button>
-            {' · '}
-            <button type="button" className="z-link" onClick={() => go('signin')}>
-              Email me a code instead
+              Forgot your password?
             </button>
           </p>
-        </form>
+        </AuthScreen>
       )}
 
       {step === 'signup' && (
-        <form className="z-stack" onSubmit={signUp} noValidate>
-          <h2 className="z-display z-auth-title">Create your account</h2>
-          <p className="z-muted">
-            You’ll sign in with an email code. Your password is the backup if a code doesn’t arrive.
-          </p>
+        <AuthScreen
+          {...frame}
+          onSubmit={signUp}
+          noValidate
+          actions={
+            <>
+              {primary('Create account', 'Creating…', !email || !password || !confirm)}
+              {termsNote}
+            </>
+          }
+        >
+          {heading(
+            'Create your account',
+            'You’ll sign in with an email code. Your password is the backup if a code doesn’t arrive.',
+          )}
           {emailField}
           <PasswordField
             id="auth-new-password"
@@ -501,58 +678,74 @@ export function AuthFlow({
             autoComplete="new-password"
           />
           {messages}
-          <button className="z-btn z-btn--block" disabled={busy || !email || !password || !confirm}>
-            {busy ? 'Creating…' : 'Create account'}
-          </button>
-          {termsNote}
-          <p className="z-muted z-small z-center">
+          <p className={`z-muted z-small${screen ? '' : ' z-center'}`}>
             Already have an account?{' '}
             <button type="button" className="z-link" onClick={() => go('signin')}>
               Sign in
             </button>
           </p>
-        </form>
+        </AuthScreen>
       )}
 
       {step === 'signup-code' && (
-        <form className="z-stack" onSubmit={verifySignup}>
-          <h2 className="z-display z-auth-title">Confirm your email</h2>
-          <p className="z-muted">
-            We sent a 6-digit code to <strong>{maskEmail(cleanEmail)}</strong>. If this address already has an
-            account, sign in instead.
-          </p>
-          <CodeField id="auth-signup-code" label="Confirmation code" value={code} onChange={setCode} />
+        <AuthScreen
+          {...frame}
+          onSubmit={verifySignup}
+          actions={
+            <>
+              {primary('Confirm and continue', 'Checking…', code.length !== 6)}
+              {secondary('I already have an account', () => go('signin'))}
+            </>
+          }
+        >
+          {heading(
+            'Confirm your email',
+            <>
+              We sent a 6-digit code to <strong>{maskEmail(cleanEmail)}</strong>. If this address already has
+              an account, sign in instead.
+            </>,
+          )}
+          <div>
+            <CodeField id="auth-signup-code" label="Confirmation code" value={code} onChange={setCode} />
+            {resendLine(resendSignup)}
+          </div>
           {messages}
-          <button className="z-btn z-btn--block" disabled={busy || code.length !== 6}>
-            {busy ? 'Checking…' : 'Confirm and continue'}
-          </button>
-          {resendLine(resendSignup)}
-          <button type="button" className="z-btn z-btn--block z-btn--quiet" onClick={() => go('signin')}>
-            I already have an account
-          </button>
-        </form>
+        </AuthScreen>
       )}
 
       {step === 'forgot' && (
-        <form className="z-stack" onSubmit={sendReset} noValidate>
-          <h2 className="z-display z-auth-title">Reset your password</h2>
-          <p className="z-muted">We’ll email you a 6-digit code to choose a new password.</p>
+        <AuthScreen
+          {...frame}
+          onSubmit={sendReset}
+          noValidate
+          actions={
+            <>
+              {primary('Email me a code', 'Sending…', !email)}
+              {!screen && secondary('Back', () => go('password'))}
+            </>
+          }
+        >
+          {heading('Reset your password', 'We’ll email you a 6-digit code to choose a new password.')}
           {emailField}
           {messages}
-          <button className="z-btn z-btn--block" disabled={busy || !email}>
-            {busy ? 'Sending…' : 'Email me a code'}
-          </button>
-          <button type="button" className="z-btn z-btn--block z-btn--quiet" onClick={() => go('password')}>
-            Back
-          </button>
-        </form>
+        </AuthScreen>
       )}
 
       {step === 'reset' && (
-        <form className="z-stack" onSubmit={resetPassword} noValidate>
-          <h2 className="z-display z-auth-title">Choose a new password</h2>
-          <p className="z-muted">If {maskEmail(cleanEmail)} has a Zeno account, a code is on its way.</p>
-          <CodeField id="auth-reset-code" label="Code from the email" value={code} onChange={setCode} />
+        <AuthScreen
+          {...frame}
+          onSubmit={resetPassword}
+          noValidate
+          actions={primary('Save and sign in', 'Saving…', code.length !== 6 || !password || !confirm)}
+        >
+          {heading(
+            'Choose a new password',
+            <>If {maskEmail(cleanEmail)} has a Zeno account, a code is on its way.</>,
+          )}
+          <div>
+            <CodeField id="auth-reset-code" label="Code from the email" value={code} onChange={setCode} />
+            {resendLine(() => sendReset({ preventDefault() {} } as FormEvent))}
+          </div>
           <PasswordField
             id="auth-reset-password"
             label="New password"
@@ -569,14 +762,7 @@ export function AuthFlow({
             autoComplete="new-password"
           />
           {messages}
-          <button
-            className="z-btn z-btn--block"
-            disabled={busy || code.length !== 6 || !password || !confirm}
-          >
-            {busy ? 'Saving…' : 'Save and sign in'}
-          </button>
-          {resendLine(() => sendReset({ preventDefault() {} } as FormEvent))}
-        </form>
+        </AuthScreen>
       )}
     </div>
   );

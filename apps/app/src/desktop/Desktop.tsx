@@ -209,7 +209,7 @@ function MonthBars({
                 {d.label}
                 <strong>{formatMoney(d.cents, currency)}</strong>
               </span>
-              {current && <span className="bar-value z-mono">{formatMoney(d.cents, currency)}</span>}
+              {current && <span className="bar-value amt">{formatMoney(d.cents, currency)}</span>}
               <span className={`bar ${current ? 'is-current' : ''}`} style={{ height: h }} />
               <span className="bar-label">{d.label}</span>
             </div>
@@ -353,7 +353,7 @@ export function Overview() {
                     <div className="z-between">
                       <span>{name}</span>
                       <span>
-                        <span className="z-mono">{formatMoney(cents, cur)}</span>{' '}
+                        <span className="amt">{formatMoney(cents, cur)}</span>{' '}
                         <span className="z-muted small">· {pct}%</span>
                       </span>
                     </div>
@@ -409,10 +409,10 @@ function BillTable({ bills, shared = false }: { bills: MyBill[] | null; shared?:
                 {shared && <span className="z-muted small block">shared with you</span>}
               </td>
               <td>{Number(b.people)}</td>
-              <td className="num z-mono">
+              <td className="num amt">
                 {b.my_share_cents != null ? formatMoney(Number(b.my_share_cents), b.currency) : '—'}
               </td>
-              <td className="num z-mono">{formatMoney(Number(b.total_cents), b.currency)}</td>
+              <td className="num amt">{formatMoney(Number(b.total_cents), b.currency)}</td>
               <td>
                 {b.status === 'settled' ? (
                   <span className="z-chip z-chip--good">Settled</span>

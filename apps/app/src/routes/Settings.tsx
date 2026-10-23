@@ -9,7 +9,19 @@ import {
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { Icon, type IconName } from '../components/Icon';
-import { Avatar, CodeInput, ErrorNote, FlowHeader, PageHeader, Sheet, TabBar } from '../components/ui';
+import { CodeBoxes } from '@zeno/ui';
+import { Avatar, ErrorNote, PageHeader, Sheet, SubHeader, TabBar } from '../components/ui';
+import {
+  APP_ICONS,
+  applyAppIcon,
+  isAppIcon,
+  nightVersion,
+  readLocalIcon,
+  readNightIcon,
+  saveLocalIcon,
+  saveNightIcon,
+  type AppIconId,
+} from '../lib/icon';
 import { api, supabase } from '../lib/clients';
 import { config } from '../lib/config';
 import { downloadBlob, formatDate, maskEmail } from '../lib/format';
@@ -171,7 +183,7 @@ export function ProfileSettings() {
   if (!signedIn) return <Navigate to="/settings" replace />;
   return (
     <div className="screen">
-      <FlowHeader title="Your name" backTo="/settings" />
+      <SubHeader title="Your name" />
       <main className="screen-main narrow">
         <form
           className="z-stack"
@@ -210,33 +222,24 @@ export function ProfileSettings() {
   );
 }
 
-const ICONS: { id: string; name: string; note?: string }[] = [
-  { id: 'peek', name: 'Peek', note: 'Default' },
-  { id: 'onsen', name: 'Onsen' },
-  { id: 'nightPeek', name: 'Night peek' },
-  { id: 'receipt', name: 'Receipt' },
-  { id: 'nightReceipt', name: 'Night receipt' },
-  { id: 'nap', name: 'Nap' },
-  { id: 'moon', name: 'Moon' },
-  { id: 'dusk', name: 'Dusk' },
-  { id: 'coin', name: 'Coin' },
-  { id: 'halves', name: 'Halves' },
-  { id: 'zmark', name: 'Z mark' },
-  { id: 'ztail', name: 'Z tail' },
+const ICON_GROUPS: { title: string; ids: AppIconId[] }[] = [
+  { title: 'Recommended', ids: ['peek', 'onsen'] },
+  { title: 'Night', ids: ['nightPeek', 'nightReceipt', 'moon', 'dusk'] },
+  { title: 'More', ids: ['receipt', 'nap', 'coin', 'halves', 'zmark', 'ztail'] },
 ];
 
 export function AppearanceSettings() {
   const { theme, setTheme, me, signedIn, refreshMe } = useSession();
-  const [icon, setIcon] = useState(me?.profile?.app_icon ?? readLocalIcon());
+  const saved = me?.profile?.app_icon;
+  const [icon, setIcon] = useState<AppIconId>(isAppIcon(saved) ? saved : readLocalIcon());
+  const [night, setNight] = useState(readNightIcon());
   const [error, setError] = useState<string | null>(null);
+  const systemDark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
 
-  async function chooseIcon(id: string) {
+  async function chooseIcon(id: AppIconId) {
     setIcon(id);
-    try {
-      localStorage.setItem('zeno-icon', id);
-    } catch {
-      /* ignore */
-    }
+    saveLocalIcon(id);
+    applyAppIcon(id, theme);
     if (signedIn) {
       try {
         await api.patch('/v1/me', { appIcon: id });
@@ -247,48 +250,110 @@ export function AppearanceSettings() {
     }
   }
 
+  function toggleNight() {
+    const next = !night;
+    setNight(next);
+    saveNightIcon(next);
+    applyAppIcon(icon, theme);
+  }
+
   const modes: { id: ThemePreference; label: string }[] = [
-    { id: 'system', label: 'System' },
     { id: 'light', label: 'Light' },
     { id: 'dark', label: 'Dark' },
+    { id: 'system', label: 'System' },
   ];
+  const nightOfCurrent = nightVersion(icon);
 
   return (
     <div className="screen">
-      <FlowHeader title="Appearance" backTo="/settings" />
-      <main className="screen-main">
-        <section className="z-stack">
-          <h2 className="z-eyebrow">Mode</h2>
-          <div className="z-seg" role="group" aria-label="Mode">
+      <SubHeader title="Appearance" />
+      <main className="screen-main settings-main">
+        <section className="z-stack" aria-labelledby="mode-h">
+          <h2 id="mode-h" className="section-label">
+            Mode
+          </h2>
+          <div className="z-seg seg-ink" role="group" aria-labelledby="mode-h">
             {modes.map((m) => (
               <button key={m.id} type="button" aria-pressed={theme === m.id} onClick={() => setTheme(m.id)}>
                 {m.label}
               </button>
             ))}
           </div>
-          <p className="z-muted small">System follows your phone’s light or dark setting.</p>
-        </section>
-        <section className="z-stack">
-          <h2 className="z-eyebrow">App icon</h2>
-          <ul className="plain-list icon-grid" role="radiogroup" aria-label="App icon">
-            {ICONS.map((i) => (
-              <li key={i.id}>
+          <p className="z-muted small">
+            {theme === 'system' ? (
+              <>
+                Following your phone (now {systemDark ? 'dark' : 'light'}).{' '}
                 <button
                   type="button"
-                  role="radio"
-                  aria-checked={icon === i.id}
-                  className="icon-choice"
-                  onClick={() => chooseIcon(i.id)}
+                  className="link-btn"
+                  onClick={() => setTheme(systemDark ? 'light' : 'dark')}
                 >
-                  <img src={`/icons/app-${i.id}.png`} alt="" width={64} height={64} loading="lazy" />
-                  <span>{i.name}</span>
-                  {i.note && <span className="z-muted tiny">{i.note}</span>}
+                  Always use {systemDark ? 'light' : 'dark'}
                 </button>
-              </li>
-            ))}
-          </ul>
+              </>
+            ) : (
+              <>
+                Always {theme}.{' '}
+                <button type="button" className="link-btn" onClick={() => setTheme('system')}>
+                  Follow my phone
+                </button>
+              </>
+            )}
+          </p>
+        </section>
+
+        <section className="z-stack" aria-labelledby="icon-h">
+          <h2 id="icon-h" className="section-label">
+            App icon
+          </h2>
+          <div className="icon-current">
+            <img src={`/icons/app-${icon}.png`} alt="" width={72} height={72} />
+            <span>
+              <strong>{APP_ICONS[icon]}</strong>
+              <span className="z-muted small block">{icon === 'peek' ? 'Default' : 'Your icon'}</span>
+            </span>
+          </div>
+          <div className="switch-row">
+            <span id="night-l">
+              Switch to the night icon in dark mode
+              {!nightOfCurrent && (
+                <span className="z-muted tiny block">{APP_ICONS[icon]} has no night version.</span>
+              )}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              className="z-switch"
+              aria-checked={night}
+              aria-labelledby="night-l"
+              onClick={toggleNight}
+            />
+          </div>
+          {ICON_GROUPS.map((g) => (
+            <div key={g.title} className="icon-group">
+              <h3 className="icon-group-title" id={`g-${g.title}`}>
+                {g.title}
+              </h3>
+              <ul className="plain-list icon-row" role="radiogroup" aria-labelledby={`g-${g.title}`}>
+                {g.ids.map((id) => (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={icon === id}
+                      className="icon-choice"
+                      onClick={() => chooseIcon(id)}
+                    >
+                      <img src={`/icons/app-${id}.png`} alt="" width={56} height={56} loading="lazy" />
+                      <span>{APP_ICONS[id]}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
           <ErrorNote message={error} />
-          <p className="z-note small">
+          <p className="info-box">
             Your phone sets the Home Screen icon when you add Zeno. To use a new icon there, remove Zeno and
             add it again. Bills in your account are kept; guest bills on this phone are removed with it, so
             sign in first.
@@ -297,14 +362,6 @@ export function AppearanceSettings() {
       </main>
     </div>
   );
-}
-
-function readLocalIcon(): string {
-  try {
-    return localStorage.getItem('zeno-icon') ?? 'peek';
-  } catch {
-    return 'peek';
-  }
 }
 
 export function SecuritySettings() {
@@ -391,35 +448,56 @@ export function SecuritySettings() {
 
   return (
     <div className="screen">
-      <FlowHeader title="Security" backTo="/settings" />
+      <SubHeader title="Security" />
       <main className="screen-main narrow">
-        <section className="z-card z-stack">
-          <h2 className="card-title">Confirm new sign-ins with</h2>
-          <div className="option-row">
-            <Icon name="info" />
-            <span className="settings-text">
-              <strong>Email code</strong>
-              <span className="z-muted small">The usual way · a code to {maskEmail(me?.email)}</span>
-            </span>
-          </div>
-          <div className="option-row">
-            <Icon name="shield" />
-            <span className="settings-text">
-              <strong>Password</strong>
-              <span className="z-muted small">The backup when a code doesn’t arrive.</span>
-            </span>
-          </div>
-          <div className="option-row">
-            <Icon name="key" />
-            <span className="settings-text">
-              <strong>
-                Authenticator app {state?.enrolled && <span className="z-chip z-chip--good">On</span>}
-              </strong>
-              <span className="z-muted small">
-                A second step after the email code. Works offline. More secure.
+        <section className="z-stack" aria-labelledby="confirm-h">
+          <h2 id="confirm-h" className="section-label">
+            Confirm new sign-ins with
+          </h2>
+          <div className="method-list" role="radiogroup" aria-labelledby="confirm-h">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!!state && !state.enrolled && !enroll}
+              className="method"
+              onClick={() => {
+                if (state?.enrolled) setConfirmOff(true);
+                else setEnroll(null);
+              }}
+            >
+              <span className="radio-dot" aria-hidden="true" />
+              <span className="method-text">
+                <strong>Email code</strong>
+                <span>
+                  {state?.enrolled ? 'Always the first step' : 'Current'} · a code to {maskEmail(me?.email)}
+                </span>
               </span>
-            </span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!!state?.enrolled || !!enroll}
+              className="method"
+              onClick={() => {
+                if (!state?.enrolled && !enroll) void start();
+              }}
+              disabled={busy}
+            >
+              <span className="radio-dot" aria-hidden="true" />
+              <span className="method-text">
+                <strong>Authenticator app</strong>
+                <span>
+                  {state?.enrolled
+                    ? 'On · asked for after the email code'
+                    : 'Works offline, no waiting for email'}
+                </span>
+              </span>
+              <span className="z-chip z-chip--good">More secure</span>
+            </button>
           </div>
+          <p className="z-muted small">
+            Your password stays as the backup when an email code doesn’t arrive.
+          </p>
         </section>
 
         {done && <p className="z-note z-note--good">{done}</p>}
@@ -428,48 +506,49 @@ export function SecuritySettings() {
         {state === null ? (
           <span className="z-spinner" role="status" aria-label="Loading" />
         ) : enroll ? (
-          <form className="z-card z-stack" onSubmit={verify}>
-            <p className="strong">1 · Scan with your authenticator</p>
-            <img
-              className="qr"
-              src={enroll.qr}
-              alt="QR code to add Zeno to your authenticator app"
-              width={180}
-              height={180}
+          <form className="z-card z-stack enroll-card" onSubmit={verify}>
+            <div className="enroll-top">
+              <img
+                className="qr"
+                src={enroll.qr}
+                alt="QR code to add Zeno to your authenticator app"
+                width={112}
+                height={112}
+              />
+              <div className="z-stack enroll-key">
+                <p className="strong">1 · Scan with your authenticator</p>
+                <p className="z-muted small">
+                  Or enter the key:{' '}
+                  <code className="z-mono secret">{enroll.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
+                </p>
+                <button
+                  type="button"
+                  className="z-btn z-btn--sm z-btn--soft"
+                  onClick={() => navigator.clipboard?.writeText(enroll.secret).catch(() => undefined)}
+                >
+                  Copy key
+                </button>
+              </div>
+            </div>
+            <CodeBoxes
+              id="enroll-code"
+              label="2 · Enter the 6-digit code it shows"
+              value={code}
+              onChange={setCode}
+              autoFocus={false}
             />
             <p className="z-muted small">
-              Or enter the key:{' '}
-              <code className="z-mono secret">{enroll.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
+              Tip: add Zeno to a second device too, in case you lose your phone. If you do, Zeno support can
+              reset it after checking it’s you.
             </p>
-            <button
-              type="button"
-              className="z-btn z-btn--sm z-btn--quiet"
-              onClick={() => navigator.clipboard?.writeText(enroll.secret).catch(() => undefined)}
-            >
-              <Icon name="copy" size={16} /> Copy key
-            </button>
-            <p className="strong">2 · Enter the 6-digit code it shows</p>
-            <CodeInput id="enroll-code" label="Code from the app" value={code} onChange={setCode} />
-            <button className="z-btn z-btn--block" disabled={busy || code.length !== 6}>
+            <button className="z-btn z-btn--block z-btn--lg" disabled={busy || code.length !== 6}>
               Turn on authenticator
             </button>
-            <p className="z-muted small">
-              Tip: add Zeno to a second device too, in case you lose your phone.
-            </p>
+            <button type="button" className="link-btn center" onClick={() => setEnroll(null)}>
+              Not now
+            </button>
           </form>
-        ) : state.enrolled ? (
-          <button
-            type="button"
-            className="z-btn z-btn--block z-btn--ghost"
-            onClick={() => setConfirmOff(true)}
-          >
-            Turn off authenticator app
-          </button>
-        ) : (
-          <button type="button" className="z-btn z-btn--block" onClick={start} disabled={busy}>
-            Set up an authenticator app
-          </button>
-        )}
+        ) : null}
 
         <ChangePassword />
 
@@ -563,7 +642,7 @@ export function PlanSettings() {
 
   return (
     <div className="screen">
-      <FlowHeader title="Plan" backTo="/settings" />
+      <SubHeader title="Plan" />
       <main className="screen-main narrow">
         {note && <p className="z-note z-note--good">{note}</p>}
         {checkout === 'cancelled' && (
@@ -696,7 +775,7 @@ export function DataSettings() {
 
   return (
     <div className="screen">
-      <FlowHeader title="Your data" backTo="/settings" />
+      <SubHeader title="Your data" />
       <main className="screen-main narrow">
         {note && <p className="z-note z-note--good">{note}</p>}
         <ErrorNote message={error} />
@@ -923,7 +1002,7 @@ function ChangePassword() {
         />
       </label>
       {nonce !== null && (
-        <CodeInput id="pw-code" label="Code from the email" value={code} onChange={setCode} />
+        <CodeBoxes id="pw-code" label="Code from the email" value={code} onChange={setCode} />
       )}
       {done && <p className="z-note z-note--good">{done}</p>}
       <ErrorNote message={error} />

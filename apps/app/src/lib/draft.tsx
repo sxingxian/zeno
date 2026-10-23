@@ -1,5 +1,5 @@
 import type { ArithmeticResult, ParsedReceipt } from '@zeno/core';
-import { checkArithmetic, splitByItems, splitEvenly } from '@zeno/core';
+import { checkArithmetic, formatAmount, splitByItems, splitEvenly } from '@zeno/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { BillDetail, Person } from './types';
 
@@ -7,6 +7,10 @@ export interface Draft {
   receipt: ParsedReceipt;
   /** Lines the OCR check flagged (shown amber until the user edits or confirms them). */
   flagged: number[];
+  /** Why a line was flagged, by item index (e.g. "Price unclear: 12.00 or 17.00?"). */
+  flagNotes?: Record<number, string>;
+  /** When the receipt was scanned (ISO), shown on the Check screen. */
+  scannedAt?: string;
   people: Person[];
   /** allocations[itemIndex] = participant indexes */
   allocations: number[][];
@@ -35,10 +39,19 @@ export function emptyReceipt(): ParsedReceipt {
 }
 
 export function newDraft(receipt: ParsedReceipt, check?: ArithmeticResult, ownerName = 'You'): Draft {
-  const flagged = (check?.issues ?? []).flatMap((i) => (i.itemIndex != null ? [i.itemIndex] : []));
+  const issues = (check?.issues ?? []).filter((i) => i.itemIndex != null);
+  const flagged = issues.map((i) => i.itemIndex!);
+  const flagNotes: Record<number, string> = {};
+  for (const i of issues) {
+    if (i.code === 'line_vs_unit')
+      flagNotes[i.itemIndex!] =
+        `Price unclear: ${formatAmount(i.actualCents, receipt.currency)} or ${formatAmount(i.expectedCents, receipt.currency)}?`;
+  }
   return {
     receipt,
     flagged,
+    flagNotes,
+    scannedAt: new Date().toISOString(),
     people: [{ name: ownerName, colourIndex: 0, isOwner: true, paid: true }],
     allocations: receipt.items.map(() => []),
     mode: 'items',

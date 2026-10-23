@@ -46,24 +46,23 @@ export function Split() {
 
   return (
     <div className="screen">
-      <FlowHeader title="Who had what?" step={2} backTo="/check" />
-      <div className="split-top">
-        <div className="z-seg mode-seg" role="group" aria-label="How to split">
+      <FlowHeader
+        title={draft.mode === 'even' ? 'Split evenly' : 'Who had what?'}
+        step={2}
+        backTo="/check"
+        action={
           <button
             type="button"
-            aria-pressed={draft.mode === 'items'}
-            onClick={() => update((d) => ({ ...d, mode: 'items' }))}
-          >
-            By item
-          </button>
-          <button
-            type="button"
+            className="z-icon-btn glass even-btn"
+            aria-label="Split evenly"
             aria-pressed={draft.mode === 'even'}
-            onClick={() => update((d) => ({ ...d, mode: 'even' }))}
+            onClick={() => update((d) => ({ ...d, mode: d.mode === 'even' ? 'items' : 'even' }))}
           >
-            Evenly
+            <Icon name="divide" size={20} stroke={2} />
           </button>
-        </div>
+        }
+      />
+      <div className="split-top">
         <ul className="people-row" aria-label="People">
           {shares.map((s) => (
             <li key={s.index}>
@@ -111,7 +110,7 @@ export function Split() {
                         {it.qty > 1 ? `${it.qty}× ` : ''}
                         {it.name}
                       </span>
-                      <span className="z-mono strong">{formatMoney(it.totalCents, cur)}</span>
+                      <span className="amt strong">{formatMoney(it.totalCents, cur)}</span>
                     </div>
                     <div className="assign-toggles">
                       {draft.people.map((p, pi) => {
@@ -130,7 +129,7 @@ export function Split() {
                           </button>
                         );
                       })}
-                      {draft.people.length > 2 && who.length < draft.people.length && (
+                      {draft.people.length > 3 && who.length < draft.people.length && (
                         <button type="button" className="all-btn" onClick={() => everyone(i)}>
                           All
                         </button>
@@ -154,6 +153,13 @@ export function Split() {
               Everyone pays the same share of <strong>{formatMoney(draft.receipt.totalCents, cur)}</strong>.
               Any leftover cent goes to whoever paid.
             </p>
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--soft"
+              onClick={() => update((d) => ({ ...d, mode: 'items' }))}
+            >
+              Split by item instead
+            </button>
           </div>
         )}
       </main>
@@ -168,9 +174,13 @@ export function Split() {
                 style={{ background: `var(--z-p${(s.person.colourIndex % 6) + 1})` }}
                 aria-hidden="true"
               />
-              {s.person.isOwner ? `${s.person.name} (you)` : s.person.name}
-              {s.index === draft.payerIndex && <span className="z-chip z-chip--good">paid</span>}
-              <span className="z-mono strong push">{formatMoney(s.shareCents, cur)}</span>
+              <span>
+                {s.person.name}
+                {s.person.isOwner || s.index === draft.payerIndex
+                  ? ` (${[s.person.isOwner ? 'you' : '', s.index === draft.payerIndex ? 'paid' : ''].filter(Boolean).join(', ')})`
+                  : ''}
+              </span>
+              <span className="amt strong push">{formatMoney(s.shareCents, cur)}</span>
             </li>
           ))}
         </ul>
@@ -236,14 +246,14 @@ function AddPersonSheet({
   const [friends, setFriends] = useState<{ id: string; name: string }[] | null>(null);
   const [query, setQuery] = useState('');
   const [email, setEmail] = useState('');
-  const [emailName, setEmailName] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setName('');
       setEmail('');
-      setEmailName('');
+      setPicked(new Set());
       setError(null);
       setColour(nextColour(draft));
     }
@@ -262,6 +272,8 @@ function AddPersonSheet({
     (f) => !onBill.has(f.id) && f.name.toLowerCase().includes(query.toLowerCase()),
   );
   const close = () => onClose();
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const count = picked.size + (emailOk ? 1 : 0);
 
   return (
     <Sheet open={open} onClose={close} title="Add people">
@@ -321,22 +333,46 @@ function AddPersonSheet({
                 </label>
               ))}
             </fieldset>
-            <p className="z-muted small">
+            <p className="info-box">
               {name.trim() || 'They'} {name.trim() ? 'is' : 'are'} saved on this bill only. Send the share
               image so they know their part.
               {signedIn ? ' If they join Zeno later, you can link them from the bill.' : ''}
             </p>
-            <button className="z-btn z-btn--block" disabled={!name.trim()}>
+            <button className="z-btn z-btn--block z-btn--lg" disabled={!name.trim()}>
               Add {name.trim() || 'person'}
             </button>
           </form>
         ) : (
-          <div className="z-stack">
-            <label className="z-field" htmlFor="friend-q">
+          <form
+            className="z-stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const em = email.trim().toLowerCase();
+              if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
+                setError('Enter a valid email address.');
+                return;
+              }
+              if (em && draft.people.some((p) => p.email === em)) {
+                setError('That email is already on this bill.');
+                return;
+              }
+              let colour = nextColour(draft);
+              const add = (p: Omit<Person, 'colourIndex' | 'isOwner' | 'paid'>) => {
+                onAdd({ ...p, colourIndex: colour % 6, isOwner: false, paid: false });
+                colour += 1;
+              };
+              for (const f of (friends ?? []).filter((f) => picked.has(f.id)))
+                add({ name: f.name.slice(0, 40), friendId: f.id });
+              if (em) add({ name: nameFromEmail(em), email: em });
+              close();
+            }}
+          >
+            <label className="search-pill" htmlFor="friend-q">
+              <Icon name="search" size={18} />
               <span className="z-sr">Search your Zeno friends</span>
               <input
                 id="friend-q"
-                className="z-input"
+                type="search"
                 placeholder="Search your Zeno friends"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -351,84 +387,75 @@ function AddPersonSheet({
                   : 'No match.'}
               </p>
             ) : (
-              <ul className="plain-list friend-list">
-                {shown.map((f) => (
-                  <li key={f.id}>
-                    <button
-                      type="button"
-                      className="friend-row"
-                      onClick={() => {
-                        onAdd({
-                          name: f.name.slice(0, 40),
-                          colourIndex: nextColour(draft),
-                          isOwner: false,
-                          paid: false,
-                          friendId: f.id,
-                        });
-                        close();
-                      }}
-                    >
-                      <Avatar name={f.name} colourIndex={nextColour(draft)} size={32} />
-                      <span>{f.name}</span>
-                      <span className="push z-muted small">Add</span>
-                    </button>
-                  </li>
-                ))}
+              <ul className="plain-list friend-list" aria-label="Zeno friends">
+                {shown.map((f, k) => {
+                  const on = picked.has(f.id);
+                  return (
+                    <li key={f.id}>
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={on}
+                        className="friend-row"
+                        onClick={() =>
+                          setPicked((cur) => {
+                            const next = new Set(cur);
+                            if (next.has(f.id)) next.delete(f.id);
+                            else next.add(f.id);
+                            return next;
+                          })
+                        }
+                      >
+                        <Avatar name={f.name} colourIndex={(nextColour(draft) + k) % 6} size={38} />
+                        <span className="friend-text">
+                          <strong>{f.name}</strong>
+                          <span>Zeno friend · gets a request when you save</span>
+                        </span>
+                        <span className="check-box" aria-hidden="true">
+                          {on && <Icon name="check" size={16} stroke={2.4} />}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
-            <form
-              className="z-stack invite-box"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const em = email.trim().toLowerCase();
-                const n = emailName.trim().slice(0, 40);
-                if (!n || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
-                  setError('Enter a name and a valid email.');
-                  return;
-                }
-                if (draft.people.some((p) => p.email === em)) {
-                  setError('That email is already on this bill.');
-                  return;
-                }
-                onAdd({ name: n, colourIndex: nextColour(draft), isOwner: false, paid: false, email: em });
-                close();
-              }}
-            >
-              <p className="strong">Not a friend yet? Invite by email</p>
-              <div className="two-col">
-                <input
-                  className="z-input"
-                  aria-label="Their name"
-                  placeholder="Name"
-                  maxLength={40}
-                  value={emailName}
-                  onChange={(e) => setEmailName(e.target.value)}
-                />
-                <input
-                  className="z-input"
-                  aria-label="Their email"
-                  placeholder="Email"
-                  type="email"
-                  inputMode="email"
-                  autoCapitalize="none"
-                  maxLength={254}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              <ErrorNote message={error} />
-              <p className="z-muted small">
-                They get a request when you save, and choose to accept. Then this bill shows in their history,
-                and on their computer if they’re on Plus. They see this bill only, never your other bills. We
-                don’t say whether an email has an account.
-              </p>
-              <button className="z-btn z-btn--block z-btn--ghost">Add and invite</button>
-            </form>
-          </div>
+            <label className="z-field invite-field" htmlFor="invite-email">
+              Not a friend yet? Invite by email
+              <input
+                id="invite-email"
+                className="z-input"
+                placeholder="name@example.com"
+                type="email"
+                inputMode="email"
+                autoCapitalize="none"
+                autoComplete="off"
+                maxLength={254}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+            <ErrorNote message={error} />
+            <p className="info-box">
+              They get a request and choose to accept. Then this bill shows in their history, and on their
+              computer if they’re on Plus. They see this bill’s items, who had what and the totals, never your
+              other bills. We don’t say whether an email has an account.
+            </p>
+            <button className="z-btn z-btn--block z-btn--lg" disabled={count === 0}>
+              {count === 0 ? 'Choose who to add' : `Add ${count} ${count === 1 ? 'person' : 'people'}`}
+            </button>
+          </form>
         )}
       </div>
     </Sheet>
   );
+}
+
+/** "daniel.lim@x.com" → "Daniel". They can be renamed from their chip. */
+function nameFromEmail(email: string): string {
+  const first = (email.split('@')[0] ?? '').split(/[._+-]/)[0] ?? '';
+  const n = first.replace(/\d+/g, '');
+  return n ? (n[0]!.toUpperCase() + n.slice(1)).slice(0, 40) : 'Guest';
 }
 
 function PersonSheet({
