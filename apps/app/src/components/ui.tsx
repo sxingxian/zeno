@@ -1,3 +1,4 @@
+import { Monkey } from '@zeno/ui';
 import { personColour } from '@zeno/tokens';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router';
@@ -46,11 +47,14 @@ export function FlowHeader({
   title,
   step,
   backTo,
+  onBack,
   action,
 }: {
   title: string;
   step?: number;
   backTo?: string;
+  /** Custom Back (e.g. return to the bill being edited). */
+  onBack?: () => void;
   action?: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -61,7 +65,7 @@ export function FlowHeader({
           type="button"
           className="z-icon-btn glass"
           aria-label="Back"
-          onClick={() => (backTo ? navigate(backTo) : navigate(-1))}
+          onClick={() => (onBack ? onBack() : backTo ? navigate(backTo) : navigate(-1))}
         >
           <Icon name="back" />
         </button>
@@ -197,12 +201,36 @@ function TabLink({ to, icon, label }: { to: string; icon: IconName; label: strin
   );
 }
 
+/** Full-screen wait: Zeno breathing, with words saying what's happening. */
 export function Spinner({ label = 'Loading' }: { label?: string }) {
   return (
-    <div className="center-fill" role="status">
-      <span className="z-spinner" />
-      <span className="z-sr">{label}</span>
+    <div className="center-fill loader" role="status">
+      <span className="loader-zeno" aria-hidden="true">
+        <Monkey width={56} height={56} />
+      </span>
+      <span className="loader-dots">
+        {label}
+        <span aria-hidden="true">…</span>
+      </span>
     </div>
+  );
+}
+
+/** Placeholder rows shaped like the list that's loading (history, bills). */
+export function SkeletonList({ rows = 5, label = 'Loading' }: { rows?: number; label?: string }) {
+  return (
+    <ul className="plain-list skel-list" role="status" aria-label={label}>
+      {Array.from({ length: rows }, (_, i) => (
+        <li key={i} className="skel-item">
+          <span className="skel skel--round" />
+          <span className="skel-lines">
+            <span className="skel" style={{ width: `${48 + ((i * 17) % 30)}%` }} />
+            <span className="skel skel--sm" style={{ width: `${30 + ((i * 11) % 20)}%` }} />
+          </span>
+          <span className="skel skel--amt" />
+        </li>
+      ))}
+    </ul>
   );
 }
 

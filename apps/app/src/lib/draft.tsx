@@ -30,6 +30,13 @@ export interface Draft {
    * Shares are worked out in the receipt's currency, then converted.
    */
   fx?: Conversion | null;
+  /**
+   * Editing a saved bill: where Back goes from the screen the edit started on
+   * (the bill's page), and which screen that was.
+   */
+  editing?: { returnTo: string; entry: 'check' | 'share' } | null;
+  /** Opened for typing in because the scan allowance is used up (shown as a note on Check). */
+  outOfScans?: { resetsOn: string | null; guest: boolean } | null;
   /** Set once the person picked "Split in" themselves (so it isn't auto-filled again). */
   fxChosen?: boolean;
   /** Server id once saved (signed-in) or local id (guest). */

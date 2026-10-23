@@ -52,7 +52,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
         </main>
       </div>
     );
-  if (!bill) return error ? <ErrorNote message={error} /> : <Spinner />;
+  if (!bill) return error ? <ErrorNote message={error} /> : <Spinner label="Opening the bill" />;
 
   const b = bill.bill;
   const cur = b.currency;
@@ -81,8 +81,11 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
     }
   }
 
-  function edit(to: string) {
-    start(fromBillDetail(bill!));
+  function edit(to: '/check' | '/share') {
+    start({
+      ...fromBillDetail(bill!),
+      editing: { returnTo: `/bills/${b.id}`, entry: to === '/share' ? 'share' : 'check' },
+    });
     navigate(to);
   }
 
@@ -421,7 +424,7 @@ export function LocalBillDetail() {
       .catch(() => setBill(null));
   }, [id]);
 
-  if (bill === undefined) return <Spinner />;
+  if (bill === undefined) return <Spinner label="Opening the bill" />;
   if (bill === null)
     return (
       <div className="screen">
@@ -435,8 +438,12 @@ export function LocalBillDetail() {
   const d: Draft = bill.draft;
   const { shares, fx } = computeShares(d);
   const cur = d.receipt.currency;
-  const open = (to: string) => {
-    start({ ...d, dirty: false });
+  const open = (to: '/check' | '/share') => {
+    start({
+      ...d,
+      dirty: false,
+      editing: { returnTo: `/local/${d.savedId}`, entry: to === '/share' ? 'share' : 'check' },
+    });
     navigate(to);
   };
 

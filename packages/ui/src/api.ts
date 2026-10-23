@@ -22,7 +22,12 @@ export interface ApiClient {
  * Small fetch wrapper for the Zeno API. Tokens go in the Authorization header
  * (never cookies), so the API needs no CSRF protection and no credentials mode.
  */
-export function createApi(baseUrl: string, getToken: () => Promise<string | null>): ApiClient {
+export function createApi(
+  baseUrl: string,
+  getToken: () => Promise<string | null>,
+  /** Extra headers for some requests (e.g. the device hint on scans). */
+  headersFor?: (path: string) => Record<string, string>,
+): ApiClient {
   async function request<T>(
     method: string,
     path: string,
@@ -34,6 +39,7 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
+    if (headersFor) Object.assign(headers, headersFor(path));
     const res = await fetch(`${baseUrl}${path}`, {
       method,
       headers,

@@ -12,8 +12,6 @@ export const APP_ICONS = {
   nap: 'Nap',
   coin: 'Coin',
   halves: 'Halves',
-  zmark: 'Z mark',
-  ztail: 'Z tail',
 } as const;
 export type AppIconId = keyof typeof APP_ICONS;
 

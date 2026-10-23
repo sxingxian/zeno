@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Icon, Notice, PageTitle, ReasonDialog, fmtDate } from '../components';
+import { Icon, Notice, PageTitle, ReasonDialog, SkeletonRows, fmtDate } from '../components';
 import { api } from '../lib/clients';
 import { can, useAdmin } from '../lib/admin';
 import { apiError } from '../lib/errors';
@@ -165,7 +165,7 @@ export function UsersPage() {
       <div className="grid2 wide-left">
         <section className="z-card">
           {users === null ? (
-            <span className="z-spinner" role="status" aria-label="Loading" />
+            <SkeletonRows rows={6} cols={4} />
           ) : users.length === 0 ? (
             <p className="z-muted">{searched ? `No account uses ${searched}.` : 'No accounts yet.'}</p>
           ) : (

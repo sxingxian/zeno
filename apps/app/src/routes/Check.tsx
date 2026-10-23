@@ -4,12 +4,12 @@ import { DateField, TimeField, todayIso } from '@zeno/ui';
 import { useReceiptTax } from '../lib/tax';
 import { CurrencyCard } from '../components/CurrencyCard';
 import { useMemo, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { MoneyInput } from '../components/MoneyInput';
 import { FlowHeader, Sheet } from '../components/ui';
 import { useDraft } from '../lib/draft';
-import { CATEGORIES } from '../lib/format';
+import { CATEGORIES, formatDate } from '../lib/format';
 
 /** Charge names; tax uses its local name (GST, VAT, SST, sales tax…). */
 const kindLabels = (tax: string): Record<AdjustmentKind, string> => ({
@@ -53,12 +53,27 @@ export function Check() {
   const [itemEdit, setItemEdit] = useState<number | null>(null);
   const [adjEdit, setAdjEdit] = useState<number | null>(null);
   const KIND_LABEL = kindLabels(useReceiptTax(draft?.receipt.currency).label);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const { clear } = useDraft();
 
   const check = useMemo(() => (draft ? checkArithmetic(draft.receipt) : null), [draft]);
   if (!draft || !check) return <Navigate to="/scan" replace />;
 
   const r = draft.receipt;
   const cur = r.currency;
+  // Editing a saved bill: Back returns to that bill (asking first if anything changed).
+  const editingBill = draft.editing?.entry === 'check' ? draft.editing : null;
+  function leave() {
+    setConfirmLeave(false);
+    const to = editingBill!.returnTo;
+    clear();
+    navigate(to, { replace: true });
+  }
+  function back() {
+    if (!editingBill) return navigate('/scan');
+    if (draft!.dirty) setConfirmLeave(true);
+    else leave();
+  }
   const itemsTotal = sum(r.items.map((i) => i.totalCents));
   const calcTotal = itemsTotal + sum(r.adjustments.map((a) => a.amountCents));
   const flaggedCount = draft.flagged.length;
@@ -100,21 +115,53 @@ export function Check() {
   return (
     <div className="screen">
       <FlowHeader
-        title="Check the receipt"
+        title={editingBill ? 'Edit the receipt' : 'Check the receipt'}
         step={1}
-        backTo="/scan"
+        onBack={back}
         action={
-          <button
-            type="button"
-            className="z-icon-btn glass"
-            aria-label="Retake photo"
-            onClick={() => navigate('/scan')}
-          >
-            <Icon name="camera" />
-          </button>
+          editingBill || draft.outOfScans ? undefined : (
+            <button
+              type="button"
+              className="z-icon-btn glass"
+              aria-label="Retake photo"
+              onClick={() => navigate('/scan')}
+            >
+              <Icon name="camera" />
+            </button>
+          )
         }
       />
+      <Sheet open={confirmLeave} onClose={() => setConfirmLeave(false)} title="Discard your changes?">
+        <div className="z-stack">
+          <p className="z-muted">Your edits to this bill haven’t been saved.</p>
+          <button
+            type="button"
+            className="z-btn z-btn--block z-btn--lg"
+            onClick={() => setConfirmLeave(false)}
+          >
+            Keep editing
+          </button>
+          <button type="button" className="z-btn z-btn--block z-btn--soft z-btn--lg" onClick={leave}>
+            Discard changes
+          </button>
+        </div>
+      </Sheet>
       <main className="screen-main with-footer">
+        {draft.outOfScans && (
+          <p className="z-note out-of-scans" role="status">
+            <strong>
+              No scans left
+              {draft.outOfScans.resetsOn
+                ? ` until ${formatDate(draft.outOfScans.resetsOn, { day: 'numeric', month: 'short' })}`
+                : ''}
+              .
+            </strong>{' '}
+            Type the items in below and Zeno splits it the same way.{' '}
+            <Link to={draft.outOfScans.guest ? '/signup?next=/scan' : '/settings/plan'}>
+              {draft.outOfScans.guest ? 'Create a free account for more scans' : 'Get more scans'}
+            </Link>
+          </p>
+        )}
         <section className="z-card z-stack details-card" aria-label="Receipt details">
           <label className="z-field" htmlFor="merchant">
             Merchant
@@ -243,6 +290,7 @@ export function Check() {
                 </dd>
               </div>
             ))}
+            <hr className="totals-rule" aria-hidden="true" />
             <dt className="total-dt">Total</dt>
             <dd className="total-dd z-display total-figure">{formatMoney(r.totalCents, cur)}</dd>
           </dl>
@@ -682,9 +730,20 @@ function FeesCard({
 
   const disc = (idx.discount >= 0 ? r.adjustments[idx.discount] : null) ?? null;
   const [discMode, setDiscMode] = useState<'pct' | 'amt'>(disc && disc.ratePercent == null ? 'amt' : 'pct');
+  // A charge printed as an amount only still fills its field: the percentage is worked out from what it applies to.
   const rateText = (i: number) => {
     const a = i >= 0 ? r.adjustments[i] : null;
-    return a?.ratePercent != null ? String(a.ratePercent) : '';
+    if (!a) return '';
+    if (a.ratePercent != null) return String(a.ratePercent);
+    const base = baseFor(a.kind, r, i);
+    if (!base || !a.amountCents) return '';
+    const pct = (Math.abs(a.amountCents) / base) * 100;
+    const snapped = Math.abs(pct - Math.round(pct)) < 0.05 ? Math.round(pct) : Math.round(pct * 100) / 100;
+    return String(snapped);
+  };
+  const amountNote = (i: number, fallback: string) => {
+    const a = i >= 0 ? r.adjustments[i] : null;
+    return a ? `${formatMoney(Math.abs(a.amountCents), cur)} on the receipt` : fallback;
   };
 
   return (
@@ -735,7 +794,10 @@ function FeesCard({
           )}
         </div>
 
-        <label htmlFor="fee-svc">Service charge</label>
+        <label htmlFor="fee-svc">
+          Service charge
+          {idx.service >= 0 && <span>{amountNote(idx.service, '')}</span>}
+        </label>
         <div className="fee-input">
           <RateInput
             id="fee-svc"
@@ -747,7 +809,7 @@ function FeesCard({
 
         <label htmlFor="fee-gst">
           {taxLabel}
-          <span>On subtotal + service charge</span>
+          <span>{amountNote(idx.tax, 'On subtotal + service charge')}</span>
         </label>
         <div className="fee-input">
           <RateInput id="fee-gst" value={rateText(idx.tax)} onChange={(t) => setRate('tax', idx.tax, t)} />

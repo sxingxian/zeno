@@ -1,4 +1,4 @@
-import { createStore, del, entries, get, set } from 'idb-keyval';
+import { clear, createStore, del, entries, get, set } from 'idb-keyval';
 import type { Draft } from './draft';
 
 /**
@@ -48,4 +48,9 @@ export async function getLocalBill(id: string): Promise<LocalBill | undefined> {
 
 export async function deleteLocalBill(id: string): Promise<void> {
   await del(id, store);
+}
+
+/** Ending a guest session deletes every bill kept on this phone. */
+export async function clearLocalBills(): Promise<void> {
+  await clear(store);
 }

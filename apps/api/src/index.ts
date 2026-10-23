@@ -47,7 +47,7 @@ export function createApp(
     return cors({
       origin: (origin) => (allowed.includes(origin) ? origin : null),
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Authorization', 'Content-Type'],
+      allowHeaders: ['Authorization', 'Content-Type', 'X-Zeno-Device'],
       exposeHeaders: ['X-Request-Id'],
       maxAge: 600,
       credentials: false,

@@ -1,3 +1,4 @@
+import { Monkey } from '@zeno/ui';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AdminProvider, can, useAdmin } from './lib/admin';
 import { CompliancePage } from './pages/Compliance';
@@ -14,8 +15,10 @@ function Gate() {
   const { stage, role } = useAdmin();
   if (stage === 'loading')
     return (
-      <div className="center">
-        <span className="z-spinner" role="status" aria-label="Loading" />
+      <div className="boot" role="status">
+        <Monkey width={48} height={48} />
+        <span className="z-spinner" aria-hidden="true" />
+        <span>Checking your access…</span>
       </div>
     );
   if (stage !== 'ready') return <Login />;

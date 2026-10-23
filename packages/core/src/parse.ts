@@ -27,6 +27,70 @@ export type ParseOutcome = { ok: true; receipt: ParsedReceipt } | { ok: false; e
 
 const KINDS = new Set(['discount', 'service', 'tax', 'rounding', 'other']);
 
+/**
+ * Lines that are a tax, whatever the receipt calls it: GST, SST, VAT, tax,
+ * sales tax / sale_tax, service tax, consumption tax, PPN, PB1, IVA, TVA,
+ * MwSt… ("service charge" is not a tax; "taxi" is not either.)
+ */
+export const TAX_LABEL =
+  /(^|[^a-z])(g\.?s\.?t|s\.?s\.?t|h\.?s\.?t|v\.?a\.?t|taxe?s?|sales?[\s_-]*tax|service[\s_-]*tax|consumption[\s_-]*tax|state[\s_-]*tax|city[\s_-]*tax|ppn|pb1|iva|tva|mwst|ust|igv|kdv|消費税|税)([^a-z]|$)/i;
+/** "GST 9% incl.", "Tax included", "inclusive of GST": shown for information, already in the prices. */
+const INCLUDED = /\b(incl\.?|inclusive|included|includes)\b|内税|税込/i;
+const PERCENT = /(\d{1,2}(?:\.\d{1,3})?)\s*%/;
+
+export function isTaxLabel(label: string): boolean {
+  return TAX_LABEL.test(label) && !/tax\s*invoice|tax\s*id|tax\s*no|tax\s*reg/i.test(label);
+}
+
+type Line = { name: string; qty: number; totalCents: number | null; unitPriceCents: number | null };
+type Charge = { kind: string; label: string; ratePercent: number | null; amountCents: number | null };
+
+/**
+ * Put every tax-like line in the tax field: items and "other" charges that are
+ * really tax become tax adjustments, the rate is read from the label, and
+ * lines that only say how much tax is already included are dropped (when the
+ * printed total confirms it), so nobody is charged twice.
+ */
+export function normaliseCharges(
+  items: Line[],
+  adjustments: Charge[],
+  totalCents: number | null,
+): { items: Line[]; adjustments: Charge[] } {
+  const keptItems: Line[] = [];
+  const charges: Charge[] = [];
+  for (const it of items) {
+    if (isTaxLabel(it.name) && it.totalCents != null && it.totalCents > 0) {
+      charges.push({
+        kind: 'tax',
+        label: it.name.slice(0, 60),
+        ratePercent: null,
+        amountCents: it.totalCents,
+      });
+    } else keptItems.push(it);
+  }
+  for (const a of adjustments) {
+    const tax = a.kind === 'tax' || (a.kind !== 'discount' && a.kind !== 'rounding' && isTaxLabel(a.label));
+    charges.push(tax ? { ...a, kind: 'tax' } : a);
+  }
+  for (const c of charges) {
+    if (c.kind !== 'tax' || c.ratePercent != null) continue;
+    const m = PERCENT.exec(c.label);
+    if (m) c.ratePercent = Number(m[1]);
+  }
+  // Tax already inside the prices: drop it when the label says so, or when the
+  // printed total only adds up without it.
+  const sum = (xs: { totalCents?: number | null; amountCents?: number | null }[]) =>
+    xs.reduce((n, x) => n + (x.totalCents ?? x.amountCents ?? 0), 0);
+  let out = charges;
+  for (const c of charges.filter((x) => x.kind === 'tax')) {
+    const without = out.filter((x) => x !== c);
+    const fitsWithout = totalCents != null && sum(keptItems) + sum(without) === totalCents;
+    const fitsWith = totalCents != null && sum(keptItems) + sum(out) === totalCents;
+    if ((INCLUDED.test(c.label) && !fitsWith) || (fitsWithout && !fitsWith)) out = without;
+  }
+  return { items: keptItems, adjustments: out };
+}
+
 function normaliseDate(d: string | null | undefined): string | null {
   if (!d) return null;
   const s = d.trim();
@@ -97,15 +161,16 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
 
   const totalCents = m.total != null ? toCents(m.total, cur) : null;
   if (totalCents == null) return { ok: false, error: 'missing_total' };
+  const fixed = normaliseCharges(items, adjustments, totalCents);
 
   const candidate = {
     merchant: m.merchant ? String(m.merchant).trim().slice(0, 120) : null,
     date: normaliseDate(m.date ?? null),
     time: normaliseTime(m.time ?? null),
     currency: cur,
-    items,
+    items: fixed.items,
     subtotalCents: m.subtotal != null ? toCents(m.subtotal, cur) : null,
-    adjustments,
+    adjustments: fixed.adjustments,
     totalCents,
   };
   const parsed = ParsedReceiptSchema.safeParse(candidate);

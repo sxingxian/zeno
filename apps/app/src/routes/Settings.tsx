@@ -27,6 +27,9 @@ import { config } from '../lib/config';
 import { downloadBlob, formatDate, formatDateTime, maskEmail } from '../lib/format';
 import { priceLabel, usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
+import { clearLocalBills, listLocalBills } from '../lib/guest-store';
+import { useInstall } from '../components/InstallHint';
+import { useDraft } from '../lib/draft';
 import { priceTaxNote, useCountry, useTaxName } from '../lib/tax';
 
 function apiError(e: unknown): string {
@@ -67,6 +70,22 @@ function SettingsLink({ to, icon, title, sub }: { to: string; icon: IconName; ti
 
 export function SettingsHome() {
   const { ready, session, signedIn, me, signOut } = useSession();
+  const { clear: clearDraft } = useDraft();
+  const [endGuestCount, setEndGuest] = useState<number | null>(null);
+  const install = useInstall();
+  const [ending, setEnding] = useState(false);
+  async function endGuest() {
+    setEnding(true);
+    try {
+      await clearLocalBills();
+    } catch {
+      /* storage blocked: nothing kept anyway */
+    }
+    clearDraft();
+    await signOut();
+    setEndGuest(null);
+    navigate('/', { replace: true });
+  }
   const navigate = useNavigate();
   if (ready && !session) return <Navigate to="/" replace />;
 
@@ -141,6 +160,33 @@ export function SettingsHome() {
             />
           )}
         </ul>
+        {install.mode !== 'none' && (
+          <ul className="plain-list settings-list">
+            <li>
+              {install.mode === 'prompt' ? (
+                <button type="button" className="settings-row" onClick={install.install}>
+                  <span className="settings-icon" aria-hidden="true">
+                    <Icon name="download" size={18} />
+                  </span>
+                  <span className="settings-text">
+                    <strong>Install Zeno</strong>
+                    <span className="z-muted small">Open it from your home screen, full-screen</span>
+                  </span>
+                </button>
+              ) : (
+                <div className="settings-row">
+                  <span className="settings-icon" aria-hidden="true">
+                    <Icon name="download" size={18} />
+                  </span>
+                  <span className="settings-text">
+                    <strong>Install Zeno</strong>
+                    <span className="z-muted small">In Safari: Share, then Add to Home Screen</span>
+                  </span>
+                </div>
+              )}
+            </li>
+          </ul>
+        )}
         <ul className="plain-list settings-list">
           <li>
             <a href={`${config.siteUrl}/privacy`} className="settings-row" rel="noopener">
@@ -161,14 +207,44 @@ export function SettingsHome() {
           <button
             type="button"
             className="z-btn z-btn--block z-btn--ghost"
+            disabled={ending}
             onClick={async () => {
-              await signOut();
-              navigate('/', { replace: true });
+              if (signedIn) {
+                await signOut();
+                navigate('/', { replace: true });
+                return;
+              }
+              // Guests: warn first when there are bills on this phone, because they'll be deleted.
+              const n = (await listLocalBills()).length;
+              if (n > 0) setEndGuest(n);
+              else await endGuest();
             }}
           >
-            <Icon name="logout" /> {signedIn ? 'Sign out' : 'End guest session'}
+            <Icon name="logout" /> {signedIn ? 'Sign out' : ending ? 'Ending…' : 'End guest session'}
           </button>
         )}
+        <Sheet open={endGuestCount != null} onClose={() => setEndGuest(null)} title="End guest session?">
+          <div className="z-stack">
+            <p>
+              The <strong>{endGuestCount === 1 ? 'bill' : `${endGuestCount} bills`}</strong> saved on this
+              phone will be deleted for good, along with anything you haven’t saved yet.
+            </p>
+            <p className="z-muted small">
+              To keep them, create a free account first: your bills move into it.
+            </p>
+            <Link to="/signup?next=/history" className="z-btn z-btn--block z-btn--lg">
+              Create a free account
+            </Link>
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--danger"
+              disabled={ending}
+              onClick={endGuest}
+            >
+              {ending ? 'Deleting…' : `Delete ${endGuestCount === 1 ? 'it' : 'them'} and end session`}
+            </button>
+          </div>
+        </Sheet>
         <p className="z-muted tiny center">Zeno · made in Singapore</p>
       </main>
       <TabBar />
@@ -226,7 +302,7 @@ export function ProfileSettings() {
 const ICON_GROUPS: { title: string; ids: AppIconId[] }[] = [
   { title: 'Recommended', ids: ['peek', 'onsen'] },
   { title: 'Night', ids: ['nightPeek', 'nightReceipt', 'moon', 'dusk'] },
-  { title: 'More', ids: ['receipt', 'nap', 'coin', 'halves', 'zmark', 'ztail'] },
+  { title: 'More', ids: ['receipt', 'nap', 'coin', 'halves'] },
 ];
 
 export function AppearanceSettings() {

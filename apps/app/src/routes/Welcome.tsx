@@ -81,7 +81,13 @@ export function Welcome() {
       </h1>
 
       <div className="welcome-sheet">
-        <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={guest} disabled={busy}>
+        <button
+          type="button"
+          className="z-btn z-btn--block z-btn--lg"
+          onClick={guest}
+          disabled={busy}
+          aria-busy={busy}
+        >
           {busy ? 'Starting…' : 'Start as a guest'}
         </button>
         <p className="welcome-sub">{allowance} · bills stay on this phone</p>

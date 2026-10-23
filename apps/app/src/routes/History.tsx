@@ -3,7 +3,7 @@ import { ApiRequestError, Monkey, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { Icon, type IconName } from '../components/Icon';
-import { Avatar, ErrorNote, PageHeader, TabBar } from '../components/ui';
+import { Avatar, ErrorNote, PageHeader, SkeletonList, TabBar } from '../components/ui';
 import { api } from '../lib/clients';
 import { formatDate, monthKey, monthLabel, shortDay } from '../lib/format';
 import { listLocalBills, type LocalBill } from '../lib/guest-store';
@@ -13,6 +13,7 @@ import type { MyBill, Quota } from '../lib/types';
 import { quotaText } from './Scan';
 import { useCountry } from '../lib/tax';
 import { computeShares } from '../lib/draft';
+import { InstallHint } from '../components/InstallHint';
 import { receiptTaxName } from '@zeno/core';
 
 interface Row {
@@ -169,6 +170,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
         </Link>
       </PageHeader>
       <main className="screen-main history-main">
+        {!sharedOnly && <InstallHint />}
         <label className="search-pill history-search">
           <Icon name="search" size={18} />
           <span className="z-sr">Search receipts</span>
@@ -269,7 +271,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
         ))}
 
         {loading ? (
-          <span className="z-spinner center-block" role="status" aria-label="Loading bills" />
+          <SkeletonList rows={6} label="Loading bills" />
         ) : rows.length === 0 ? (
           <div className="empty">
             <Monkey width={96} height={96} />

@@ -1,5 +1,5 @@
 import { Monkey } from '@zeno/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { Icon } from '../components';
 import { api, ROLE_LABEL } from '../lib/clients';
@@ -11,6 +11,27 @@ export function Layout() {
   const { pathname } = useLocation();
   const [openPdpa, setOpenPdpa] = useState<number | null>(null);
   const seesPdpa = can(role, 'owner', 'compliance');
+  // Phones and small tablets: the menu is a drawer behind a hamburger button.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuBtn = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLElement>(null);
+  useEffect(() => setMenuOpen(false), [pathname]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    drawer.current?.querySelector<HTMLElement>('a, button')?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        menuBtn.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    document.body.classList.add('menu-open');
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.classList.remove('menu-open');
+    };
+  }, [menuOpen]);
 
   // Open PDPA requests, shown as a count in the menu (refreshed on navigation).
   useEffect(() => {
@@ -35,9 +56,26 @@ export function Layout() {
     { to: '/compliance', label: 'PDPA and audit log', icon: 'shield', show: seesPdpa, count: openPdpa },
     { to: '/staff', label: 'Staff', icon: 'team', show: can(role, 'owner') },
   ];
+  const current = links.find((l) => (l.to === '/' ? pathname === '/' : pathname.startsWith(l.to)));
   return (
-    <div className="shell">
-      <aside className="side">
+    <div className={`shell${menuOpen ? ' is-menu-open' : ''}`}>
+      <header className="topbar">
+        <button
+          ref={menuBtn}
+          type="button"
+          className="menu-btn"
+          aria-label="Menu"
+          aria-expanded={menuOpen}
+          aria-controls="admin-menu"
+          onClick={() => setMenuOpen((o) => !o)}
+        >
+          <span aria-hidden="true" />
+        </button>
+        <span className="topbar-title">{current?.label ?? 'Admin'}</span>
+        <Monkey width={26} height={26} />
+      </header>
+      <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />
+      <aside className="side" id="admin-menu" ref={drawer}>
         <NavLink to="/" className="brand" aria-label="Zeno admin home">
           <Monkey width={28} height={28} />
           <span className="z-logo-word">zeno</span>

@@ -1046,3 +1046,12 @@ a:hover {
   left: auto;
   right: 0;
 }
+.z-btn[aria-busy='true']::before {
+  content: '';
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: z-spin 0.8s linear infinite;
+}

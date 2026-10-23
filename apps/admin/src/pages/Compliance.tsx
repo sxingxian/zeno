@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ACTION_LABEL, Notice, PageTitle, ReasonDialog, fmtDate, fmtDateTime } from '../components';
+import {
+  ACTION_LABEL,
+  Notice,
+  PageTitle,
+  ReasonDialog,
+  SkeletonRows,
+  fmtDate,
+  fmtDateTime,
+} from '../components';
 import { ROLE_LABEL, type Role } from '../lib/clients';
 import { api } from '../lib/clients';
 import { apiError } from '../lib/errors';
@@ -112,7 +120,7 @@ export function CompliancePage() {
             <h2 className="card-title">Requests from users</h2>
           </div>
           {reqs === null ? (
-            <span className="z-spinner" role="status" aria-label="Loading" />
+            <SkeletonRows rows={3} cols={4} />
           ) : reqs.length === 0 ? (
             <p className="z-muted">No requests.</p>
           ) : (

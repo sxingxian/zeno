@@ -134,6 +134,32 @@ describe('bill payload', () => {
   });
 });
 
+describe('guest device allowance', () => {
+  it('gives every browser on one device the same guest allowance', async () => {
+    const { quotaSubject } = await import('../src/routes/scans');
+    const make = (ua: string, device: string, ip = 'aaa') =>
+      ({
+        req: {
+          header: (h: string) => (h === 'User-Agent' ? ua : h === 'X-Zeno-Device' ? device : undefined),
+        },
+        get: (k: string) => (k === 'ipHash' ? ip : undefined),
+        env: env(),
+      }) as never;
+    const user = { id: 'u1', isAnonymous: true } as never;
+    const safari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1';
+    const chrome = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) CriOS/130.0 Mobile/15E148';
+    const a = await quotaSubject(make(safari, '844x390@3|Asia/Singapore'), user, 'guest');
+    const b = await quotaSubject(make(chrome, '844x390@3|Asia/Singapore'), { id: 'u2' } as never, 'guest');
+    expect(a).toMatch(/^dev:[0-9a-f]{32}$/);
+    expect(b).toBe(a);
+    // Another phone on the same network, or the same phone elsewhere, is a different device.
+    expect(await quotaSubject(make(safari, '932x430@3|Asia/Singapore'), user, 'guest')).not.toBe(a);
+    expect(await quotaSubject(make(safari, '844x390@3|Asia/Singapore', 'bbb'), user, 'guest')).not.toBe(a);
+    // Signed-in people keep their own allowance.
+    expect(await quotaSubject(make(safari, ''), user, 'free')).toBe('u1');
+  });
+});
+
 describe('currency conversion', () => {
   const base = {
     currency: 'JPY',

@@ -2,12 +2,10 @@ import { ApiRequestError, Monkey, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
-import { ErrorNote, Sheet, Steps } from '../components/ui';
+import { ErrorNote, Steps } from '../components/ui';
 import { api } from '../lib/clients';
 import { emptyReceipt, newDraft, useDraft } from '../lib/draft';
-import { formatDate } from '../lib/format';
 import { frameToReceiptImage, prepareReceiptImage } from '../lib/image';
-import { priceLabel, usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
 import type { Quota, ScanResponse } from '../lib/types';
 
@@ -36,7 +34,6 @@ export function Scan() {
   const { ready, session, me, isGuest } = useSession();
   const { start } = useDraft();
   const navigate = useNavigate();
-  const plans = usePublicPlans();
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const nativeCamera = useRef<HTMLInputElement>(null);
@@ -50,7 +47,6 @@ export function Scan() {
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [still, setStill] = useState<{ url: string; fromCamera: boolean } | null>(null);
   const [stage, setStage] = useState<'sending' | 'reading' | 'long'>('sending');
-  const [limitOpen, setLimitOpen] = useState(false);
 
   useEffect(() => {
     if (!session) return;
@@ -110,6 +106,16 @@ export function Scan() {
     return () => URL.revokeObjectURL(still.url);
   }, [still]);
 
+  // Nothing left to scan with: skip the camera and go straight to typing the items in.
+  useEffect(() => {
+    if (quota?.remaining !== 0 || busy) return;
+    stopCamera();
+    const d = newDraft(emptyReceipt(), undefined, me?.profile?.display_name?.split(' ')[0] || 'You');
+    start({ ...d, scannedAt: undefined, outOfScans: { resetsOn: quota.resetsOn ?? null, guest: isGuest } });
+    navigate('/check', { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quota]);
+
   if (ready && !session) return <Navigate to="/" replace />;
 
   const ownerName = me?.profile?.display_name?.split(' ')[0] || 'You';
@@ -121,7 +127,7 @@ export function Scan() {
     setError(null);
     setErrorCode(null);
     if (outOfScans) {
-      setLimitOpen(true);
+      manual(quota);
       return;
     }
     setBusy(true);
@@ -145,7 +151,8 @@ export function Scan() {
       setStill(null);
       void video.current?.play().catch(() => undefined);
       if (e instanceof ApiRequestError) {
-        if (e.code === 'scan_limit_reached') setLimitOpen(true);
+        if (e.code === 'scan_limit_reached')
+          manual({ used: 0, max: 0, period: 'month', resetsOn: '', ...quota, remaining: 0 });
         else {
           // ocr_failed carries why the reader failed (AI limit, busy, timeout…).
           const detail = typeof e.body.detail === 'string' ? e.body.detail : null;
@@ -196,10 +203,13 @@ export function Scan() {
     }
   }
 
-  function manual() {
+  function manual(outOf?: Quota | null) {
     stopCamera();
-    start(newDraft(emptyReceipt(), undefined, ownerName));
-    navigate('/check');
+    // Typed in, not scanned.
+    const d = { ...newDraft(emptyReceipt(), undefined, ownerName), scannedAt: undefined };
+    // Out of scans: open straight on typing the bill in, with a note saying why.
+    start(outOf ? { ...d, outOfScans: { resetsOn: outOf.resetsOn ?? null, guest: isGuest } } : d);
+    navigate('/check', { replace: !!outOf });
   }
 
   const status = busy
@@ -313,7 +323,7 @@ export function Scan() {
           {longBill
             ? 'Long bill: step back until the whole receipt fits, top to bottom.'
             : 'The photo is read, then deleted. Location data is removed first.'}{' '}
-          <button type="button" className="link-btn" onClick={manual}>
+          <button type="button" className="link-btn" onClick={() => manual()}>
             Type it in
           </button>
         </p>
@@ -338,85 +348,6 @@ export function Scan() {
         aria-hidden="true"
         onChange={(e) => onFile(e.target.files?.[0])}
       />
-
-      <Sheet open={limitOpen} onClose={() => setLimitOpen(false)} title="Scan limit reached" hideTitle>
-        <div className="limit-art" aria-hidden="true">
-          <svg width="200" height="100" viewBox="0 0 200 100">
-            <g fill="#FFFFFF" fillOpacity="0.9">
-              <rect x="20" y="70" width="160" height="26" rx="13" />
-              <circle cx="56" cy="72" r="20" />
-              <circle cx="92" cy="62" r="26" />
-              <circle cx="136" cy="72" r="20" />
-            </g>
-            <path d="M80 18 h40 v52 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 z" fill="#FFFDF8" />
-            <rect x="88" y="28" width="20" height="5" rx="2.5" fill="#1F1D1A" />
-            <rect x="88" y="40" width="24" height="4" rx="2" fill="#DDD5C6" />
-            <rect x="88" y="49" width="18" height="4" rx="2" fill="#DDD5C6" />
-            <circle cx="132" cy="24" r="12" fill="#D88E68" />
-            <path d="M132 18v7M132 29v.5" stroke="#FFFDF8" strokeWidth="2.2" strokeLinecap="round" />
-          </svg>
-        </div>
-        {isGuest ? (
-          <>
-            <h2 className="z-display sheet-display">That was your last guest scan</h2>
-            <p className="z-muted">
-              Create a free account for more scans each month, and keep your bills safe if you change phones.
-              Your guest bills move in with you.
-            </p>
-            <Link to="/signup?next=/scan" className="z-btn z-btn--block z-btn--lg">
-              Create a free account
-            </Link>
-          </>
-        ) : (
-          <>
-            <h2 className="z-display sheet-display">
-              You’ve used{' '}
-              {quota?.period === 'day'
-                ? 'today’s'
-                : quota?.period === 'week'
-                  ? 'this week’s'
-                  : 'this month’s'}{' '}
-              {quota?.max ?? ''} {me?.tier === 'paid' ? 'Plus' : 'free'} scans
-            </h2>
-            <p className="z-muted">
-              New scans arrive on {formatDate(quota?.resetsOn, { day: 'numeric', month: 'short' })}. You can
-              still open, edit and share every bill you’ve saved.
-            </p>
-            {me?.tier !== 'paid' && (
-              <>
-                <div className="plus-mini">
-                  <div className="z-between">
-                    <span className="z-display">Plus</span>
-                    {priceLabel(plans, 'monthly') && (
-                      <span>
-                        <strong>{priceLabel(plans, 'monthly')}</strong> / month
-                      </span>
-                    )}
-                  </div>
-                  <p className="z-muted small">
-                    Unlimited scans, the desktop dashboard, reports and longer history.
-                  </p>
-                </div>
-                <Link to="/settings/plan" className="z-btn z-btn--block z-btn--lg">
-                  Get Plus
-                </Link>
-                <Link to="/settings/plan#promo" className="z-btn z-btn--block z-btn--soft z-btn--lg">
-                  Redeem a promo code
-                </Link>
-              </>
-            )}
-          </>
-        )}
-        <p className="center">
-          <button type="button" className="link-btn" onClick={manual}>
-            Type this one in instead
-          </button>
-          {' · '}
-          <button type="button" className="link-btn" onClick={() => setLimitOpen(false)}>
-            Not now
-          </button>
-        </p>
-      </Sheet>
     </div>
   );
 }

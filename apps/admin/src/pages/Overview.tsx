@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { Notice, PageTitle } from '../components';
+import { Notice, PageTitle, SkeletonKpis } from '../components';
 import { api } from '../lib/clients';
 import { can, useAdmin } from '../lib/admin';
 import { apiError } from '../lib/errors';
@@ -95,7 +95,7 @@ export function OverviewPage() {
         }
       />
       <Notice error={error} />
-      {!data && !error && <span className="z-spinner" role="status" aria-label="Loading" />}
+      {!data && !error && <SkeletonKpis />}
       {data && (
         <>
           <div className="kpis">

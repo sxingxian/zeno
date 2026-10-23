@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Notice, PageTitle, ReasonDialog, fmtDate } from '../components';
+import { Notice, PageTitle, ReasonDialog, SkeletonRows, fmtDate } from '../components';
 import { api, ROLE_LABEL, type Role } from '../lib/clients';
 import { useAdmin } from '../lib/admin';
 import { apiError } from '../lib/errors';
@@ -50,7 +50,7 @@ export function StaffPage() {
         <section className="z-card">
           <h2 className="card-title">People with access</h2>
           {staff === null ? (
-            <span className="z-spinner" role="status" aria-label="Loading" />
+            <SkeletonRows rows={3} cols={3} />
           ) : (
             <table className="z-table">
               <thead>

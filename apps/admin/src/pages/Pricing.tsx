@@ -1,7 +1,7 @@
 import { formatMoney, toCents } from '@zeno/core';
 import { DateTimeField, isoToSgt, sgtToIso } from '@zeno/ui';
 import { useEffect, useMemo, useState } from 'react';
-import { Notice, PageTitle, ReasonDialog, fmtDateTime } from '../components';
+import { Notice, PageTitle, ReasonDialog, SkeletonKpis, fmtDateTime } from '../components';
 import { api } from '../lib/clients';
 import { can, useAdmin } from '../lib/admin';
 import { apiError } from '../lib/errors';
@@ -171,77 +171,83 @@ export function PricingPage() {
         {modeChip}
       </PageTitle>
       <Notice error={error} ok={ok} />
-      <div className="grid3">
-        {PERIODS.map((p) => {
-          const row = state?.prices.find((r) => r.period === p.id);
-          return (
-            <section key={p.id} className="z-card price-card" aria-labelledby={`h-${p.id}`}>
-              <div className="z-between">
-                <h2 id={`h-${p.id}`} className="card-title">
-                  {p.label}
-                </h2>
-                {p.id === 'lifetime' && (
-                  <span className={`z-chip ${ss.tone}`}>
-                    {ss.open
-                      ? 'On sale'
-                      : sale && Date.parse(sale.startsAt) > Date.now()
-                        ? 'Scheduled'
-                        : 'Not on sale'}
-                  </span>
+      {!state && !error && <SkeletonKpis count={3} />}
+      {state && (
+        <div className="grid3">
+          {PERIODS.map((p) => {
+            const row = state?.prices.find((r) => r.period === p.id);
+            return (
+              <section key={p.id} className="z-card price-card" aria-labelledby={`h-${p.id}`}>
+                <div className="z-between">
+                  <h2 id={`h-${p.id}`} className="card-title">
+                    {p.label}
+                  </h2>
+                  {p.id === 'lifetime' && (
+                    <span className={`z-chip ${ss.tone}`}>
+                      {ss.open
+                        ? 'On sale'
+                        : sale && Date.parse(sale.startsAt) > Date.now()
+                          ? 'Scheduled'
+                          : 'Not on sale'}
+                    </span>
+                  )}
+                </div>
+                <p className="price-now">
+                  {row ? formatMoney(row.amount_cents, row.currency) : '—'}{' '}
+                  <small>{row ? p.per : 'not set'}</small>
+                </p>
+                {owner && (
+                  <label className="z-field" htmlFor={`price-${p.id}`}>
+                    New price
+                    <span className="money-input">
+                      <span className="cur">S$</span>
+                      <input
+                        id={`price-${p.id}`}
+                        className="z-input"
+                        inputMode="decimal"
+                        placeholder="0.00"
+                        value={draft[p.id]}
+                        onChange={(e) =>
+                          setDraft((d) => ({
+                            ...d,
+                            [p.id]: e.target.value.replace(/[^\d.]/g, '').slice(0, 9),
+                          }))
+                        }
+                      />
+                      <span className="per">{p.per}</span>
+                    </span>
+                  </label>
                 )}
-              </div>
-              <p className="price-now">
-                {row ? formatMoney(row.amount_cents, row.currency) : '—'}{' '}
-                <small>{row ? p.per : 'not set'}</small>
-              </p>
-              {owner && (
-                <label className="z-field" htmlFor={`price-${p.id}`}>
-                  New price
-                  <span className="money-input">
-                    <span className="cur">S$</span>
-                    <input
-                      id={`price-${p.id}`}
-                      className="z-input"
-                      inputMode="decimal"
-                      placeholder="0.00"
-                      value={draft[p.id]}
-                      onChange={(e) =>
-                        setDraft((d) => ({ ...d, [p.id]: e.target.value.replace(/[^\d.]/g, '').slice(0, 9) }))
-                      }
-                    />
-                    <span className="per">{p.per}</span>
-                  </span>
-                </label>
-              )}
-              <ul className="price-meta">
-                <li>{p.help}</li>
-                {row ? (
-                  <>
-                    <li>Changed {fmtDateTime(row.updated_at)}</li>
-                    {MODES.map((m) => {
-                      const id = m.id === 'test' ? row.stripe_price_id_test : row.stripe_price_id;
-                      return (
-                        <li key={m.id}>
-                          {m.label}:{' '}
-                          {!modes?.[m.id].key ? (
-                            'no key'
-                          ) : id ? (
-                            <code>{id}</code>
-                          ) : (
-                            <span className="warn">not in Stripe yet</span>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </>
-                ) : (
-                  <li>People can’t buy this until it’s set.</li>
-                )}
-              </ul>
-            </section>
-          );
-        })}
-      </div>
+                <ul className="price-meta">
+                  <li>{p.help}</li>
+                  {row ? (
+                    <>
+                      <li>Changed {fmtDateTime(row.updated_at)}</li>
+                      {MODES.map((m) => {
+                        const id = m.id === 'test' ? row.stripe_price_id_test : row.stripe_price_id;
+                        return (
+                          <li key={m.id}>
+                            {m.label}:{' '}
+                            {!modes?.[m.id].key ? (
+                              'no key'
+                            ) : id ? (
+                              <code>{id}</code>
+                            ) : (
+                              <span className="warn">not in Stripe yet</span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </>
+                  ) : (
+                    <li>People can’t buy this until it’s set.</li>
+                  )}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
       {saving != null && saving > 0 && (
         <p className="small z-muted">Yearly works out {saving}% cheaper than 12 months.</p>
       )}

@@ -547,6 +547,14 @@ export async function renderShareImage(input: ShareImageInput, sizeName: ShareSi
   return blob;
 }
 
+/** One line to go with the picture (the picture already has the details). */
+export function shareCaption(input: ShareImageInput): string {
+  const total = input.fx
+    ? formatMoney(input.fx.totalCents, input.fx.to)
+    : formatMoney(input.totalCents, input.currency);
+  return `${input.title ?? input.merchant ?? 'Our bill'} · ${total}, split fairly with Zeno`;
+}
+
 /** Plain-text version for chats that don't take images (WhatsApp, Telegram). */
 export function shareText(input: ShareImageInput): string {
   const cur = input.currency;

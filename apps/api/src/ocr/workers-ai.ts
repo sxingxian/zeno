@@ -74,8 +74,11 @@ const SYSTEM = `You read photos of shop and restaurant receipts and return their
 Rules:
 - Copy every purchased line: name, quantity and the line total exactly as printed. Do not invent lines.
 - Amounts are decimal strings as printed, e.g. "13.50". Never calculate or round.
-- Put discounts, service charge (e.g. "SVC CHG"), GST/VAT/tax and rounding lines in "adjustments", not in "items".
+- Put discounts, service charge (e.g. "SVC CHG"), tax and rounding lines in "adjustments", not in "items".
   Discounts have a negative amount. Use kind: discount, service, tax, rounding or other.
+- Every tax line is kind "tax", whatever it is called: GST, SST, VAT, HST, tax, sales tax, service tax, PPN, IVA,
+  consumption tax. Put its percentage in ratePercent when printed. If the receipt only says how much tax is already
+  included in the prices (e.g. "GST 9% incl."), leave that line out.
 - "subtotal" is the printed subtotal before adjustments, or null if none is printed.
 - "total" is the final amount paid.
 - Dates as YYYY-MM-DD (receipts here are usually day-first), times as HH:MM (24-hour). Use null when unreadable.

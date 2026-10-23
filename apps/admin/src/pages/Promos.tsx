@@ -1,6 +1,6 @@
 import { DateField, todayIso } from '@zeno/ui';
 import { useEffect, useState, type FormEvent } from 'react';
-import { Icon, Notice, PageTitle, ReasonDialog, fmtDate } from '../components';
+import { Icon, Notice, PageTitle, ReasonDialog, SkeletonRows, fmtDate } from '../components';
 import { api } from '../lib/clients';
 import { can, useAdmin } from '../lib/admin';
 import { apiError } from '../lib/errors';
@@ -236,7 +236,7 @@ export function PromosPage() {
           <h2 className="card-title">All promos</h2>
         </div>
         {promos === null ? (
-          <span className="z-spinner" role="status" aria-label="Loading" />
+          <SkeletonRows rows={4} cols={5} />
         ) : promos.length === 0 ? (
           <p className="z-muted">No codes yet.</p>
         ) : (

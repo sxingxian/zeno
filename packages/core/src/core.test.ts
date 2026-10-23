@@ -138,3 +138,42 @@ describe('currency conversion', () => {
     expect(formatRate('SGD', 'JPY', 108.2954)).toBe('1 SGD = 108.30 JPY');
   });
 });
+
+describe('tax lines on receipts', () => {
+  it('moves anything called tax into the tax field', async () => {
+    const { parseModelReceipt } = await import('./parse');
+    const r = parseModelReceipt({
+      currency: 'USD',
+      items: [
+        { name: 'Burger', qty: 1, total: '12.00' },
+        { name: 'Sales Tax 8.875%', qty: 1, total: '1.07' },
+      ],
+      adjustments: [{ kind: 'other', label: 'sale_tax', amount: '0.50' }],
+      total: '13.57',
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.receipt.items.map((i) => i.name)).toEqual(['Burger']);
+    expect(r.receipt.adjustments.map((a) => [a.kind, a.ratePercent])).toEqual([
+      ['tax', 8.875],
+      ['tax', null],
+    ]);
+  });
+  it('keeps service charge and taxi rides as they are', async () => {
+    const { isTaxLabel } = await import('./parse');
+    expect(isTaxLabel('SVC CHG 10%')).toBe(false);
+    expect(isTaxLabel('Taxi to airport')).toBe(false);
+    expect(isTaxLabel('Tax Invoice')).toBe(false);
+    for (const l of ['GST 9%', 'SST 6%', 'VAT', 'TAX', 'Sales tax', 'Service Tax', 'PPN 11%', 'IVA'])
+      expect(isTaxLabel(l)).toBe(true);
+  });
+  it('drops "GST included" lines so tax is not charged twice', async () => {
+    const { parseModelReceipt } = await import('./parse');
+    const r = parseModelReceipt({
+      items: [{ name: 'Kopi', qty: 2, total: '4.40' }],
+      adjustments: [{ kind: 'tax', label: 'GST 9% incl.', amount: '0.36' }],
+      total: '4.40',
+    });
+    expect(r.ok && r.receipt.adjustments).toEqual([]);
+  });
+});

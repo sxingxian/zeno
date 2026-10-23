@@ -74,6 +74,7 @@ export function AuthScreen({
   children,
   actions,
   noValidate,
+  check,
 }: {
   variant?: 'card' | 'screen';
   label?: string;
@@ -83,11 +84,14 @@ export function AuthScreen({
   children: ReactNode;
   actions?: ReactNode;
   noValidate?: boolean;
+  /** Turnstile (shown only when Cloudflare needs an interaction), under the fields. */
+  check?: ReactNode;
 }) {
   if (variant === 'card') {
     return (
       <form className="z-stack" onSubmit={onSubmit} noValidate={noValidate}>
         {children}
+        {check}
         {actions}
       </form>
     );
@@ -120,6 +124,7 @@ export function AuthScreen({
       <div className="z-auth-body">
         {art && <div className="z-auth-art">{art}</div>}
         {children}
+        {check}
       </div>
       {actions && <div className="z-auth-actions">{actions}</div>}
     </form>
@@ -532,6 +537,8 @@ export function AuthFlow({
     label: STEP_LABEL[step],
     art,
     onBack: back ? () => go(back) : onExit,
+    // The security check sits under the fields, just above the buttons.
+    check: element,
   };
   const heading = (title: string, body?: ReactNode) => (
     <div className="z-auth-heading">
@@ -540,7 +547,11 @@ export function AuthFlow({
     </div>
   );
   const primary = (label: string, busyLabel: string, disabled: boolean) => (
-    <button className={`z-btn z-btn--block${screen ? ' z-btn--lg' : ''}`} disabled={busy || disabled}>
+    <button
+      className={`z-btn z-btn--block${screen ? ' z-btn--lg' : ''}`}
+      disabled={busy || disabled}
+      aria-busy={busy}
+    >
       {busy ? busyLabel : label}
     </button>
   );
@@ -556,9 +567,6 @@ export function AuthFlow({
 
   return (
     <div className={`z-auth${screen ? ' z-auth--screen' : ''}`}>
-      {/* Kept mounted across steps, so every request gets a fresh Turnstile token. */}
-      {element}
-
       {step === 'signin' && (
         <AuthScreen
           {...frame}

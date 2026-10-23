@@ -10,7 +10,13 @@ import { config } from '../lib/config';
 import { downloadBlob } from '../lib/format';
 import { saveLocalBill } from '../lib/guest-store';
 import { useSession } from '../lib/session';
-import { renderShareImage, shareText, type ShareImageInput, type ShareSize } from '../lib/share-image';
+import {
+  renderShareImage,
+  shareCaption,
+  shareText,
+  type ShareImageInput,
+  type ShareSize,
+} from '../lib/share-image';
 import type { BillDetail } from '../lib/types';
 import { useReceiptTax } from '../lib/tax';
 
@@ -69,6 +75,7 @@ export function Share() {
   const [preview, setPreview] = useState<{ url: string; blob: Blob } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const tax = useReceiptTax(draft?.receipt.currency).name;
 
   const input = useMemo<ShareImageInput | null>(() => {
@@ -124,7 +131,7 @@ export function Share() {
     const file = new File([preview.blob], fileName(d), { type: 'image/png' });
     try {
       if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title, text: shareText(input) });
+        await navigator.share({ files: [file], title, text: shareCaption(input) });
       } else if (navigator.share) {
         await navigator.share({ title, text: shareText(input) });
       } else {
@@ -135,15 +142,32 @@ export function Share() {
     }
   }
 
-  /** WhatsApp and Telegram get the itemised text; "More" sends the picture itself. */
-  function openChat(app: 'whatsapp' | 'telegram') {
-    if (!input) return;
+  /**
+   * WhatsApp and Telegram get the picture. A web page can't hand an image to one
+   * app directly, so the phone's share sheet opens with the image attached (pick
+   * WhatsApp or Telegram there). Where files can't be shared (most computers),
+   * the image is saved and the chat opens with the text.
+   */
+  async function openChat(app: 'whatsapp' | 'telegram') {
+    if (!input || !preview) return;
+    setError(null);
+    const file = new File([preview.blob], fileName(d), { type: 'image/png' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title, text: shareCaption(input) });
+        return;
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') return;
+      }
+    }
+    downloadBlob(preview.blob, fileName(d));
     const text = shareText(input);
     const url =
       app === 'whatsapp'
         ? `https://wa.me/?text=${encodeURIComponent(text)}`
         : `https://t.me/share/url?url=${encodeURIComponent(config.siteUrl)}&text=${encodeURIComponent(text)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
+    setNote('The image is saved. Attach it in the chat that just opened.');
   }
 
   async function done() {
@@ -162,7 +186,18 @@ export function Share() {
 
   return (
     <div className="screen">
-      <FlowHeader title="Share the bill" step={3} backTo="/split" />
+      <FlowHeader
+        title="Share the bill"
+        step={3}
+        onBack={() => {
+          // Opened from a saved bill's "Share or mark paid": Back returns to that bill.
+          if (d.editing?.entry === 'share') {
+            const to = d.editing.returnTo;
+            if (!d.dirty) clear();
+            navigate(to, { replace: true });
+          } else navigate('/split');
+        }}
+      />
       <main className="screen-main share-main">
         <figure className="share-figure">
           <div className={`share-preview ${size}`}>
@@ -272,13 +307,24 @@ export function Share() {
           </li>
         </ul>
         <ErrorNote message={error} />
+        {note && (
+          <p className="z-note z-note--good small" role="status">
+            {note}
+          </p>
+        )}
         <p className="z-muted tiny center">
           No payment details are shared. People settle their own way, then you mark them paid.
           {signedIn ? ' Done saves the bill and sends any requests.' : ' Done saves the bill on this phone.'}
         </p>
       </main>
       <div className="footer-cta">
-        <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={done} disabled={busy}>
+        <button
+          type="button"
+          className="z-btn z-btn--block z-btn--lg"
+          onClick={done}
+          disabled={busy}
+          aria-busy={busy}
+        >
           {busy ? 'Saving…' : 'Done'}
         </button>
       </div>

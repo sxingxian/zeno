@@ -1342,14 +1342,22 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.total-dt,
-.total-dd {
-  padding-top: 10px;
-  border-top: 1px dashed var(--z-line-strong);
+.totals-rule {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 0;
+  margin: 6px 0 2px;
+  border: 0;
+  border-top: 1.5px dashed var(--z-line-strong);
 }
 .total-dt {
+  align-self: baseline;
   font-weight: 600;
+  font-size: 15px;
   color: var(--z-ink) !important;
+}
+.total-dd {
+  align-self: baseline;
 }
 .money-input {
   text-align: right;
@@ -2628,4 +2636,220 @@
 }
 .cur-option.is-selected {
   background: var(--a-soft, var(--z-surface-2));
+}
+
+/* Install card (same pattern as Zyra) */
+.install-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--z-surface);
+  border: 1px solid var(--z-line);
+  animation: rise-in 0.35s var(--z-ease) both;
+}
+.install-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--a-soft, var(--z-surface-2));
+}
+.install-text {
+  flex: 1;
+  min-width: 0;
+}
+.install-text p {
+  margin: 0;
+}
+.install-text svg {
+  vertical-align: -2px;
+}
+.install-btn {
+  margin-top: 8px;
+}
+.install-close {
+  flex: none;
+  width: 34px;
+  height: 34px;
+}
+button.settings-row {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- motion and loading */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Screens settle in: each block rises a moment after the one before. */
+.screen-main > * {
+  animation: rise-in 0.42s var(--z-ease) both;
+}
+/* Pinned bars stay put (a moving parent would carry them along). */
+.screen-main > .footer-cta,
+.screen-main > .totals-sheet,
+.screen-main > .toast,
+.screen-main > dialog {
+  animation: fade-in 0.3s ease both;
+}
+.screen-main > *:nth-child(2) {
+  animation-delay: 40ms;
+}
+.screen-main > *:nth-child(3) {
+  animation-delay: 80ms;
+}
+.screen-main > *:nth-child(4) {
+  animation-delay: 120ms;
+}
+.screen-main > *:nth-child(5) {
+  animation-delay: 160ms;
+}
+.screen-main > *:nth-child(n + 6) {
+  animation-delay: 200ms;
+}
+.bill-list > li {
+  animation: rise-in 0.38s var(--z-ease) both;
+}
+.bill-list > li:nth-child(2) {
+  animation-delay: 30ms;
+}
+.bill-list > li:nth-child(3) {
+  animation-delay: 60ms;
+}
+.bill-list > li:nth-child(4) {
+  animation-delay: 90ms;
+}
+.bill-list > li:nth-child(n + 5) {
+  animation-delay: 120ms;
+}
+.flow-header,
+.page-header {
+  animation: fade-in 0.3s ease both;
+}
+.bill-row,
+.settings-row,
+.person-chip,
+.z-btn {
+  transition:
+    transform 0.15s var(--z-ease),
+    background-color 0.2s ease,
+    opacity 0.15s;
+}
+.bill-row:active,
+.settings-row:active,
+.person-chip:active {
+  transform: scale(0.985);
+}
+
+/* Skeletons */
+.skel {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--a-soft, var(--z-surface-2)) 0%,
+    color-mix(in srgb, var(--a-soft, var(--z-surface-2)) 35%, var(--z-surface)) 50%,
+    var(--a-soft, var(--z-surface-2)) 100%
+  );
+  background-size: 200% 100%;
+  animation: skel-shine 1.3s ease-in-out infinite;
+}
+.skel--sm {
+  height: 10px;
+}
+.skel--round {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+}
+.skel--amt {
+  flex: none;
+  width: 64px;
+  height: 14px;
+}
+.skel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+.skel-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--z-surface);
+}
+.skel-lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+@keyframes skel-shine {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* Full-screen wait */
+.loader {
+  gap: 12px;
+  align-content: center;
+  color: var(--z-muted);
+  font-size: 14px;
+}
+.loader-zeno {
+  display: inline-block;
+  animation: zeno-breathe 1.8s ease-in-out infinite;
+}
+@keyframes zeno-breathe {
+  50% {
+    transform: translateY(-5px) scale(1.03);
+  }
+}
+.loader-dots span {
+  display: inline-block;
+  animation: fade-in 0.9s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-main > *,
+  .bill-list > li,
+  .flow-header,
+  .page-header,
+  .install-hint,
+  .loader-zeno,
+  .loader-dots span,
+  .skel {
+    animation: none !important;
+  }
+  .bill-row:active,
+  .settings-row:active,
+  .person-chip:active {
+    transform: none;
+  }
 }

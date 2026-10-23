@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Notice, PageTitle, ReasonDialog, fmtDateTime } from '../components';
+import { Notice, PageTitle, ReasonDialog, SkeletonKpis, fmtDateTime } from '../components';
 import { api } from '../lib/clients';
 import { can, useAdmin } from '../lib/admin';
 import { apiError } from '../lib/errors';
@@ -70,6 +70,7 @@ export function LimitsPage() {
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   async function load() {
     const [l, s] = await Promise.all([
@@ -81,6 +82,7 @@ export function LimitsPage() {
     const sv = Object.fromEntries(s.settings.map((x) => [x.key, Number(x.value)]));
     setSettings(sv);
     setSettingDraft(Object.fromEntries(SETTINGS.map((x) => [x.key, String(sv[x.key] ?? '')])));
+    setLoaded(true);
   }
   useEffect(() => {
     load().catch((e) => setError(apiError(e)));
@@ -151,76 +153,80 @@ export function LimitsPage() {
         }
       />
       <Notice error={error} ok={ok} />
-      {PLATFORMS.map((p) => (
-        <section key={p.id} className="z-card z-stack" aria-labelledby={`h-${p.id}`}>
-          <div>
-            <h2 id={`h-${p.id}`} className="card-title">
-              {p.title}
-            </h2>
-            <p className="z-muted small">{p.note}</p>
-          </div>
-          <div className="limit-grid">
-            {TIERS.map((t) => {
-              const r = draft[`${p.id}:${t.id}`];
-              const unlimited = r?.max_scans == null;
-              const id = `${p.id}-${t.id}`;
-              return (
-                <div key={t.id} className="limit-cell">
-                  <label htmlFor={id} className="strong">
-                    {t.label}
-                  </label>
-                  <div className="z-row">
-                    <input
-                      id={id}
-                      className="z-input num-input"
-                      inputMode="numeric"
-                      disabled={!editable || unlimited}
-                      value={unlimited ? '' : String(r?.max_scans ?? '')}
-                      placeholder={unlimited ? '∞' : ''}
-                      onChange={(e) =>
-                        set(p.id, t.id, {
-                          max_scans:
-                            e.target.value === ''
-                              ? 0
-                              : Math.max(0, Math.floor(Number(e.target.value.replace(/\D/g, '')))),
-                        })
-                      }
-                    />
-                    <span className="small z-muted">per</span>
-                    <select
-                      className="z-select period"
-                      aria-label={`${p.title} ${t.label} period`}
-                      disabled={!editable}
-                      value={r?.period ?? 'month'}
-                      onChange={(e) => set(p.id, t.id, { period: e.target.value as Period })}
-                    >
-                      <option value="day">day</option>
-                      <option value="week">week</option>
-                      <option value="month">month</option>
-                    </select>
+      {!loaded && !error && <SkeletonKpis count={3} />}
+      {loaded &&
+        PLATFORMS.map((p) => (
+          <section key={p.id} className="z-card z-stack" aria-labelledby={`h-${p.id}`}>
+            <div>
+              <h2 id={`h-${p.id}`} className="card-title">
+                {p.title}
+              </h2>
+              <p className="z-muted small">{p.note}</p>
+            </div>
+            <div className="limit-grid">
+              {TIERS.map((t) => {
+                const r = draft[`${p.id}:${t.id}`];
+                const unlimited = r?.max_scans == null;
+                const id = `${p.id}-${t.id}`;
+                return (
+                  <div key={t.id} className="limit-cell">
+                    <label htmlFor={id} className="strong">
+                      {t.label}
+                    </label>
+                    <div className="z-row">
+                      <input
+                        id={id}
+                        className="z-input num-input"
+                        inputMode="numeric"
+                        disabled={!editable || unlimited}
+                        value={unlimited ? '' : String(r?.max_scans ?? '')}
+                        placeholder={unlimited ? '∞' : ''}
+                        onChange={(e) =>
+                          set(p.id, t.id, {
+                            max_scans:
+                              e.target.value === ''
+                                ? 0
+                                : Math.max(0, Math.floor(Number(e.target.value.replace(/\D/g, '')))),
+                          })
+                        }
+                      />
+                      <span className="small z-muted">per</span>
+                      <select
+                        className="z-select period"
+                        aria-label={`${p.title} ${t.label} period`}
+                        disabled={!editable}
+                        value={r?.period ?? 'month'}
+                        onChange={(e) => set(p.id, t.id, { period: e.target.value as Period })}
+                      >
+                        <option value="day">day</option>
+                        <option value="week">week</option>
+                        <option value="month">month</option>
+                      </select>
+                    </div>
+                    <label className="small check">
+                      <input
+                        type="checkbox"
+                        disabled={!editable}
+                        checked={unlimited}
+                        onChange={(e) =>
+                          set(p.id, t.id, {
+                            max_scans: e.target.checked
+                              ? null
+                              : (saved.find((s) => key(s) === `${p.id}:${t.id}`)?.max_scans ?? 10),
+                          })
+                        }
+                      />{' '}
+                      Unlimited
+                    </label>
+                    {r?.updated_at && (
+                      <span className="tiny z-muted">Updated {fmtDateTime(r.updated_at)}</span>
+                    )}
                   </div>
-                  <label className="small check">
-                    <input
-                      type="checkbox"
-                      disabled={!editable}
-                      checked={unlimited}
-                      onChange={(e) =>
-                        set(p.id, t.id, {
-                          max_scans: e.target.checked
-                            ? null
-                            : (saved.find((s) => key(s) === `${p.id}:${t.id}`)?.max_scans ?? 10),
-                        })
-                      }
-                    />{' '}
-                    Unlimited
-                  </label>
-                  {r?.updated_at && <span className="tiny z-muted">Updated {fmtDateTime(r.updated_at)}</span>}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      ))}
+                );
+              })}
+            </div>
+          </section>
+        ))}
       <section className="z-card z-stack" aria-labelledby="h-settings">
         <h2 id="h-settings" className="card-title">
           Retention and abuse limits

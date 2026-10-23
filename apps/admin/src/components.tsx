@@ -185,3 +185,33 @@ export const ACTION_LABEL: Record<string, string> = {
   'admin.invite_accepted': 'Accepted a staff invite',
   'admin.remove': 'Removed staff',
 };
+
+/** Placeholder rows while a table loads (shapes, not a spinner). */
+export function SkeletonRows({ rows = 5, cols = 4 }: { rows?: number; cols?: number }) {
+  return (
+    <div className="skel-table" role="status" aria-label="Loading">
+      {Array.from({ length: rows }, (_, r) => (
+        <div key={r} className="skel-row">
+          {Array.from({ length: cols }, (_, c) => (
+            <span key={c} className="skel" style={{ width: `${c === 0 ? 34 : 14 + ((r + c) % 3) * 6}%` }} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Placeholder KPI cards for the overview. */
+export function SkeletonKpis({ count = 6 }: { count?: number }) {
+  return (
+    <div className="kpis" role="status" aria-label="Loading">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="z-card kpi">
+          <span className="skel" style={{ width: '55%' }} />
+          <span className="skel skel--lg" style={{ width: '42%' }} />
+          <span className="skel" style={{ width: '70%' }} />
+        </div>
+      ))}
+    </div>
+  );
+}

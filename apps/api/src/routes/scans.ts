@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { checkArithmetic, ParsedReceiptSchema, Platform, type Tier } from '@zeno/core';
+import type { Context } from 'hono';
 import type { AppEnv, AuthUser, Env } from '../env';
+import { hmacHex } from '../lib/crypto';
 import { assertMfa, requireUser } from '../lib/auth';
 import { ApiError, badRequest, parseJson, parseQuery } from '../lib/http';
 import { burst } from '../lib/limits';
@@ -27,16 +29,44 @@ async function guestIpCap(env: Env): Promise<number> {
   return Number.isFinite(n) && n > 0 ? n : 20;
 }
 
+/** Coarse device family from the User-Agent (the same in every browser on one phone). */
+function osFamily(ua: string): string {
+  if (/iPhone|iPad|iPod/.test(ua)) return 'ios';
+  if (/Android/.test(ua)) return 'android';
+  if (/Macintosh|Mac OS X/.test(ua)) return 'mac';
+  if (/Windows/.test(ua)) return 'windows';
+  if (/CrOS/.test(ua)) return 'chromeos';
+  if (/Linux/.test(ua)) return 'linux';
+  return 'other';
+}
+
+/**
+ * Whose allowance a scan counts against. Signed-in people: their account.
+ * Guests: their device, so opening another browser on the same phone doesn't
+ * start a fresh allowance. The device key is a keyed one-way hash of the
+ * network address (already hashed), the OS family, the screen size and the
+ * time zone; none of these are stored. Used only for the free-scan limit.
+ */
+export async function quotaSubject(c: Context<AppEnv>, user: AuthUser, tier: Tier): Promise<string> {
+  if (tier !== 'guest') return user.id;
+  const raw = c.req.header('X-Zeno-Device') ?? '';
+  const screen = /^\d{2,5}x\d{2,5}@\d(\.\d{1,2})?$/.exec(raw.split('|')[0] ?? '')?.[0] ?? '?';
+  const tz = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.exec(raw.split('|')[1] ?? '')?.[0] ?? '?';
+  const os = osFamily(c.req.header('User-Agent') ?? '');
+  const key = `${c.get('ipHash')}|${os}|${screen}|${tz}`;
+  return `dev:${(await hmacHex(c.env.IP_HASH_SECRET || 'dev-only', key)).slice(0, 32)}`;
+}
+
 async function consume(
   env: Env,
-  user: AuthUser,
+  subject: string,
   tier: Tier,
   platform: 'pwa' | 'ios' | 'android',
   ipHash: string,
 ) {
   const isGuest = tier === 'guest';
   const { data, error } = await serviceClient(env).rpc('consume_scan', {
-    p_user_subject: user.id,
+    p_user_subject: subject,
     p_extra_subjects: isGuest ? [`ip:${ipHash}`] : null,
     p_platform: platform,
     p_tier: tier,
@@ -51,14 +81,14 @@ async function consume(
 /** Read-only: may this person scan now? Nothing is counted until a scan succeeds. */
 async function checkAllowed(
   env: Env,
-  user: AuthUser,
+  subject: string,
   tier: Tier,
   platform: 'pwa' | 'ios' | 'android',
   ipHash: string,
 ) {
   const isGuest = tier === 'guest';
   const { data, error } = await serviceClient(env).rpc('scan_allowed', {
-    p_user_subject: user.id,
+    p_user_subject: subject,
     p_extra_subjects: isGuest ? [`ip:${ipHash}`] : null,
     p_platform: platform,
     p_tier: tier,
@@ -96,7 +126,7 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
     const user = c.get('user');
     const tier = await resolveTier(c.env, user);
     const { data, error } = await serviceClient(c.env).rpc('scan_quota', {
-      p_subject: user.id,
+      p_subject: await quotaSubject(c, user, tier),
       p_platform: platform,
       p_tier: tier,
     });
@@ -136,7 +166,8 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
     if (!mime) throw new ApiError(415, 'unsupported_image');
 
     // 1. Check only. Nothing is counted yet, so a failed or abandoned scan is free.
-    const before = await checkAllowed(c.env, user, tier, 'pwa', c.get('ipHash'));
+    const subject = await quotaSubject(c, user, tier);
+    const before = await checkAllowed(c.env, subject, tier, 'pwa', c.get('ipHash'));
     if (!before.allowed) {
       c.executionCtx.waitUntil(
         logEvent(c.env, { user_id: user.id, platform: 'pwa', tier, outcome: 'limited' }),
@@ -170,7 +201,7 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
 
     // 3. Count it now that it worked. If a parallel scan used the last one meanwhile,
     //    this one is still returned (the work is done); the burst limit bounds this.
-    const quota = await consume(c.env, user, tier, 'pwa', c.get('ipHash')).catch(() => ({
+    const quota = await consume(c.env, subject, tier, 'pwa', c.get('ipHash')).catch(() => ({
       ...before,
       used: before.used + 1,
     }));
@@ -202,7 +233,13 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
       z.object({ platform: z.enum(['ios', 'android']), receipt: ParsedReceiptSchema }),
     );
     const tier = await resolveTier(c.env, user);
-    const quota = await consume(c.env, user, tier, body.platform, c.get('ipHash'));
+    const quota = await consume(
+      c.env,
+      await quotaSubject(c, user, tier),
+      tier,
+      body.platform,
+      c.get('ipHash'),
+    );
     if (!quota.allowed) {
       c.executionCtx.waitUntil(
         logEvent(c.env, { user_id: user.id, platform: body.platform, tier, outcome: 'limited' }),
