@@ -12,6 +12,11 @@
   --s-cta-glow: none;
   --s-paper-shadow: 0 1px 0 rgba(0, 0, 0, 0.04), 0 24px 60px rgba(60, 45, 20, 0.14);
   --s-track: rgba(31, 29, 26, 0.08);
+  --s-fur: #dcd3c6;
+  --s-fur2: #c7bcad;
+  --s-face: #f0c1b9;
+  --s-ear: #edb3ac;
+  --s-visual-top-sm: 96px;
   --s-gutter: clamp(16px, 4vw, 56px);
   --s-max: 1200px;
 }
@@ -28,6 +33,12 @@
       0 0 0 1px rgba(255, 236, 210, 0.35), 0 0 110px rgba(255, 200, 150, 0.24),
       0 36px 80px rgba(0, 0, 0, 0.55);
     --s-track: rgba(244, 239, 230, 0.1);
+    --s-fur: #cfc6b9;
+    --s-fur2: #bdb2a3;
+    --s-face: #e6b3ab;
+    --s-ear: #d9a39c;
+    --s-lamp: block;
+    --s-visual-top-sm: 150px;
   }
 }
 :root[data-theme='dark'] {
@@ -41,6 +52,12 @@
   --s-paper-shadow:
     0 0 0 1px rgba(255, 236, 210, 0.35), 0 0 110px rgba(255, 200, 150, 0.24), 0 36px 80px rgba(0, 0, 0, 0.55);
   --s-track: rgba(244, 239, 230, 0.1);
+  --s-fur: #cfc6b9;
+  --s-fur2: #bdb2a3;
+  --s-face: #e6b3ab;
+  --s-ear: #d9a39c;
+  --s-lamp: block;
+  --s-visual-top-sm: 150px;
 }
 
 *,
@@ -294,7 +311,7 @@ p {
 
 /* Hero */
 .hero {
-  padding: clamp(40px, 7vw, 96px) 0 48px;
+  padding: clamp(28px, 5vw, 72px) 0 48px;
 }
 .hero-grid {
   display: grid;
@@ -330,22 +347,242 @@ p {
   font-size: 14px;
   color: var(--z-muted);
 }
+.hero-grid > :first-child {
+  position: relative;
+  z-index: 2;
+}
 .hero-visual {
   position: relative;
   display: flex;
   justify-content: center;
-  padding: 10px 0 40px;
+  padding: 150px 0 56px;
 }
+
+/* Zeno peeking over the receipt, paws on the paper */
+.m-fur {
+  fill: var(--s-fur);
+}
+.m-fur2 {
+  fill: var(--s-fur2);
+}
+.m-face {
+  fill: var(--s-face);
+}
+.m-ear {
+  fill: var(--s-ear);
+}
+.receipt-wrap {
+  position: relative;
+  width: min(370px, 100%);
+  transform: rotate(-2.5deg);
+}
+.peek {
+  position: absolute;
+  left: 50%;
+  top: -82px;
+  width: 148px;
+  margin-left: -74px;
+  animation: float 6s ease-in-out infinite;
+}
+.peek svg {
+  display: block;
+}
+.m-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 5s ease-in-out infinite;
+}
+.paw {
+  position: absolute;
+  z-index: 2;
+  top: 18px;
+  width: 30px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--s-face);
+}
+.paw--l {
+  left: calc(50% - 64px);
+}
+.paw--r {
+  left: calc(50% + 34px);
+}
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+@keyframes blink {
+  0%,
+  90%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+
+/* Lamplight (dark only): a pendant lamp sways over the receipt, dust in the beam */
+.lamp {
+  display: var(--s-lamp, none);
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -200px;
+  bottom: -40px;
+  pointer-events: none;
+}
+.lamp-hang {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 120px;
+  height: 300px;
+  margin-left: -60px;
+  transform-origin: 60px 0;
+  animation: sway 9s ease-in-out infinite;
+}
+.lamp-cord {
+  position: absolute;
+  left: 59px;
+  top: 0;
+  width: 2px;
+  height: 206px;
+  background: #3a3a44;
+}
+.lamp-shade {
+  position: absolute;
+  left: 0;
+  top: 202px;
+}
+.lamp-beam {
+  position: absolute;
+  left: 50%;
+  top: 262px;
+  width: min(560px, 140%);
+  height: 640px;
+  transform: translateX(-50%);
+  clip-path: polygon(41% 0, 59% 0, 100% 100%, 0 100%);
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 222, 184, 0.26),
+    rgba(255, 222, 184, 0.08) 60%,
+    rgba(255, 222, 184, 0) 92%
+  );
+  animation: flicker 6s ease-in-out infinite;
+}
+.lamp-pool {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: min(620px, 150%);
+  height: 170px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 206, 160, 0.18), rgba(255, 206, 160, 0));
+}
+.dust {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #ffe2bc;
+  opacity: 0;
+  animation: dust 7s ease-in-out infinite;
+}
+.d1 {
+  left: 38%;
+  top: 360px;
+  animation-delay: 0s;
+}
+.d2 {
+  left: 52%;
+  top: 440px;
+  animation-delay: 1.4s;
+}
+.d3 {
+  left: 62%;
+  top: 320px;
+  animation-delay: 2.8s;
+}
+.d4 {
+  left: 44%;
+  top: 500px;
+  animation-delay: 4.2s;
+}
+.d5 {
+  left: 57%;
+  top: 560px;
+  animation-delay: 0.7s;
+}
+.d6 {
+  left: 66%;
+  top: 420px;
+  animation-delay: 3.5s;
+}
+.d7 {
+  left: 48%;
+  top: 280px;
+  animation-delay: 5.1s;
+}
+.d8 {
+  left: 60%;
+  top: 500px;
+  animation-delay: 2.1s;
+}
+@keyframes sway {
+  0%,
+  100% {
+    transform: rotate(-1.2deg);
+  }
+  50% {
+    transform: rotate(1.2deg);
+  }
+}
+@keyframes flicker {
+  0%,
+  100% {
+    opacity: 0.9;
+  }
+  47% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.78;
+  }
+  53% {
+    opacity: 1;
+  }
+}
+@keyframes dust {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: translateY(-120px);
+    opacity: 0;
+  }
+}
+
 .receipt {
   position: relative;
-  width: min(380px, 100%);
+  width: 100%;
+  margin-top: 26px;
   padding: 26px 22px 30px;
   background: var(--z-paper);
   color: #1f1d1a;
   box-shadow: var(--s-paper-shadow);
   font-family: var(--z-font-mono);
   font-size: 13.5px;
-  transform: rotate(-1.4deg);
 }
 .receipt::after {
   content: '';
@@ -547,6 +784,13 @@ p {
   .hero-visual {
     flex-direction: column;
     align-items: center;
+    padding-top: var(--s-visual-top-sm);
+  }
+  /* Stacked layout: the cord starts just above the shade, out of the text */
+  .lamp-cord {
+    top: 140px;
+    height: 66px;
+    background: linear-gradient(to bottom, transparent, #3a3a44 70%);
   }
 }
 
@@ -1008,6 +1252,19 @@ p {
   box-shadow: var(--s-paper-shadow);
   font-family: var(--z-font-mono);
 }
+.plan::before {
+  content: '';
+  display: var(--s-lamp, none);
+  position: absolute;
+  left: 50%;
+  top: -90px;
+  width: 300px;
+  height: 190px;
+  margin-left: -150px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255, 206, 160, 0.22), rgba(255, 206, 160, 0));
+}
 .plan:nth-child(1) {
   transform: rotate(-1deg);
 }
@@ -1297,8 +1554,15 @@ p {
   .tape-track,
   .r-lines li,
   .r-lines .dot,
-  .split-row .bar {
+  .split-row .bar,
+  .peek,
+  .m-eyes,
+  .lamp-hang,
+  .lamp-beam {
     animation: none !important;
+  }
+  .dust {
+    display: none;
   }
   .r-lines .dot,
   .split-row .bar {
