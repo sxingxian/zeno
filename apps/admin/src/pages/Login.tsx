@@ -19,6 +19,7 @@ function Card({ children }: { children: ReactNode }) {
           For authorised Zeno staff only. Every sign-in and action is logged. Lost your phone? Ask an Owner to
           reset your authenticator.
         </p>
+        <p className="auth-build">Build {__BUILD__}</p>
       </main>
     </div>
   );

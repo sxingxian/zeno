@@ -53,7 +53,7 @@ Copy these from `supabase/config.toml`. The CLI applies them locally only.
 
 How people sign in:
 
-- **Default:** email → 6-digit code by email, sent by the Zeno API through Resend (`POST /v1/auth/code`). The code lasts 10 minutes, allows 5 tries and works once; a new one can be sent every 30 seconds, at most 5 an hour per address and 20 an hour per network. Only hashes are stored, and the answer is the same whether or not the address has an account. A right code confirms an unconfirmed address. Check `/v1/health/config` → `signInCodes` after deploying.
+- **Default:** email → 6-digit code by email, sent by the Zeno API through Resend (`POST /v1/auth/code`). The code lasts 10 minutes, allows 5 tries and works once; a new one can be sent every 30 seconds, at most 5 an hour per address and 20 an hour per network. Only hashes are stored, and the answer is the same whether or not the address has an account. Codes only sign in accounts whose email is confirmed. The admin portal uses the same codes; its sign-in card shows the build (commit) it's running, so you can check the latest deploy is live. Check `/v1/health/config` → `signInCodes` after deploying.
 - **Fallback:** "Didn't get a code? Use your password." Everyone sets a password when they create an account.
 - **New accounts:** email + password → a confirmation link by email → "Email confirmed" page → sign in. Signing in before confirming sends a fresh link.
 - **Optional:** an authenticator app as a second step (Account → Security). **Staff always use one.**
@@ -116,7 +116,7 @@ Staff join by invitation only. Create the first owner by hand:
 
 If the portal says **No admin access**, it shows which email you're signed in with: sign out and use the owner's email, or check the SQL above listed it. If it says **Couldn't check your access**, the error code points at the API setting to fix (`network`: the API Worker or `ADMIN_ORIGIN`; `invalid_token`: `SUPABASE_URL`; `staff_check_failed`: `SUPABASE_SERVICE_ROLE_KEY`).
 
-From then on, invite staff from **Staff**. Invited staff get an email from `zeno-noreply@app.midnightpoetry.studio`, create their login (email code + password) at `/admin/accept`, and must enrol an authenticator before any admin action works.
+From then on, invite staff from **Staff**. Invited staff get an email from `zeno-noreply@app.midnightpoetry.studio`, create their login (email + password, confirmed with the link in the email) at `/admin/accept`, then sign in with an email code, and must enrol an authenticator before any admin action works.
 
 ## 3. Cloudflare Turnstile
 

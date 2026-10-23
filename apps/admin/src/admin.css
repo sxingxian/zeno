@@ -1426,3 +1426,12 @@ ul.plain {
   margin: 6px 0 0;
   padding-left: 18px;
 }
+
+.auth-build {
+  margin: 0;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--z-muted);
+  font-variant-numeric: tabular-nums;
+}
