@@ -4341,3 +4341,15 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
 .recent-chip:active {
   transform: scale(0.97);
 }
+
+/* Phones and tablets: no long-press menu (iOS link and image previews) except in text fields. */
+@media (pointer: coarse) {
+  html {
+    -webkit-touch-callout: none;
+  }
+  input,
+  textarea,
+  [contenteditable='true'] {
+    -webkit-touch-callout: default;
+  }
+}

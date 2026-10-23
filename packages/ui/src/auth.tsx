@@ -13,7 +13,8 @@ import { useTurnstile } from './turnstile';
  *
  * - Sign in: a 6-digit email code by default; the password is the fallback
  *   when a code doesn't arrive.
- * - Create account: email + password, confirmed with a 6-digit code.
+ * - Create account: email + password, confirmed with the link we email.
+ *   Codes only sign in accounts whose email is confirmed.
  * - Forgot password: a 6-digit code, then a new password.
  *
  * Messages never reveal whether an email address has an account.
@@ -687,9 +688,8 @@ export function AuthFlow({
             'Check your email',
             <>
               If <strong>{maskEmail(cleanEmail)}</strong> has a Zeno account, a 6-digit code is on its way. It
-              works once and expires in 10 minutes.
-              {codeVia === 'supabase' &&
-                ' Not confirmed your email yet? The email asks you to confirm it; enter the code from it here.'}
+              works once and expires in 10 minutes. Just created your account? Confirm your email with the
+              link we sent first, then ask for a code.
             </>,
           )}
           <div>

@@ -31,3 +31,30 @@ export function stopPageZoom(): void {
     document.addEventListener(t, stop, { passive: false });
   }
 }
+
+/** Places where the long-press / right-click menu stays: typing, pasting, selecting your own text. */
+const KEEP_MENU = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+/** Profile pictures: no menu anywhere, so there's no "Save image" (desktop too). */
+const PROTECTED = '.z-avatar, .profile-photo-pic';
+
+/**
+ * No context menu on profile pictures anywhere, and none at all on phones and
+ * tablets (touch screens), except in text fields so paste still works. This
+ * removes the easy "Save image" route; a screenshot still works, as on any app.
+ */
+export function stopContextMenu(): void {
+  const touch = window.matchMedia('(pointer: coarse)');
+  document.addEventListener('contextmenu', (e) => {
+    const el = e.target instanceof Element ? e.target : null;
+    if (el?.closest(PROTECTED)) {
+      e.preventDefault();
+      return;
+    }
+    if (el?.closest(KEEP_MENU)) return;
+    if (touch.matches) e.preventDefault();
+  });
+  // Dragging a picture out of the page is another way to save it.
+  document.addEventListener('dragstart', (e) => {
+    if (e.target instanceof Element && e.target.closest(PROTECTED)) e.preventDefault();
+  });
+}

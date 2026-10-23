@@ -364,6 +364,11 @@ a {
   height: 100%;
   object-fit: cover;
   animation: z-dt-fade 0.25s ease;
+  /* No "Save image" from a long press (iOS) and no dragging the picture out. */
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  user-select: none;
+  pointer-events: none;
 }
 
 /* Tables */

@@ -566,7 +566,7 @@ describe('sign-in codes', () => {
 
   it('emails its own code through Resend, never through Supabase', async () => {
     human();
-    routes['POST /rest/v1/rpc/find_user_id_by_email'] = () => USER;
+    routes['POST /rest/v1/rpc/find_confirmed_user_id_by_email'] = () => USER;
     let issued: Record<string, unknown> = {};
     routes['POST /rest/v1/rpc/issue_sign_in_code'] = (_u, init) => {
       issued = JSON.parse(String(init.body));
@@ -595,7 +595,7 @@ describe('sign-in codes', () => {
 
   it('answers the same for an address with no account, and sends nothing', async () => {
     human();
-    routes['POST /rest/v1/rpc/find_user_id_by_email'] = () => null;
+    routes['POST /rest/v1/rpc/find_confirmed_user_id_by_email'] = () => null;
     routes['POST /rest/v1/rpc/issue_sign_in_code'] = () => ({ status: 'ok' });
     const res = await post('/v1/auth/code', { email: 'nobody@example.com', captchaToken: 't' });
     expect(res.status).toBe(200);
@@ -624,7 +624,7 @@ describe('sign-in codes', () => {
 
   it('passes on the resend wait and the hourly limit', async () => {
     human();
-    routes['POST /rest/v1/rpc/find_user_id_by_email'] = () => USER;
+    routes['POST /rest/v1/rpc/find_confirmed_user_id_by_email'] = () => USER;
     routes['POST /rest/v1/rpc/issue_sign_in_code'] = () => ({ status: 'wait', retry_after: 12 });
     const wait = await post('/v1/auth/code', { email: 'a@example.com', captchaToken: 't' });
     expect(wait.status).toBe(429);
@@ -634,7 +634,7 @@ describe('sign-in codes', () => {
     expect(await hourly.json()).toMatchObject({ error: 'too_many_codes' });
   });
 
-  it('swaps a right code for a one-time sign-in token, confirming the address', async () => {
+  it('swaps a right code for a one-time sign-in token, for confirmed accounts only', async () => {
     const hash = await codeHash('code-secret', 'alicia@example.com', '123456');
     routes['POST /rest/v1/rpc/claim_sign_in_attempt'] = () => [
       { id: 'c1', code_hash: hash, user_id: USER, attempts: 1, locked: false },
@@ -643,13 +643,8 @@ describe('sign-in codes', () => {
     routes[`GET /auth/v1/admin/users/${USER}`] = () => ({
       id: USER,
       email: 'alicia@example.com',
-      email_confirmed_at: null,
+      email_confirmed_at: '2026-10-20T00:00:00Z',
     });
-    let confirmed: unknown = null;
-    routes[`PUT /auth/v1/admin/users/${USER}`] = (_u, init) => {
-      confirmed = JSON.parse(String(init.body));
-      return { id: USER, email: 'alicia@example.com' };
-    };
     let linkBody: Record<string, unknown> = {};
     routes['POST /auth/v1/admin/generate_link'] = (_u, init) => {
       linkBody = JSON.parse(String(init.body));
@@ -658,8 +653,19 @@ describe('sign-in codes', () => {
     const res = await post('/v1/auth/code/verify', { email: 'Alicia@example.com', code: '123456' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ tokenHash: 'th_1', type: 'magiclink' });
-    expect(confirmed).toMatchObject({ email_confirm: true });
     expect(linkBody).toMatchObject({ type: 'magiclink', email: 'alicia@example.com' });
+    expect(calls).not.toContain(`PUT /auth/v1/admin/users/${USER}`);
+
+    // An address that isn't confirmed (any more) never signs in with a code, and is never confirmed by one.
+    calls.length = 0;
+    routes[`GET /auth/v1/admin/users/${USER}`] = () => ({
+      id: USER,
+      email: 'alicia@example.com',
+      email_confirmed_at: null,
+    });
+    const unconfirmed = await post('/v1/auth/code/verify', { email: 'alicia@example.com', code: '123456' });
+    expect(unconfirmed.status).toBe(400);
+    expect(calls.some((k) => k.startsWith('PUT') || k.includes('generate_link'))).toBe(false);
   });
 
   it('refuses a wrong, used-up or locked code', async () => {

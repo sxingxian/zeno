@@ -8,7 +8,8 @@ do $$ begin
 create schema if not exists extensions;
 create schema if not exists auth;
 grant usage on schema auth to anon, authenticated, service_role;
-create table if not exists auth.users (id uuid primary key, email text, is_anonymous boolean default false);
+create table if not exists auth.users (id uuid primary key, email text, is_anonymous boolean default false,
+  email_confirmed_at timestamptz, banned_until timestamptz);
 create table if not exists auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid, friendly_name text, factor_type text, status text, created_at timestamptz, updated_at timestamptz);
 create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claims', true)::json->>'sub', '')::uuid $$;

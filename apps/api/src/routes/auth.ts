@@ -18,8 +18,11 @@ import { serviceClient } from '../lib/supabase';
  *
  * - Turnstile is checked here, before any email goes out.
  * - Only HMACs are stored. Codes last 10 minutes, allow 5 tries and work once.
- * - Answers are the same whether or not an address has an account, and the
- *   email is sent after the response, so timing doesn't tell either.
+ * - Codes go only to accounts whose email is confirmed (and not banned). New
+ *   accounts confirm with the link in the Confirm signup email first, so a
+ *   code can never confirm an address someone else signed up with.
+ * - Answers are the same whether or not an address has such an account, and
+ *   the email is sent after the response, so timing doesn't tell either.
  */
 
 const CODE_TTL_SECONDS = 600;
@@ -124,7 +127,9 @@ export function authRoutes() {
 
     const svc = serviceClient(c.env);
     const secret = await codeSecret(c.env);
-    const { data: userId, error: lookupErr } = await svc.rpc('find_user_id_by_email', { p_email: email });
+    const { data: userId, error: lookupErr } = await svc.rpc('find_confirmed_user_id_by_email', {
+      p_email: email,
+    });
     if (lookupErr) {
       console.error('sign_in_lookup_failed', lookupErr.code);
       throw new ApiError(503, 'unavailable');
@@ -195,14 +200,10 @@ export function authRoutes() {
     const user = found?.user;
     if (userErr || !user?.email || user.email.toLowerCase() !== email) throw badRequest('invalid_code');
 
-    // The code proves the inbox is theirs, so an unconfirmed address is confirmed now.
-    if (!user.email_confirmed_at) {
-      const { error: confirmErr } = await svc.auth.admin.updateUserById(user.id, { email_confirm: true });
-      if (confirmErr) {
-        console.error('sign_in_confirm_failed', confirmErr.code ?? confirmErr.status);
-        throw new ApiError(503, 'unavailable');
-      }
-    }
+    // Confirmed accounts only: a code never confirms an address.
+    if (!user.email_confirmed_at) throw badRequest('invalid_code');
+    if (user.banned_until && new Date(user.banned_until).getTime() > Date.now())
+      throw badRequest('invalid_code');
     // A one-time token for this user. Supabase sends no email for generateLink.
     const { data: link, error: linkErr } = await svc.auth.admin.generateLink({
       type: 'magiclink',

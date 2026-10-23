@@ -161,6 +161,17 @@ select pg_temp.ok(exists (
   where conname = 'bill_participants_bill_id_fkey' and conrelid = 'public.bill_participants'::regclass
 ), 'reports join hint names a real foreign key');
 
+-- sign-in codes go only to confirmed, unbanned accounts
+select pg_temp.ok(public.find_confirmed_user_id_by_email('alicia@example.com') is null, 'no sign-in code for an unconfirmed email');
+reset role;
+update auth.users set email_confirmed_at = now() where id = '00000000-0000-0000-0000-00000000000a';
+set local role service_role;
+select pg_temp.ok(public.find_confirmed_user_id_by_email(' ALICIA@example.com') = '00000000-0000-0000-0000-00000000000a', 'a confirmed email gets a sign-in code');
+reset role;
+update auth.users set banned_until = now() + interval '1 day' where id = '00000000-0000-0000-0000-00000000000a';
+set local role service_role;
+select pg_temp.ok(public.find_confirmed_user_id_by_email('alicia@example.com') is null, 'no sign-in code for a banned account');
+
 -- sign-in codes: limits, tries and single use
 select pg_temp.ok((public.issue_sign_in_code(repeat('a', 64), '00000000-0000-0000-0000-00000000000a', repeat('1', 64), 'ip1')->>'status') = 'ok', 'first sign-in code issued');
 select pg_temp.ok((public.issue_sign_in_code(repeat('a', 64), '00000000-0000-0000-0000-00000000000a', repeat('2', 64), 'ip1')->>'status') = 'wait', 'a second code within 30 seconds waits');
