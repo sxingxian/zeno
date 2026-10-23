@@ -248,8 +248,9 @@ otp_expiry = 600
 # sender_name = "Admin"
 
 # Sign-in, reset and change emails carry a 6-digit code ({{ .Token }}). Confirm
-# signup carries a link ({{ .ConfirmationURL }}) that lands on /auth/confirmed,
-# after which the person signs in. Copy these into Dashboard → Authentication → Emails too.
+# signup carries a link ({{ .ConfirmationURL }}, lands on /auth/confirmed) and
+# the code too: Supabase sends it instead of the sign-in code to anyone who
+# hasn't confirmed yet, and the code then signs them in. Copy these into Dashboard → Authentication → Emails too.
 [auth.email.template.magic_link]
 subject = "Your Zeno sign-in code"
 content_path = "./supabase/templates/sign-in-code.html"

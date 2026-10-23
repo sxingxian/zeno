@@ -605,7 +605,8 @@ export function AuthFlow({
             'Check your email',
             <>
               If <strong>{maskEmail(cleanEmail)}</strong> has a Zeno account, a 6-digit code is on its way. It
-              works once and expires in 10 minutes.
+              works once and expires in 10 minutes. Not confirmed your email yet? The email asks you to
+              confirm it; enter the code from it here.
             </>,
           )}
           <div>
@@ -708,7 +709,10 @@ export function AuthFlow({
           }}
           actions={
             <>
-              {pair(secondary('Change email', () => go('signup')), primary('Sign in', 'Opening…', false))}
+              {pair(
+                secondary('Change email', () => go('signup')),
+                primary('Sign in', 'Opening…', false),
+              )}
             </>
           }
         >
@@ -737,7 +741,10 @@ export function AuthFlow({
             <>
               {screen
                 ? primary('Email me a code', 'Sending…', !email)
-                : pair(secondary('Back', () => go('password')), primary('Email me a code', 'Sending…', !email))}
+                : pair(
+                    secondary('Back', () => go('password')),
+                    primary('Email me a code', 'Sending…', !email),
+                  )}
             </>
           }
         >

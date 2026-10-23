@@ -19,11 +19,11 @@ export function UpdatePrompt() {
   return (
     <div className="toast" role="status">
       <span>A new version of Zeno is ready.</span>
-      <button type="button" className="z-btn z-btn--sm" onClick={() => update.current?.(true)}>
-        Reload
-      </button>
       <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={() => setNeed(false)}>
         Later
+      </button>
+      <button type="button" className="z-btn z-btn--sm" onClick={() => update.current?.(true)}>
+        Reload
       </button>
     </div>
   );

@@ -42,7 +42,7 @@ Copy these from `supabase/config.toml`. The CLI applies them locally only.
 - **Multi-factor**: TOTP enrolment and verification on.
 - **Bot protection**: Cloudflare Turnstile, with the secret key from section 3.
 - **Email (SMTP)**: Resend, see section 1b.
-- **Email templates**: paste the files in `supabase/templates/`. Confirm signup must keep `{{ .ConfirmationURL }}` (new accounts confirm with a link that opens `/auth/confirmed`, then sign in). The other three must keep `{{ .Token }}` (6-digit codes):
+- **Email templates**: paste the files in `supabase/templates/`. Confirm signup must keep both `{{ .ConfirmationURL }}` and `{{ .Token }}`: new accounts confirm with the link (it opens `/auth/confirmed`, then they sign in), and Supabase also sends this email, not the sign-in code email, when someone who hasn’t confirmed yet asks for a sign-in code, so the code in it signs them in and confirms the address. The other three must keep `{{ .Token }}` (6-digit codes):
 
   | Template         | Subject                                 | File                  |
   | ---------------- | --------------------------------------- | --------------------- |
