@@ -4709,3 +4709,8 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
 .remove-confirm p {
   margin: 0;
 }
+
+/* A field that can't be saved as it is (e.g. an empty quantity) */
+.z-input[aria-invalid='true'] {
+  border-color: var(--z-warn-ink);
+}

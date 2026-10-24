@@ -3,15 +3,7 @@ import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
-import {
-  Avatar,
-  ErrorNote,
-  FlowHeader,
-  isOnZeno,
-  PaidTick,
-  PaidTickSpace,
-  ZenoBadge,
-} from '../components/ui';
+import { Avatar, ErrorNote, FlowHeader, isOnZeno, PaidTick, ZenoBadge } from '../components/ui';
 import { api } from '../lib/clients';
 import { computeShares, toBillInput, useDraft, type Draft } from '../lib/draft';
 import { config } from '../lib/config';
@@ -270,9 +262,9 @@ export function Share() {
                     <strong className="owe-name">{p.isOwner ? `${p.name} (you)` : p.name}</strong>
                     <span className={isPayer || p.paid ? 'good-ink small' : 'z-muted small'}>{sub}</span>
                   </span>
-                  <span className={`owe-amt amt${p.paid && !isPayer ? ' is-settled' : ''}`}>{owed(s)}</span>
+                  <span className={`owe-amt amt${p.paid || isPayer ? ' is-settled' : ''}`}>{owed(s)}</span>
                   {isPayer ? (
-                    <PaidTickSpace />
+                    <PaidTick paid payer name={p.name} />
                   ) : (
                     <PaidTick
                       paid={p.paid}

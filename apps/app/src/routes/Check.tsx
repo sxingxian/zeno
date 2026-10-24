@@ -540,14 +540,17 @@ function ItemForm({
   onDelete?: () => void;
 }) {
   const [name, setName] = useState(item.name);
-  const [qty, setQty] = useState(item.qty);
+  // Kept as typed so it can be cleared to type 2 or 3; it must be 1 or more to save.
+  const [qtyText, setQtyText] = useState(String(item.qty));
+  const qty = /^\d+$/.test(qtyText) ? Number(qtyText) : 0;
+  const qtyOk = qty >= 1 && qty <= LIMITS.maxQty;
   const [total, setTotal] = useState(item.totalCents);
   return (
     <form
       className="z-stack"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!name.trim()) return;
+        if (!name.trim() || !qtyOk) return;
         onSave({
           name: name.trim().slice(0, LIMITS.maxNameLength),
           qty,
@@ -573,12 +576,19 @@ function ItemForm({
           <input
             id="item-qty"
             className="z-input"
-            type="number"
+            type="text"
             inputMode="numeric"
-            min={1}
-            max={LIMITS.maxQty}
-            value={qty}
-            onChange={(e) => setQty(Math.min(LIMITS.maxQty, Math.max(1, Number(e.target.value) || 1)))}
+            pattern="[0-9]*"
+            autoComplete="off"
+            maxLength={String(LIMITS.maxQty).length}
+            value={qtyText}
+            aria-invalid={!qtyOk}
+            aria-describedby={qtyOk ? undefined : 'item-qty-err'}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => {
+              const digits = e.target.value.replace(/\D/g, '').replace(/^0+/, '');
+              setQtyText(digits === '' ? '' : String(Math.min(LIMITS.maxQty, Number(digits))));
+            }}
           />
         </label>
         <label className="z-field" htmlFor="item-total">
@@ -586,14 +596,20 @@ function ItemForm({
           <MoneyInput id="item-total" cents={total} currency={currency} onChange={setTotal} allowNegative />
         </label>
       </div>
-      <p className="z-help">The line total is quantity × price, as printed on the receipt.</p>
+      {qtyOk ? (
+        <p className="z-help">The line total is quantity × price, as printed on the receipt.</p>
+      ) : (
+        <p id="item-qty-err" className="z-error" role="alert">
+          Enter a quantity of 1 or more.
+        </p>
+      )}
       <div className={onDelete ? 'btn-pair' : undefined}>
         {onDelete && (
           <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={onDelete}>
             Remove item
           </button>
         )}
-        <button className="z-btn z-btn--block" disabled={!name.trim()}>
+        <button className="z-btn z-btn--block" disabled={!name.trim() || !qtyOk}>
           Save item
         </button>
       </div>

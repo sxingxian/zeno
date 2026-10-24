@@ -3,16 +3,7 @@ import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Icon } from '../components/Icon';
-import {
-  Avatar,
-  ErrorNote,
-  FlowHeader,
-  isOnZeno,
-  PaidTick,
-  PaidTickSpace,
-  Sheet,
-  Spinner,
-} from '../components/ui';
+import { Avatar, ErrorNote, FlowHeader, isOnZeno, PaidTick, Sheet, Spinner } from '../components/ui';
 import { api } from '../lib/clients';
 import { DeskPage, SectionError, SkeletonCard } from '../components/desk';
 import { computeShares, fromBillDetail, useDraft, type Draft } from '../lib/draft';
@@ -248,9 +239,9 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                   )}
                 </span>
               </span>
-              <span className={`owe-amt amt${p.paid_at && !payer ? ' is-settled' : ''}`}>{owed(p)}</span>
+              <span className={`owe-amt amt${p.paid_at || payer ? ' is-settled' : ''}`}>{owed(p)}</span>
               {payer ? (
-                <PaidTickSpace />
+                <PaidTick paid payer name={p.display_name} />
               ) : (
                 <PaidTick
                   paid={!!p.paid_at}
