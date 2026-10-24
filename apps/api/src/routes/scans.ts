@@ -9,7 +9,17 @@ import { ApiError, badRequest, parseJson, parseQuery } from '../lib/http';
 import { burst } from '../lib/limits';
 import { serviceClient } from '../lib/supabase';
 import { resolveTier } from '../lib/tier';
-import { MAX_IMAGE_BYTES, sniffImage, WorkersAiOcr, type OcrProvider } from '../ocr/workers-ai';
+import {
+  MAX_IMAGE_BYTES,
+  sniffImage,
+  WorkersAiOcr,
+  type OcrHooks,
+  type OcrPhase,
+  type OcrProvider,
+} from '../ocr/workers-ai';
+
+/** A streamed scan reports progress as it goes, so it can wait longer for a slow reader. */
+export const STREAMED_BUDGET_MS = 100_000;
 
 interface QuotaRow {
   allowed: boolean;
@@ -210,56 +220,116 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
       throw new ApiError(429, 'scan_limit_reached', undefined, { quota: quotaBody(before), tier });
     }
 
-    // 2. Read the receipt.
-    const result = await makeOcr(c.env).extract(bytes, mime);
-    if (!result.ok) {
+    // 2. Read the receipt, then 3. count it. A streamed scan (the app asks for
+    //    NDJSON) sends progress while it waits, so it can wait longer than a
+    //    plain request without anything timing out.
+    const ipHash = c.get('ipHash');
+    const run = async (
+      hooks: OcrHooks,
+      stillWanted: () => boolean,
+    ): Promise<{ status: number; body: unknown }> => {
+      const result = await makeOcr(c.env).extract(bytes, mime, hooks);
+      if (!result.ok) {
+        c.executionCtx.waitUntil(
+          logEvent(c.env, {
+            user_id: user.id,
+            platform: 'pwa',
+            tier,
+            outcome: result.reason === 'unreadable' ? 'unreadable' : 'error',
+            model: result.model,
+            latency_ms: result.latencyMs,
+          }),
+        );
+        return {
+          status: 422,
+          body: {
+            error: result.reason === 'unreadable' ? 'receipt_unreadable' : 'ocr_failed',
+            quota: quotaBody(before),
+            ...(result.reason !== 'unreadable' && result.detail ? { detail: result.detail } : {}),
+          },
+        };
+      }
+      // Nobody is waiting any more (the app was closed mid-scan): don't count it.
+      if (!stillWanted()) return { status: 499, body: { error: 'client_gone' } };
+
+      // Count it now that it worked. If a parallel scan used the last one meanwhile,
+      // this one is still returned (the work is done); the burst limit bounds this.
+      const quota = await consume(c.env, subject, tier, 'pwa', ipHash).catch(() => ({
+        ...before,
+        used: before.used + 1,
+      }));
       c.executionCtx.waitUntil(
         logEvent(c.env, {
           user_id: user.id,
           platform: 'pwa',
           tier,
-          outcome: result.reason === 'unreadable' ? 'unreadable' : 'error',
+          outcome: result.check.ok ? 'ok' : 'needs_review',
           model: result.model,
           latency_ms: result.latencyMs,
         }),
       );
-      throw new ApiError(
-        422,
-        result.reason === 'unreadable' ? 'receipt_unreadable' : 'ocr_failed',
-        undefined,
-        {
-          quota: quotaBody(before),
-          ...(result.reason !== 'unreadable' && result.detail ? { detail: result.detail } : {}),
-        },
-      );
+      return {
+        status: 200,
+        body: { receipt: result.receipt, check: result.check, quota: quotaBody(quota), tier },
+      };
+    };
+
+    if (!(c.req.header('Accept') ?? '').includes('application/x-ndjson')) {
+      const out = await run({}, () => true);
+      if (out.status === 200) return c.json(out.body as Record<string, unknown>);
+      const body = out.body as { error: string } & Record<string, unknown>;
+      const { error, ...extra } = body;
+      throw new ApiError(422, error, undefined, extra);
     }
 
-    // 3. Count it now that it worked. If a parallel scan used the last one meanwhile,
-    //    this one is still returned (the work is done); the burst limit bounds this.
-    const quota = await consume(c.env, subject, tier, 'pwa', c.get('ipHash')).catch(() => ({
-      ...before,
-      used: before.used + 1,
-    }));
-
-    c.executionCtx.waitUntil(
-      logEvent(c.env, {
-        user_id: user.id,
-        platform: 'pwa',
-        tier,
-        outcome: result.check.ok ? 'ok' : 'needs_review',
-        model: result.model,
-        latency_ms: result.latencyMs,
-      }),
-    );
-    return c.json({ receipt: result.receipt, check: result.check, quota: quotaBody(quota), tier });
+    // Streamed: one JSON object per line. "wait" lines every few seconds say what's
+    // happening (and keep the connection busy); the last line is the result.
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = writable.getWriter();
+    const enc = new TextEncoder();
+    let gone = false;
+    writer.closed.catch(() => {
+      gone = true;
+    });
+    const started = Date.now();
+    let phase: OcrPhase = 'reading';
+    const send = (o: Record<string, unknown>) =>
+      gone
+        ? Promise.resolve()
+        : writer.write(enc.encode(`${JSON.stringify(o)}\n`)).catch(() => {
+            gone = true;
+          });
+    const wait = () => send({ type: 'wait', phase, elapsedMs: Date.now() - started });
+    void wait();
+    const beat = setInterval(() => void wait(), 4000);
+    const work = (async () => {
+      try {
+        const out = await run(
+          {
+            budgetMs: STREAMED_BUDGET_MS,
+            onPhase: (p) => {
+              phase = p;
+              void wait();
+            },
+          },
+          () => !gone,
+        );
+        await send({ type: 'done', status: out.status, body: out.body });
+      } catch (e) {
+        console.error('scan_stream_failed', (e as Error).name, (e as Error).message);
+        await send({ type: 'done', status: 500, body: { error: 'internal_error' } });
+      } finally {
+        clearInterval(beat);
+        await writer.close().catch(() => undefined);
+      }
+    })();
+    c.executionCtx.waitUntil(work);
+    return new Response(readable, {
+      status: 200,
+      headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
   });
 
-  /**
-   * Native scan (Phase 2 apps): OCR ran on the phone (Apple Vision
-   * RecognizeDocumentsRequest / ML Kit Text Recognition v2). The app sends the
-   * parsed receipt; the API counts it against that platform's limit and
-   * re-checks the maths. No image ever reaches the server.
-   */
   app.post('/native', requireUser({ allowGuest: true }), burst('SCAN_BURST'), async (c) => {
     const user = c.get('user');
     await assertMfa(c.env, user);

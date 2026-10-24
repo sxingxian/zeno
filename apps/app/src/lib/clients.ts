@@ -1,4 +1,4 @@
-import { createApi, createBrowserSupabase } from '@zeno/ui';
+import { ApiRequestError, createApi, createBrowserSupabase } from '@zeno/ui';
 import { config } from './config';
 
 export const supabase = createBrowserSupabase(config.supabaseUrl, config.supabaseKey, 'zeno-app-auth');
@@ -33,3 +33,64 @@ export const api = createApi(
       ? { 'X-Zeno-Device': deviceHint() }
       : {},
 );
+
+export type ScanPhase = 'reading' | 'backup' | 'second_pass';
+
+/**
+ * Send a receipt photo and wait for it to be read. The API streams one JSON
+ * object per line: "wait" lines saying what it's doing (shown as progress),
+ * then the result. A slow read keeps going instead of timing out.
+ * Errors come back as ApiRequestError, the same as the other API calls.
+ */
+export async function scanReceipt<T>(form: FormData, onPhase: (p: ScanPhase) => void): Promise<T> {
+  const { data } = await supabase.auth.getSession();
+  const headers: Record<string, string> = {
+    Accept: 'application/x-ndjson',
+    'X-Zeno-Device': deviceHint(),
+  };
+  if (data.session?.access_token) headers.Authorization = `Bearer ${data.session.access_token}`;
+  const res = await fetch(`${config.apiUrl}/v1/scans`, {
+    method: 'POST',
+    headers,
+    body: form,
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+  });
+  const type = res.headers.get('Content-Type') ?? '';
+  // Refused before reading started (limit, sign-in, bad photo): a plain JSON error.
+  if (!type.includes('application/x-ndjson')) {
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) throw new ApiRequestError(res.status, String(payload.error ?? 'request_failed'), payload);
+    return payload as T;
+  }
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error('network');
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buf += dec.decode(value, { stream: true });
+    let nl: number;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      let msg: { type?: string; phase?: ScanPhase; status?: number; body?: Record<string, unknown> };
+      try {
+        msg = JSON.parse(line) as typeof msg;
+      } catch {
+        continue;
+      }
+      if (msg.type === 'wait' && msg.phase) onPhase(msg.phase);
+      if (msg.type === 'done') {
+        await reader.cancel().catch(() => undefined);
+        const body = msg.body ?? {};
+        if (msg.status === 200) return body as T;
+        throw new ApiRequestError(msg.status ?? 500, String(body.error ?? 'request_failed'), body);
+      }
+    }
+    if (done) break;
+  }
+  // The connection ended before a result.
+  throw new Error('network');
+}

@@ -42,8 +42,17 @@ export function classifyAiError(e: unknown): AiFailure {
   return 'ai_unavailable';
 }
 
+/** What the reader is doing, for progress shown while a scan streams. */
+export type OcrPhase = 'reading' | 'backup' | 'second_pass';
+
+export interface OcrHooks {
+  onPhase?: (phase: OcrPhase) => void;
+  /** Overrides the time budget for this scan (streamed scans can wait longer). */
+  budgetMs?: number;
+}
+
 export interface OcrProvider {
-  extract(image: Uint8Array, mime: SupportedMime): Promise<OcrOutcome>;
+  extract(image: Uint8Array, mime: SupportedMime, hooks?: OcrHooks): Promise<OcrOutcome>;
 }
 
 export type SupportedMime = 'image/jpeg' | 'image/png' | 'image/webp';
@@ -70,21 +79,61 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
-const SYSTEM = `You read photos of shop and restaurant receipts and return their contents as JSON.
-Rules:
+const RULES = `Rules:
 - Copy every purchased line: name, quantity and the line total exactly as printed. Do not invent lines.
 - Amounts are decimal strings as printed, e.g. "13.50". Never calculate or round.
-- Put discounts, service charge (e.g. "SVC CHG"), tax and rounding lines in "adjustments", not in "items".
-  Discounts have a negative amount. Use kind: discount, service, tax, rounding or other.
+- Put discounts, service charge (e.g. "SVC CHG"), tax and rounding lines in the adjustments, not in the items.
+  Discounts have a negative amount. Kinds: discount, service, tax, rounding or other.
 - Every tax line is kind "tax", whatever it is called: GST, SST, VAT, HST, tax, sales tax, service tax, PPN, IVA,
-  consumption tax. Put its percentage in ratePercent when printed. If the receipt only says how much tax is already
+  consumption tax. Give its percentage when printed. If the receipt only says how much tax is already
   included in the prices (e.g. "GST 9% incl."), leave that line out.
-- "subtotal" is the printed subtotal before adjustments, or null if none is printed.
-- "total" is the final amount paid.
+- The subtotal is the printed subtotal before adjustments, or null if none is printed.
+- The total is the final amount paid.
 - Dates as YYYY-MM-DD (receipts here are usually day-first), times as HH:MM (24-hour). Use null when unreadable.
-- currency is the ISO code; use SGD when no currency is printed.
-- Ignore payment card numbers, cashier names, loyalty numbers and any personal details.
+- Currency is the ISO code; use SGD when no currency is printed.
+- Ignore payment card numbers, cashier names, loyalty numbers and any personal details.`;
+
+/**
+ * Vision models answer in a compact shape: short keys and rows as arrays.
+ * Writing the answer is most of a scan's time, and this is about half the
+ * text of named fields, so scans finish sooner and time out less.
+ */
+const SYSTEM = `You read photos of shop and restaurant receipts and return their contents as compact JSON.
+${RULES}
+Answer with ONE line of minified JSON (no spaces, no line breaks) and nothing else, in this shape:
+{"m":merchant,"d":"YYYY-MM-DD","t":"HH:MM","c":"SGD","i":[[name,qty,"total"]],"s":"subtotal","a":[[kind,label,"amount",percent]],"T":"total"}
+Example: {"m":"Kopi Corner","d":"2026-10-21","t":"13:05","c":"SGD","i":[["Kopi C",2,"3.40"],["Kaya toast",1,"2.80"]],"s":"6.20","a":[["service","SVC CHG 10%","0.62",10],["tax","GST 9%","0.61",9]],"T":"7.43"}`;
+
+/** The named-field shape, for the text model's JSON mode (second pass). */
+const SYSTEM_FULL = `You read receipt text and return its contents as JSON.
+${RULES}
 Return only the JSON object.`;
+
+/**
+ * Turn the compact answer back into the named-field shape parseModelReceipt
+ * reads. An answer already in the named shape passes through unchanged.
+ */
+export function expandCompact(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const o = raw as Record<string, unknown>;
+  if (!('i' in o) && !('T' in o) && !('m' in o)) return raw;
+  const rows = (v: unknown) => (Array.isArray(v) ? v.filter((r): r is unknown[] => Array.isArray(r)) : []);
+  return {
+    merchant: o.m ?? null,
+    date: o.d ?? null,
+    time: o.t ?? null,
+    currency: o.c ?? null,
+    items: rows(o.i).map(([name, qty, total]) => ({ name, qty, total })),
+    subtotal: o.s ?? null,
+    adjustments: rows(o.a).map(([kind, label, amount, ratePercent]) => ({
+      kind,
+      label,
+      amount,
+      ratePercent: ratePercent ?? null,
+    })),
+    total: o.T ?? null,
+  };
+}
 
 type AiResult = { response?: unknown; answer?: unknown } | string | null | undefined;
 
@@ -193,7 +242,7 @@ export interface OcrTiming {
   secondPassMinMs: number;
 }
 
-const DEFAULT_TIMING: OcrTiming = { budgetMs: 50_000, hedgeAfterMs: 15_000, secondPassMinMs: 15_000 };
+const DEFAULT_TIMING: OcrTiming = { budgetMs: 50_000, hedgeAfterMs: 8_000, secondPassMinMs: 15_000 };
 
 /**
  * Reads a receipt within a fixed time budget:
@@ -228,13 +277,13 @@ export class WorkersAiOcr implements OcrProvider {
 
   private read(model: string, messages: unknown[], deadline: number): Promise<Attempt> {
     return this.run(model, inputFor(model, messages as ChatMessage[]), deadline - Date.now()).then(
-      (r) => ({ model, parsed: parseModelReceipt(extractJson(r)), error: null }),
+      (r) => ({ model, parsed: parseModelReceipt(expandCompact(extractJson(r))), error: null }),
       (error: unknown) => ({ model, parsed: null, error }),
     );
   }
 
   /** Main model, hedged by the fallback model; resolves with the first valid read, else the most useful failure. */
-  private race(messages: unknown[], deadline: number): Promise<Attempt> {
+  private race(messages: unknown[], deadline: number, onPhase?: (p: OcrPhase) => void): Promise<Attempt> {
     const primary = this.env.OCR_MODEL;
     const fallback = (this.env.OCR_FALLBACK_MODEL ?? '').trim();
     const hedge = fallback && fallback !== primary ? fallback : null;
@@ -257,9 +306,14 @@ export class WorkersAiOcr implements OcrProvider {
           if (done) return;
           if (a.parsed?.ok) return finish(a);
           // The daily allowance is per account: another model would fail the same way.
+          if (a.error && a.model === hedge) {
+            // For Cloudflare logs: a backup model that can't take this input shows up here.
+            console.error('ocr_backup_failed', a.model, String((a.error as Error)?.message ?? a.error).slice(0, 200));
+          }
           if (hedge && !hedged && !(a.error && classifyAiError(a.error) === 'ai_daily_limit')) {
             hedged = true;
             if (timer) clearTimeout(timer);
+            onPhase?.('backup');
             launch(hedge);
             return;
           }
@@ -274,6 +328,7 @@ export class WorkersAiOcr implements OcrProvider {
         timer = setTimeout(() => {
           if (!done && !hedged) {
             hedged = true;
+            onPhase?.('backup');
             launch(hedge);
           }
         }, this.timing.hedgeAfterMs);
@@ -281,9 +336,10 @@ export class WorkersAiOcr implements OcrProvider {
     });
   }
 
-  async extract(image: Uint8Array, mime: SupportedMime): Promise<OcrOutcome> {
+  async extract(image: Uint8Array, mime: SupportedMime, hooks: OcrHooks = {}): Promise<OcrOutcome> {
     const started = Date.now();
-    const deadline = started + this.timing.budgetMs;
+    const deadline = started + (hooks.budgetMs ?? this.timing.budgetMs);
+    hooks.onPhase?.('reading');
     const dataUrl = `data:${mime};base64,${toBase64(image)}`;
     const photo = {
       role: 'user',
@@ -296,11 +352,12 @@ export class WorkersAiOcr implements OcrProvider {
 
     let model = this.env.OCR_MODEL;
     try {
-      const first = await this.race(messages, deadline);
+      const first = await this.race(messages, deadline, hooks.onPhase);
       model = first.model;
       let parsed = first.parsed;
       if (!parsed?.ok && first.error == null && deadline - Date.now() >= this.timing.secondPassMinMs) {
         // A model answered but not with a usable receipt: transcribe, then structure with a text model.
+        hooks.onPhase?.('second_pass');
         const transcript = responseText(
           await this.run(
             model,
@@ -321,7 +378,7 @@ export class WorkersAiOcr implements OcrProvider {
                 this.env.OCR_STRUCTURE_MODEL,
                 {
                   messages: [
-                    { role: 'system', content: SYSTEM },
+                    { role: 'system', content: SYSTEM_FULL },
                     { role: 'user', content: `Receipt text:\n${transcript.slice(0, 8000)}` },
                   ],
                   response_format: { type: 'json_schema', json_schema: RECEIPT_JSON_SCHEMA },

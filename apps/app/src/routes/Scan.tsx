@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { ErrorNote, Steps } from '../components/ui';
-import { api } from '../lib/clients';
+import { scanReceipt } from '../lib/clients';
 import { emptyReceipt, newDraft, useDraft } from '../lib/draft';
 import { frameToReceiptImage, prepareReceiptImage } from '../lib/image';
 import { FrameEditor, cropToFrame, fitPlacement, type Placement } from '../components/FrameEditor';
@@ -53,7 +53,7 @@ export function Scan() {
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [still, setStill] = useState<{ url: string; fromCamera: boolean } | null>(null);
-  const [stage, setStage] = useState<'sending' | 'reading' | 'long'>('sending');
+  const [stage, setStage] = useState<'sending' | 'reading' | 'long' | 'backup' | 'second_pass'>('sending');
   // A picked photo being framed: moved and pinched until the receipt fills the frame.
   const [framing, setFraming] = useState<{ bitmap: ImageBitmap; url: string } | null>(null);
   const [placement, setPlacement] = useState<Placement>({ x: 0, y: 0, s: 1 });
@@ -164,11 +164,15 @@ export function Scan() {
       // Keep the photo on screen while it's read (in memory only; never saved).
       if (showStill) setStill({ url: URL.createObjectURL(image), fromCamera: cam === 'live' });
       video.current?.pause();
-      timers.push(window.setTimeout(() => setStage('reading'), 900));
-      timers.push(window.setTimeout(() => setStage('long'), 12_000));
+      timers.push(window.setTimeout(() => setStage((s) => (s === 'sending' ? 'reading' : s)), 900));
+      timers.push(window.setTimeout(() => setStage((s) => (s === 'reading' ? 'long' : s)), 12_000));
       const form = new FormData();
       form.append('image', image, 'receipt.jpg');
-      const res = await api.upload<ScanResponse>('/v1/scans', form);
+      // Progress comes from the API while it reads: a second reader, then a closer look.
+      const res = await scanReceipt<ScanResponse>(form, (p) => {
+        if (p === 'backup' || p === 'second_pass') setStage(p);
+        else setStage((s) => (s === 'sending' ? 'reading' : s));
+      });
       setQuota(res.quota);
       rememberQuota(res.quota);
       stopCamera();
@@ -278,7 +282,11 @@ export function Scan() {
       ? 'Sending the photo…'
       : stage === 'reading'
         ? 'Zeno is reading the receipt…'
-        : 'Still reading · long receipts take a little longer'
+        : stage === 'backup'
+          ? 'Taking longer than usual · a second reader is helping'
+          : stage === 'second_pass'
+            ? 'Almost there · taking a closer look'
+            : 'Still reading · long receipts take a little longer'
     : framing
       ? 'Drag and pinch so the receipt fills the frame'
       : cam === 'live'

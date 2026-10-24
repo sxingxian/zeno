@@ -7,6 +7,7 @@ import { scanRoutes } from '../src/routes/scans';
 import { fetchRate, fxRoutes } from '../src/routes/fx';
 import {
   classifyAiError,
+  expandCompact,
   extractJson,
   sniffImage,
   WorkersAiOcr,
@@ -316,6 +317,64 @@ describe('ocr speed', () => {
     expect(seen).toEqual(['slow', 'fast']);
   });
 
+  it('reads the compact answer (short keys, rows as arrays) into a receipt', async () => {
+    const compact = JSON.stringify({
+      m: 'Kopi Corner',
+      d: '2026-10-21',
+      t: '13:05',
+      c: 'SGD',
+      i: [
+        ['Kopi C', 2, '3.40'],
+        ['Kaya toast', 1, '2.80'],
+      ],
+      s: '6.20',
+      a: [
+        ['service', 'SVC CHG 10%', '0.62', 10],
+        ['tax', 'GST 9%', '0.61', 9],
+      ],
+      T: '7.43',
+    });
+    const phases: string[] = [];
+    const ocr = new WorkersAiOcr({
+      ...({} as Env),
+      OCR_MODEL: 'main',
+      OCR_STRUCTURE_MODEL: 't',
+      AI: { run: async () => ({ response: compact }) } as unknown as Ai,
+    });
+    const out = await ocr.extract(jpeg, 'image/jpeg', { onPhase: (p) => phases.push(p) });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.receipt.merchant).toBe('Kopi Corner');
+    expect(out.receipt.items.map((i) => [i.name, i.qty, i.totalCents])).toEqual([
+      ['Kopi C', 2, 340],
+      ['Kaya toast', 1, 280],
+    ]);
+    expect(out.receipt.totalCents).toBe(743);
+    expect(out.check.ok).toBe(true);
+    expect(phases).toEqual(['reading']);
+    // The named-field answer still works too.
+    expect(expandCompact({ merchant: 'X', items: [] })).toEqual({ merchant: 'X', items: [] });
+  });
+
+  it('says when the backup reader starts, for the progress shown while streaming', async () => {
+    const phases: string[] = [];
+    const ocr = new WorkersAiOcr(
+      {
+        ...({} as Env),
+        OCR_MODEL: 'slow',
+        OCR_FALLBACK_MODEL: 'backup',
+        OCR_STRUCTURE_MODEL: 't',
+        AI: {
+          run: async (m: string) => (m === 'slow' ? new Promise(() => {}) : { response: good }),
+        } as unknown as Ai,
+      },
+      { hedgeAfterMs: 10, budgetMs: 1000 },
+    );
+    const out = await ocr.extract(jpeg, 'image/jpeg', { onPhase: (p) => phases.push(p) });
+    expect(out).toMatchObject({ ok: true, model: 'backup' });
+    expect(phases).toEqual(['reading', 'backup']);
+  });
+
   it('asks Moondream one question about the image and reads its answer', async () => {
     const inputs: Record<string, unknown>[] = [];
     const ocr = new WorkersAiOcr(
@@ -338,7 +397,7 @@ describe('ocr speed', () => {
     expect(out).toMatchObject({ ok: true, model: '@cf/moondream/moondream3.1-9B-A2B' });
     expect(inputs[0]).toMatchObject({ task: 'query', reasoning: false });
     expect(String(inputs[0]!.image)).toMatch(/^data:image\/jpeg;base64,/);
-    expect(String(inputs[0]!.question)).toContain('Return only the JSON object.');
+    expect(String(inputs[0]!.question)).toContain('ONE line of minified JSON');
     expect(inputs[0]!.messages).toBeUndefined();
   });
 
@@ -1530,6 +1589,77 @@ describe('scans', () => {
     f.append('image', new File([img], 'r.jpg', { type: 'image/jpeg' }));
     return f;
   }
+
+  it('streams progress, then the receipt, and counts the scan only once it worked', async () => {
+    mockDb({ allowed: true, used: 3 });
+    let budget: number | undefined;
+    const slowOcr: OcrProvider = {
+      extract: async (img, mime, hooks) => {
+        budget = hooks?.budgetMs;
+        hooks?.onPhase?.('reading');
+        hooks?.onPhase?.('backup');
+        return okOcr.extract(img, mime);
+      },
+    };
+    const app = createApp({ scans: scanRoutes(() => slowOcr) });
+    const res = await app.request(
+      '/v1/scans',
+      {
+        method: 'POST',
+        body: form(jpeg),
+        headers: { Authorization: `Bearer ${await token()}`, Accept: 'application/x-ndjson' },
+      },
+      env(),
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toContain('application/x-ndjson');
+    const lines = (await res.text())
+      .trim()
+      .split('\n')
+      .map(
+        (l) =>
+          JSON.parse(l) as { type: string; phase?: string; status?: number; body?: Record<string, unknown> },
+      );
+    expect(lines[0]).toMatchObject({ type: 'wait', phase: 'reading' });
+    expect(lines.some((l) => l.type === 'wait' && l.phase === 'backup')).toBe(true);
+    const done = lines[lines.length - 1]!;
+    expect(done).toMatchObject({ type: 'done', status: 200 });
+    expect(done.body).toMatchObject({ receipt: { merchant: 'X' }, quota: { used: 3, max: 10 } });
+    expect(budget).toBe(100_000);
+    expect(calls).toContain('POST /rest/v1/rpc/consume_scan');
+  });
+
+  it('streams a failed read as the last line, without counting it', async () => {
+    mockDb({ allowed: true, used: 3 });
+    const failOcr: OcrProvider = {
+      extract: async () => ({
+        ok: false,
+        reason: 'timeout',
+        detail: 'timeout',
+        model: 'm',
+        latencyMs: 100_000,
+      }),
+    };
+    const app = createApp({ scans: scanRoutes(() => failOcr) });
+    const res = await app.request(
+      '/v1/scans',
+      {
+        method: 'POST',
+        body: form(jpeg),
+        headers: { Authorization: `Bearer ${await token()}`, Accept: 'application/x-ndjson' },
+      },
+      env(),
+      ctx,
+    );
+    const last = JSON.parse((await res.text()).trim().split('\n').pop()!);
+    expect(last).toMatchObject({
+      type: 'done',
+      status: 422,
+      body: { error: 'ocr_failed', detail: 'timeout' },
+    });
+    expect(calls).not.toContain('POST /rest/v1/rpc/consume_scan');
+  });
 
   it('reads a receipt and returns the quota', async () => {
     mockDb({ allowed: true, used: 3 });
