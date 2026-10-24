@@ -9,7 +9,8 @@ import {
   isCounted,
   isTip,
   LIMITS,
-  offLabel,
+  includedLabel,
+  isIncludedCharge,
   recalcReceipt,
   sum,
   type FeeKind,
@@ -365,22 +366,17 @@ export function Check() {
             <dd>{formatMoney(itemsTotal, cur)}</dd>
             {r.adjustments.map((a, i) => {
               const counted = isCounted(r, a);
-              const k = feeKind(a);
-              // Tax or service charge that isn't added reads "included", with its amount in brackets.
-              const inPrices = !counted && (k === 'service' || k === 'tax');
+              // Tax already in the prices goes under the total, like the receipt prints it.
+              if (isIncludedCharge(a, counted)) return null;
               return (
                 <div key={i} className={`contents${counted ? '' : ' is-off'}`}>
                   <dt>
                     {a.label || KIND_LABEL[a.kind]}
-                    {!counted && <span className="off-note"> · {offLabel(a)}</span>}
+                    {!counted && <span className="off-note"> · not counted</span>}
                   </dt>
                   <dd className={counted && a.amountCents < 0 ? 'good-ink' : counted ? '' : 'z-muted'}>
                     {!counted ? (
-                      inPrices && a.amountCents ? (
-                        `(${formatMoney(Math.abs(a.amountCents), cur)})`
-                      ) : (
-                        '—'
-                      )
+                      '—'
                     ) : (
                       <>
                         {a.amountCents < 0 ? '−' : ''}
@@ -394,6 +390,14 @@ export function Check() {
             <hr className="totals-rule" aria-hidden="true" />
             <dt className="total-dt">Total to split</dt>
             <dd className="total-dd z-display total-figure">{formatMoney(splitTotal, cur)}</dd>
+            {r.adjustments.map((a, i) =>
+              isIncludedCharge(a, isCounted(r, a)) ? (
+                <div key={`incl-${i}`} className="contents totals-incl">
+                  <dt>{includedLabel(a.label || KIND_LABEL[a.kind])}</dt>
+                  <dd>{a.amountCents ? formatMoney(Math.abs(a.amountCents), cur) : '—'}</dd>
+                </div>
+              ) : null,
+            )}
           </dl>
           {printed == null ? null : !check.ok && expectedPrinted ? (
             <div className="z-note z-note--warn mismatch">

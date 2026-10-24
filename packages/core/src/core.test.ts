@@ -291,11 +291,15 @@ describe('charges: order, switches and totals', () => {
     expect(savedInPrices({ kind: 'tax', label: 'GST' })).toBe(false);
   });
 
-  it('labels a charge that is not added: tax and service "included", others "not counted"', async () => {
-    const { offLabel } = await import('./fees');
-    expect(offLabel({ kind: 'tax', label: 'GST 9%' })).toBe('included');
-    expect(offLabel({ kind: 'service', label: 'SVC CHG' })).toBe('included');
-    expect(offLabel({ kind: 'discount', label: 'Member' })).toBe('not counted');
-    expect(offLabel({ kind: 'other', label: 'Tip 10%' })).toBe('not counted');
+  it('tax or service already in the prices reads like a receipt: "GST 9% included"', async () => {
+    const { isIncludedCharge, includedLabel } = await import('./fees');
+    expect(isIncludedCharge({ kind: 'tax', label: 'GST 9%' }, false)).toBe(true);
+    expect(isIncludedCharge({ kind: 'service', label: 'SVC CHG' }, false)).toBe(true);
+    expect(isIncludedCharge({ kind: 'tax', label: 'GST 9%' }, true)).toBe(false);
+    expect(isIncludedCharge({ kind: 'discount', label: 'Member' }, false)).toBe(false);
+    expect(isIncludedCharge({ kind: 'other', label: 'Tip 10%' }, false)).toBe(false);
+    expect(includedLabel('GST 9%')).toBe('GST 9% included');
+    expect(includedLabel('GST 9% incl.')).toBe('GST 9% incl.');
+    expect(includedLabel('Incl. SST 6%')).toBe('Incl. SST 6%');
   });
 });

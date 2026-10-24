@@ -1,4 +1,4 @@
-import { formatMoney, formatRate, isCounted, offLabel, sum } from '@zeno/core';
+import { formatMoney, formatRate, includedLabel, isCounted, isIncludedCharge, sum } from '@zeno/core';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
@@ -174,25 +174,34 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
           <span>Subtotal</span>
           <span>{formatMoney(itemsTotal, cur, { symbol: false })}</span>
         </li>
-        {b.adjustments.map((a, i) => (
-          <li key={i} className={a.counted === false ? 'is-off' : undefined}>
-            <span>
-              {a.label}
-              {a.counted === false && (
-                <span className="z-muted"> · {/incl/i.test(a.label) ? 'in the prices' : 'not counted'}</span>
-              )}
-            </span>
-            <span>
-              {a.counted === false
-                ? `(${formatMoney(Math.abs(Number(a.amountCents)), cur, { symbol: false })})`
-                : formatMoney(Number(a.amountCents), cur, { symbol: false })}
-            </span>
-          </li>
-        ))}
+        {b.adjustments
+          .filter((a) => !isIncludedCharge(a, a.counted !== false))
+          .map((a, i) => (
+            <li key={i} className={a.counted === false ? 'is-off' : undefined}>
+              <span>
+                {a.label}
+                {a.counted === false && <span className="z-muted"> · not counted</span>}
+              </span>
+              <span>
+                {a.counted === false
+                  ? `(${formatMoney(Math.abs(Number(a.amountCents)), cur, { symbol: false })})`
+                  : formatMoney(Number(a.amountCents), cur, { symbol: false })}
+              </span>
+            </li>
+          ))}
         <li className="receipt-total">
           <span>TOTAL</span>
           <span>{formatMoney(Number(b.total_cents), cur)}</span>
         </li>
+        {/* Tax already in the prices: printed under the total, as on the receipt. */}
+        {b.adjustments
+          .filter((a) => isIncludedCharge(a, a.counted !== false))
+          .map((a, i) => (
+            <li key={`incl-${i}`} className="receipt-incl">
+              <span>{includedLabel(a.label)}</span>
+              <span>{formatMoney(Math.abs(Number(a.amountCents)), cur, { symbol: false })}</span>
+            </li>
+          ))}
         {fxCur && b.fx_rate != null && (
           <li className="receipt-conv">
             <span>
@@ -626,26 +635,36 @@ export function LocalBillDetail() {
             ))}
           </ul>
           <ul className="plain-list receipt-lines receipt-sub">
-            {d.receipt.adjustments.map((a, i) => {
-              const counted = isCounted(d.receipt, a);
-              return (
-                <li key={i} className={counted ? undefined : 'is-off'}>
-                  <span>
-                    {a.label}
-                    {!counted && <span className="z-muted"> · {offLabel(a)}</span>}
-                  </span>
-                  <span>
-                    {counted
-                      ? formatMoney(a.amountCents, cur, { symbol: false })
-                      : `(${formatMoney(Math.abs(a.amountCents), cur, { symbol: false })})`}
-                  </span>
-                </li>
-              );
-            })}
+            {d.receipt.adjustments
+              .filter((a) => !isIncludedCharge(a, isCounted(d.receipt, a)))
+              .map((a, i) => {
+                const counted = isCounted(d.receipt, a);
+                return (
+                  <li key={i} className={counted ? undefined : 'is-off'}>
+                    <span>
+                      {a.label}
+                      {!counted && <span className="z-muted"> · not counted</span>}
+                    </span>
+                    <span>
+                      {counted
+                        ? formatMoney(a.amountCents, cur, { symbol: false })
+                        : `(${formatMoney(Math.abs(a.amountCents), cur, { symbol: false })})`}
+                    </span>
+                  </li>
+                );
+              })}
             <li className="receipt-total">
               <span>TOTAL</span>
               <span>{formatMoney(d.receipt.totalCents, cur)}</span>
             </li>
+            {d.receipt.adjustments
+              .filter((a) => isIncludedCharge(a, isCounted(d.receipt, a)))
+              .map((a, i) => (
+                <li key={`incl-${i}`} className="receipt-incl">
+                  <span>{includedLabel(a.label)}</span>
+                  <span>{formatMoney(Math.abs(a.amountCents), cur, { symbol: false })}</span>
+                </li>
+              ))}
             {fx && (
               <li className="receipt-conv">
                 <span>

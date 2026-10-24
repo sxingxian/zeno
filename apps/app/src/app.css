@@ -2070,6 +2070,10 @@
   font-weight: 600;
   font-size: 15px;
 }
+/* Tax already in the prices, under the total as receipts print it ("GST 9% included 1.20"). */
+.receipt-incl {
+  font-size: 13.5px;
+}
 
 /* ------------------------------------------------------------------ settings */
 .sub-header {
@@ -4713,4 +4717,11 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
 /* A field that can't be saved as it is (e.g. an empty quantity) */
 .z-input[aria-invalid='true'] {
   border-color: var(--z-warn-ink);
+}
+
+/* Edit screen: tax already in the prices sits under "Total to split". */
+.totals-incl dt,
+.totals-incl dd {
+  font-size: 13px;
+  color: var(--z-muted);
 }

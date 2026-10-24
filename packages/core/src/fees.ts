@@ -114,13 +114,21 @@ export function savedInPrices(a: Pick<Adjustment, 'kind' | 'label' | 'counted' |
 }
 
 /**
- * How a charge that isn't added is labelled: GST/tax and service charge read
- * "included" (switching one off almost always means it's already in the
- * prices); a discount or tip reads "not counted".
+ * Tax or service charge that isn't added because it's already in the prices.
+ * Shown the way receipts print it: under the total, as "GST 9% included".
+ * (Switching one off almost always means it's in the prices.) A discount or
+ * tip that isn't added stays in the list as "not counted".
  */
-export function offLabel(a: Pick<Adjustment, 'kind' | 'label'>): 'included' | 'not counted' {
-  const k = feeKind(a);
-  return k === 'service' || k === 'tax' ? 'included' : 'not counted';
+export function isIncludedCharge(a: { kind: string; label: string }, counted: boolean): boolean {
+  if (counted) return false;
+  const k = feeKind(a as Pick<Adjustment, 'kind' | 'label'>);
+  return k === 'service' || k === 'tax';
+}
+
+/** "GST 9%" → "GST 9% included"; a label that already says incl. stays as it is. */
+export function includedLabel(label: string): string {
+  const l = label.trim();
+  return /\bincl/i.test(l) ? l : `${l} included`;
 }
 
 /** Switches back from saved adjustments: which charges were in the prices. */
