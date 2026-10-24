@@ -24,6 +24,7 @@ import { FlowHeader, Sheet } from '../components/ui';
 import { EarnScansSheet, useRewardOffer } from '../components/EarnScans';
 import { useInDesk } from '../components/desk';
 import { useDraft } from '../lib/draft';
+import { useSession } from '../lib/session';
 import { CATEGORIES, formatDate } from '../lib/format';
 import { categoryStyle } from '../lib/categories';
 
@@ -82,6 +83,9 @@ export function Check() {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [earnOpen, setEarnOpen] = useState(false);
   const [rewardOffer] = useRewardOffer();
+  // Plus already has the most scans there are: no upsell when they run out.
+  const { me, isGuest } = useSession();
+  const isPlus = !isGuest && me?.tier === 'paid';
   const leaving = useRef(false);
   const { clear } = useDraft();
   const desk = useInDesk();
@@ -220,7 +224,7 @@ export function Check() {
               <button type="button" className="z-link" onClick={() => setEarnOpen(true)}>
                 Watch a short ad for {rewardOffer.scans} more {rewardOffer.scans === 1 ? 'scan' : 'scans'}
               </button>
-            ) : (
+            ) : isPlus ? null : (
               <Link to={draft.outOfScans.guest ? '/signup?next=/scan' : '/settings/plan'}>
                 {draft.outOfScans.guest ? 'Create a free account for more scans' : 'Get more scans'}
               </Link>

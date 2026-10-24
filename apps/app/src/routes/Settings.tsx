@@ -183,7 +183,15 @@ export function SettingsHome() {
               to="/settings/plan"
               icon="receipt"
               title="Plan"
-              sub={plan === 'Plus' ? 'Plus · active' : 'Free · upgrade to Plus'}
+              sub={
+                me?.tier === 'paid'
+                  ? me.entitlement?.lifetime
+                    ? 'Lifetime Plus · yours for good'
+                    : me.entitlement?.status === 'past_due'
+                      ? 'Plus · payment due'
+                      : 'Plus · active'
+                  : 'Free · upgrade to Plus'
+              }
             />
           )}
           {signedIn && (

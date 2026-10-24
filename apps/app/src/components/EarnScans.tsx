@@ -293,7 +293,9 @@ export function OutOfScansSheet({
   onClose: () => void;
   quota: Quota | null;
 }) {
-  const { isGuest } = useSession();
+  const { isGuest, me } = useSession();
+  // Plus already has the most scans there are: don't offer it again.
+  const isPlus = !isGuest && me?.tier === 'paid';
   const [offer] = useRewardOffer();
   const manualEntry = useManualEntry();
   const [earning, setEarning] = useState(false);
@@ -334,21 +336,25 @@ export function OutOfScansSheet({
             </button>
           </li>
         )}
-        <li>
-          <Link
-            to={isGuest ? '/signup?next=/scan' : '/settings/plan'}
-            className="oos-option"
-            onClick={onClose}
-          >
-            <span className="oos-icon oos-icon--gold" aria-hidden="true">
-              <Icon name={isGuest ? 'user' : 'star'} size={22} />
-            </span>
-            <span className="oos-text">
-              <strong>{isGuest ? 'Create a free account' : 'Get Plus'}</strong>
-              <span>{isGuest ? 'More scans, and your bills on every device' : 'More scans and no ads'}</span>
-            </span>
-          </Link>
-        </li>
+        {!isPlus && (
+          <li>
+            <Link
+              to={isGuest ? '/signup?next=/scan' : '/settings/plan'}
+              className="oos-option"
+              onClick={onClose}
+            >
+              <span className="oos-icon oos-icon--gold" aria-hidden="true">
+                <Icon name={isGuest ? 'user' : 'star'} size={22} />
+              </span>
+              <span className="oos-text">
+                <strong>{isGuest ? 'Create a free account' : 'Get Plus'}</strong>
+                <span>
+                  {isGuest ? 'More scans, and your bills on every device' : 'More scans and no ads'}
+                </span>
+              </span>
+            </Link>
+          </li>
+        )}
         <li>
           <button
             type="button"
