@@ -46,6 +46,8 @@ export interface Quota {
   remaining: number | null;
   period: 'day' | 'week' | 'month';
   resetsOn: string;
+  /** Extra scans from watching ads this period (included in `max`). */
+  bonus?: number;
 }
 
 export interface ScanResponse {

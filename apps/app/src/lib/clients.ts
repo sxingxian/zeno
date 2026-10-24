@@ -27,5 +27,9 @@ export const api = createApi(
     const { data } = await supabase.auth.getSession();
     return data.session?.access_token ?? null;
   },
-  (path): Record<string, string> => (path.startsWith('/v1/scans') ? { 'X-Zeno-Device': deviceHint() } : {}),
+  // The guest device hint goes only where the scan allowance is worked out (scans, and scans earned from ads).
+  (path): Record<string, string> =>
+    path.startsWith('/v1/scans') || path.startsWith('/v1/ads/reward')
+      ? { 'X-Zeno-Device': deviceHint() }
+      : {},
 );

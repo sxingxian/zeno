@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from './Icon';
 import { useDeskTop, useInDesk } from './desk';
-import { knownQuota, useManualEntry } from '../lib/quota';
+import { knownQuota } from '../lib/quota';
+import type { Quota } from '../lib/types';
+import { OutOfScansSheet } from './EarnScans';
 
 export function initialOf(name: string): string {
   return (name.trim()[0] ?? '?').toUpperCase();
@@ -262,7 +264,7 @@ export function Sheet({
 export function TabBar() {
   const { pathname } = useLocation();
   const desk = useInDesk();
-  const manualEntry = useManualEntry();
+  const [outOfScans, setOutOfScans] = useState<Quota | null>(null);
   // The glass lens under the current tab (iOS only; hidden elsewhere by CSS).
   const at = pathname.startsWith('/history') ? 0 : pathname.startsWith('/settings') ? 2 : -1;
   if (desk) return null; // the desktop sidebar is the navigation
@@ -280,17 +282,18 @@ export function TabBar() {
         className="tab-scan"
         aria-label="Scan a receipt"
         onClick={(e) => {
-          // No scans left: open "type it in" directly, never the camera.
+          // No scans left: offer the choices (an ad for more, Plus, type it in), never the camera.
           const q = knownQuota();
           if (q?.remaining === 0) {
             e.preventDefault();
-            manualEntry(q);
+            setOutOfScans(q);
           }
         }}
       >
         <Icon name="frame" size={26} stroke={1.9} />
       </Link>
       <TabLink to="/settings" icon="user" label="Account" />
+      <OutOfScansSheet open={!!outOfScans} onClose={() => setOutOfScans(null)} quota={outOfScans} />
     </nav>
   );
 }

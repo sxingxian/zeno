@@ -217,4 +217,23 @@ exception when insufficient_privilege then raise notice 'ok - only the API issue
 end $$;
 reset role;
 
+-- rewarded ads: off until set up; one reward per ad; bonus scans raise this period's limit
+select pg_temp.ok(public.ad_reward_offer('dev:r1', 'guest', 'ipr') ->> 'status' = 'off', 'rewarded scans are off until set up');
+update public.ad_settings set rewarded_enabled = true, rewarded_ad_unit = '/1234567/zeno_rewarded';
+select pg_temp.ok(public.ad_reward_offer('dev:r1', 'guest', 'ipr') ->> 'status' = 'ok', 'a guest can earn scans once it is on');
+create temp table rw as select (public.start_ad_reward('dev:r1', 'guest', 'ipr') ->> 'id')::uuid as id;
+select pg_temp.ok(public.grant_ad_reward((select id from rw), 'dev:r1', 8) ->> 'status' = 'too_soon', 'no scans for closing the ad straight away');
+select pg_temp.ok(public.grant_ad_reward((select id from rw), 'dev:other', 0) ->> 'status' = 'not_found', 'only the person who started the ad gets its scans');
+update public.ad_rewards set created_at = now() - interval '20 seconds' where id = (select id from rw);
+select pg_temp.ok(public.grant_ad_reward((select id from rw), 'dev:r1', 8) ->> 'status' = 'ok', 'scans given for an ad watched to the end');
+select pg_temp.ok(public.grant_ad_reward((select id from rw), 'dev:r1', 8) ->> 'status' = 'used', 'an ad gives its scans once');
+select pg_temp.ok((select max_scans from public.scan_quota('dev:r1', 'pwa', 'guest')) = 4, 'bonus scans raise the limit for this period');
+select pg_temp.ok((select max_scans from public.scan_allowed('dev:r1', null, 'pwa', 'guest', null)) = 4, 'the scan check counts bonus scans');
+select pg_temp.ok(public.ad_reward_offer('dev:r1', 'guest', 'ipr') ->> 'status' = 'day', 'guests get one rewarded ad a day by default');
+select pg_temp.ok(public.start_ad_reward('dev:r1', 'guest', 'ipr') ->> 'id' is null, 'no new ad once the daily limit is reached');
+select pg_temp.ok(public.ad_reward_offer('u-free', 'free', 'ipr2') ->> 'scans' = '2', 'free accounts get 2 scans per ad by default');
+update public.ad_settings set rewarded_ip_daily = 1;
+select pg_temp.ok(public.ad_reward_offer('dev:r2', 'guest', 'ipr') ->> 'status' = 'network', 'one network cannot collect rewards across many guests');
+select pg_temp.ok(public.ad_reward_offer('u-plus', 'paid', 'ipr') ->> 'status' = 'off', 'Plus has no rewarded ads');
+
 rollback;

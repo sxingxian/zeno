@@ -1386,7 +1386,8 @@ ul.plain {
   justify-content: space-between;
   gap: 14px;
 }
-.switch-row > span {
+.switch-row > span,
+.switch-row > .switch-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1434,4 +1435,24 @@ ul.plain {
   letter-spacing: 0.02em;
   color: var(--z-muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* Ads › Scans for watching an ad */
+.kpis--4 {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.kpi--flat {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--z-surface-2);
+}
+.table-scroll {
+  overflow-x: auto;
+}
+.reward-table th[scope='row'] {
+  text-align: left;
+  font-weight: 600;
+}
+.reward-table .num-input {
+  width: 80px;
 }

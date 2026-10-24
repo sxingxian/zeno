@@ -217,7 +217,7 @@ export function adminRoutes() {
   app.get('/ads', requireAdmin(['owner', 'support', 'compliance', 'viewer']), async (c) => {
     const svc = serviceClient(c.env);
     const since = new Date(Date.now() - 29 * 86_400_000).toISOString().slice(0, 10);
-    const [settings, impressions, consents] = await Promise.all([
+    const [settings, impressions, consents, rules, stats, limits] = await Promise.all([
       loadAdSettings(c.env),
       svc.from('ad_impressions_daily').select('day, placement, tier, count').gte('day', since),
       svc
@@ -225,12 +225,21 @@ export function adminRoutes() {
         .select('personalised')
         .gte('created_at', new Date(Date.now() - 30 * 86_400_000).toISOString())
         .limit(50_000),
+      svc.from('ad_reward_rules').select('tier, scans_per_ad, per_day, per_month'),
+      svc.rpc('ad_reward_stats'),
+      svc.from('scan_limits').select('tier, max_scans, period').eq('platform', 'pwa'),
     ]);
     const rows = (consents.data ?? []) as { personalised: boolean }[];
     return c.json({
       settings,
       impressions: impressions.data ?? [],
       consent: { total: rows.length, personalised: rows.filter((r) => r.personalised).length },
+      rewarded: {
+        rules: rules.data ?? [],
+        stats: stats.data ?? null,
+        // The base allowances, so the page can show "10 + 6 = 16 scans".
+        limits: limits.data ?? [],
+      },
     });
   });
 
@@ -283,6 +292,92 @@ export function adminRoutes() {
       })
       .eq('id', true);
     if (error) throw new ApiError(500, 'database_error');
+    return c.json({ ok: true });
+  });
+
+  /** Scans for watching a rewarded ad: switch, ad unit, network cap and the per-plan rules. */
+  app.put('/ads/rewarded', requireAdmin(['owner']), async (c) => {
+    const Rule = z.object({
+      scansPerAd: z.number().int().min(1).max(50),
+      perDay: z.number().int().min(0).max(20),
+      perMonth: z.number().int().min(0).max(100),
+    });
+    const body = await parseJson(
+      c,
+      z.object({
+        enabled: z.boolean(),
+        adUnit: z
+          .string()
+          .trim()
+          .regex(/^\/[0-9]{3,20}(\/[A-Za-z0-9_.-]{1,100}){1,5}$/)
+          .nullable(),
+        publisherId: z
+          .string()
+          .trim()
+          .regex(/^pub-[0-9]{10,20}$/)
+          .nullable(),
+        ipDaily: z.number().int().min(0).max(1000),
+        rules: z.object({ guest: Rule, free: Rule }),
+        reason: Reason,
+      }),
+    );
+    if (body.enabled && !body.adUnit) throw new ApiError(400, 'ad_unit_required');
+    const user = c.get('user');
+    const g = body.rules.guest;
+    const f = body.rules.free;
+    await audit(c.env, {
+      actor_id: user.id,
+      actor_role: c.get('adminRole'),
+      action: 'ads.rewarded.update',
+      target_type: 'ad_settings',
+      target_id:
+        `on=${body.enabled},g=${g.scansPerAd}/${g.perDay}/${g.perMonth},f=${f.scansPerAd}/${f.perDay}/${f.perMonth},ip=${body.ipDaily}`.slice(
+          0,
+          80,
+        ),
+      reason: body.reason,
+      ip_hash: c.get('ipHash'),
+    });
+    const svc = serviceClient(c.env);
+    const { error } = await svc
+      .from('ad_settings')
+      .update({
+        rewarded_enabled: body.enabled,
+        rewarded_ad_unit: body.adUnit,
+        rewarded_publisher_id: body.publisherId,
+        rewarded_ip_daily: body.ipDaily,
+        updated_by: user.id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', true);
+    if (error) {
+      console.error('rewarded_update_failed', error.code, error.message);
+      throw new ApiError(500, 'database_error');
+    }
+    const now = new Date().toISOString();
+    const { error: rulesErr } = await svc.from('ad_reward_rules').upsert(
+      [
+        {
+          tier: 'guest',
+          scans_per_ad: g.scansPerAd,
+          per_day: g.perDay,
+          per_month: g.perMonth,
+          updated_at: now,
+        },
+        {
+          tier: 'free',
+          scans_per_ad: f.scansPerAd,
+          per_day: f.perDay,
+          per_month: f.perMonth,
+          updated_at: now,
+        },
+      ],
+      { onConflict: 'tier' },
+    );
+    if (rulesErr) {
+      console.error('rewarded_rules_failed', rulesErr.code, rulesErr.message);
+      throw new ApiError(500, 'database_error');
+    }
     return c.json({ ok: true });
   });
 

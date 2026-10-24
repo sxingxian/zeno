@@ -8,6 +8,7 @@ import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { MoneyInput } from '../components/MoneyInput';
 import { FlowHeader, Sheet } from '../components/ui';
+import { EarnScansSheet, useRewardOffer } from '../components/EarnScans';
 import { useInDesk } from '../components/desk';
 import { useDraft } from '../lib/draft';
 import { CATEGORIES, formatDate } from '../lib/format';
@@ -73,6 +74,8 @@ export function Check() {
   const [adjEdit, setAdjEdit] = useState<number | null>(null);
   const KIND_LABEL = kindLabels(useReceiptTax(draft?.receipt.currency).label);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [earnOpen, setEarnOpen] = useState(false);
+  const [rewardOffer] = useRewardOffer();
   const leaving = useRef(false);
   const { clear } = useDraft();
   const desk = useInDesk();
@@ -193,10 +196,19 @@ export function Check() {
               .
             </strong>{' '}
             Type the items in below and Zeno splits it the same way.{' '}
-            <Link to={draft.outOfScans.guest ? '/signup?next=/scan' : '/settings/plan'}>
-              {draft.outOfScans.guest ? 'Create a free account for more scans' : 'Get more scans'}
-            </Link>
+            {rewardOffer?.available ? (
+              <button type="button" className="z-link" onClick={() => setEarnOpen(true)}>
+                Watch a short ad for {rewardOffer.scans} more {rewardOffer.scans === 1 ? 'scan' : 'scans'}
+              </button>
+            ) : (
+              <Link to={draft.outOfScans.guest ? '/signup?next=/scan' : '/settings/plan'}>
+                {draft.outOfScans.guest ? 'Create a free account for more scans' : 'Get more scans'}
+              </Link>
+            )}
           </p>
+        )}
+        {rewardOffer?.available && (
+          <EarnScansSheet open={earnOpen} onClose={() => setEarnOpen(false)} offer={rewardOffer} />
         )}
         <section className="z-card z-stack details-card" aria-label="Receipt details">
           <label className="z-field" htmlFor="merchant">

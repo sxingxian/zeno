@@ -217,6 +217,15 @@ export function createApp(
     }),
   );
   app.use(
+    '/v1/ads/*',
+    bodyLimit({
+      maxSize: 8 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
+  app.use(
     '/v1/auth/*',
     bodyLimit({
       maxSize: 8 * 1024,
@@ -340,6 +349,8 @@ export default {
         else console.warn('purge', JSON.stringify(data));
         const tries = await svc.rpc('purge_authenticator_attempts');
         if (tries.error) console.error('purge_attempts_failed', tries.error.code);
+        const rewards = await svc.rpc('purge_ad_rewards');
+        if (rewards.error) console.error('purge_rewards_failed', rewards.error.code);
       })(),
     );
   },

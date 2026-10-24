@@ -13,13 +13,66 @@ interface Settings {
   adsense_client: string | null;
   adsense_slots: Partial<Record<Placement, string>>;
   consent_version: number;
+  rewarded_enabled: boolean;
+  rewarded_ad_unit: string | null;
+  rewarded_publisher_id: string | null;
+  rewarded_ip_daily: number;
   updated_at?: string;
+}
+type RewardTier = 'guest' | 'free';
+interface RuleRow {
+  tier: RewardTier;
+  scans_per_ad: number;
+  per_day: number;
+  per_month: number;
 }
 interface Data {
   settings: Settings;
   impressions: { day: string; placement: Placement; tier: 'guest' | 'free'; count: number }[];
   consent: { total: number; personalised: number };
+  rewarded: {
+    rules: RuleRow[];
+    stats: {
+      grantedToday: number;
+      scansThisMonth: number;
+      peopleThisMonth: number;
+      notFinishedToday: number;
+    } | null;
+    limits: { tier: string; max_scans: number | null; period: string }[];
+  };
 }
+interface Rule {
+  scansPerAd: number;
+  perDay: number;
+  perMonth: number;
+}
+interface RewardDraft {
+  enabled: boolean;
+  adUnit: string;
+  publisherId: string;
+  ipDaily: number;
+  guest: Rule;
+  free: Rule;
+}
+const DEFAULT_RULES: Record<RewardTier, Rule> = {
+  guest: { scansPerAd: 1, perDay: 1, perMonth: 2 },
+  free: { scansPerAd: 2, perDay: 2, perMonth: 3 },
+};
+function toRewardDraft(d: Data): RewardDraft {
+  const rule = (t: RewardTier): Rule => {
+    const r = d.rewarded.rules.find((x) => x.tier === t);
+    return r ? { scansPerAd: r.scans_per_ad, perDay: r.per_day, perMonth: r.per_month } : DEFAULT_RULES[t];
+  };
+  return {
+    enabled: d.settings.rewarded_enabled,
+    adUnit: d.settings.rewarded_ad_unit ?? '',
+    publisherId: d.settings.rewarded_publisher_id ?? '',
+    ipDaily: d.settings.rewarded_ip_daily,
+    guest: rule('guest'),
+    free: rule('free'),
+  };
+}
+const AD_UNIT = /^\/[0-9]{3,20}(\/[A-Za-z0-9_.-]{1,100}){1,5}$/;
 interface Draft {
   enabled: boolean;
   perSession: number;
@@ -53,6 +106,7 @@ export function AdsPage() {
   const editable = can(role, 'owner');
   const [data, setData] = useState<Data | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [rw, setRw] = useState<RewardDraft | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -61,13 +115,22 @@ export function AdsPage() {
     const d = await api.get<Data>('/v1/admin/ads');
     setData(d);
     setDraft(toDraft(d.settings));
+    setRw(toRewardDraft(d));
   }
   useEffect(() => {
     load().catch((e) => setError(apiError(e)));
   }, []);
 
   const saved = data ? toDraft(data.settings) : null;
-  const dirty = !!draft && !!saved && JSON.stringify(draft) !== JSON.stringify(saved);
+  const adsDirty = !!draft && !!saved && JSON.stringify(draft) !== JSON.stringify(saved);
+  const rwSaved = data ? toRewardDraft(data) : null;
+  const rwDirty = !!rw && !!rwSaved && JSON.stringify(rw) !== JSON.stringify(rwSaved);
+  const dirty = adsDirty || rwDirty;
+  const adUnitOk = !rw || (rw.adUnit === '' ? !rw.enabled : AD_UNIT.test(rw.adUnit));
+  const pubOk = !rw || rw.publisherId === '' || /^pub-[0-9]{10,20}$/.test(rw.publisherId);
+  const setRule = (t: RewardTier, patch: Partial<Rule>) =>
+    setRw((d) => (d ? { ...d, [t]: { ...d[t], ...patch } } : d));
+  const base = (t: RewardTier) => data?.rewarded.limits.find((l) => l.tier === t)?.max_scans;
   const clientOk =
     !draft || /^ca-pub-[0-9]{10,20}$/.test(draft.client.trim()) || (!draft.network && !draft.client);
   const slotsOk = !draft || Object.values(draft.slots).every((v) => v === '' || /^[0-9]{6,20}$/.test(v));
@@ -93,16 +156,26 @@ export function AdsPage() {
     if (!draft) return;
     setError(null);
     try {
-      await api.put('/v1/admin/ads', {
-        enabled: draft.enabled,
-        perSession: draft.perSession,
-        placements: draft.placements,
-        network: draft.network,
-        client: draft.client.trim() || null,
-        slots: Object.fromEntries(Object.entries(draft.slots).filter(([, v]) => v)),
-        askAgain: draft.askAgain,
-        reason,
-      });
+      if (adsDirty)
+        await api.put('/v1/admin/ads', {
+          enabled: draft.enabled,
+          perSession: draft.perSession,
+          placements: draft.placements,
+          network: draft.network,
+          client: draft.client.trim() || null,
+          slots: Object.fromEntries(Object.entries(draft.slots).filter(([, v]) => v)),
+          askAgain: draft.askAgain,
+          reason,
+        });
+      if (rwDirty && rw)
+        await api.put('/v1/admin/ads/rewarded', {
+          enabled: rw.enabled,
+          adUnit: rw.adUnit.trim() || null,
+          publisherId: rw.publisherId.trim() || null,
+          ipDaily: rw.ipDaily,
+          rules: { guest: rw.guest, free: rw.free },
+          reason,
+        });
       setConfirm(false);
       setOk(
         draft.askAgain
@@ -215,6 +288,184 @@ export function AdsPage() {
             </section>
           </div>
 
+          {rw && (
+            <section className="z-card z-stack" aria-labelledby="h-rw">
+              <div className="switch-row">
+                <div className="switch-text">
+                  <h2 id="h-rw" className="card-title">
+                    Scans for watching an ad
+                  </h2>
+                  <span className="z-muted small">
+                    Guests and free accounts can choose to watch one full-screen ad for extra scans, on
+                    History and when they run out. Uses Google’s rewarded ads (Ad Manager), the only kind
+                    Google lets you reward. Extra scans end when the person’s allowance resets.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  className="z-switch"
+                  aria-label="Scans for watching an ad"
+                  aria-checked={rw.enabled}
+                  disabled={!editable}
+                  onClick={() => setRw({ ...rw, enabled: !rw.enabled })}
+                />
+              </div>
+
+              {data.rewarded.stats && (
+                <div className="kpis kpis--4">
+                  <div className="kpi kpi--flat">
+                    <span className="kpi-label">Ads watched to the end today</span>
+                    <span className="kpi-value">{data.rewarded.stats.grantedToday.toLocaleString()}</span>
+                  </div>
+                  <div className="kpi kpi--flat">
+                    <span className="kpi-label">Scans given this month</span>
+                    <span className="kpi-value">{data.rewarded.stats.scansThisMonth.toLocaleString()}</span>
+                  </div>
+                  <div className="kpi kpi--flat">
+                    <span className="kpi-label">People who earned scans</span>
+                    <span className="kpi-value">{data.rewarded.stats.peopleThisMonth.toLocaleString()}</span>
+                    <span className="kpi-sub">this month</span>
+                  </div>
+                  <div className="kpi kpi--flat">
+                    <span className="kpi-label">Started, not finished</span>
+                    <span className="kpi-value">{data.rewarded.stats.notFinishedToday.toLocaleString()}</span>
+                    <span className="kpi-sub">today: closed early or no ad</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="table-scroll">
+                <table className="z-table reward-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Who</th>
+                      <th scope="col">Scans per ad</th>
+                      <th scope="col">Ads per day</th>
+                      <th scope="col">Ads per month</th>
+                      <th scope="col">Most a month (web app)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(['guest', 'free'] as const).map((t) => {
+                      const r = rw[t];
+                      const b = base(t);
+                      const num = (field: keyof Rule, label: string, maxV: number) => (
+                        <input
+                          className="z-input num-input"
+                          inputMode="numeric"
+                          aria-label={`${t === 'guest' ? 'Guest' : 'Free'} ${label}`}
+                          disabled={!editable}
+                          value={String(r[field])}
+                          onChange={(e) =>
+                            setRule(t, {
+                              [field]: Math.min(
+                                maxV,
+                                Math.max(0, Number(e.target.value.replace(/\D/g, '')) || 0),
+                              ),
+                            })
+                          }
+                        />
+                      );
+                      return (
+                        <tr key={t}>
+                          <th scope="row">{t === 'guest' ? 'Guest' : 'Free'}</th>
+                          <td>{num('scansPerAd', 'scans per ad', 50)}</td>
+                          <td>{num('perDay', 'ads per day', 20)}</td>
+                          <td>{num('perMonth', 'ads per month', 100)}</td>
+                          <td>
+                            {b == null ? (
+                              <span className="z-muted">Unlimited already</span>
+                            ) : (
+                              <>
+                                {b} + {r.scansPerAd * r.perMonth} ={' '}
+                                <strong>{b + r.scansPerAd * r.perMonth} scans</strong>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="ads-grid">
+                <div className="z-stack">
+                  <label className="z-field" htmlFor="rw-unit">
+                    Rewarded ad unit (Google Ad Manager)
+                    <input
+                      id="rw-unit"
+                      className="z-input z-mono"
+                      placeholder="/12345678/zeno_rewarded_scans"
+                      value={rw.adUnit}
+                      disabled={!editable}
+                      onChange={(e) => setRw({ ...rw, adUnit: e.target.value.trim() })}
+                      aria-invalid={!adUnitOk}
+                    />
+                    <span className={`z-help${adUnitOk ? '' : ' warn-ink'}`}>
+                      Ad Manager › Inventory › Ad units, format “Rewarded”. Starts with your network code.
+                    </span>
+                  </label>
+                  <label className="z-field" htmlFor="rw-pub">
+                    Ad Manager publisher ID (for ads.txt)
+                    <input
+                      id="rw-pub"
+                      className="z-input z-mono"
+                      placeholder="pub-0000000000000000"
+                      value={rw.publisherId}
+                      disabled={!editable}
+                      onChange={(e) => setRw({ ...rw, publisherId: e.target.value.trim() })}
+                      aria-invalid={!pubOk}
+                    />
+                  </label>
+                  <label className="z-field" htmlFor="rw-ip">
+                    Rewards per network per day
+                    <input
+                      id="rw-ip"
+                      className="z-input num-input"
+                      inputMode="numeric"
+                      value={String(rw.ipDaily)}
+                      disabled={!editable}
+                      onChange={(e) =>
+                        setRw({
+                          ...rw,
+                          ipDaily: Math.min(
+                            1000,
+                            Math.max(0, Number(e.target.value.replace(/\D/g, '')) || 0),
+                          ),
+                        })
+                      }
+                    />
+                    <span className="z-help">
+                      Stops one network (hashed IP) collecting rewards across many guest sessions.
+                    </span>
+                  </label>
+                </div>
+                <div className="z-note small">
+                  <strong>Before switching on</strong>
+                  <ul>
+                    <li>
+                      In Google Ad Manager, create a “Rewarded” ad unit for the web and paste its path here.
+                    </li>
+                    <li>
+                      In Ad Manager’s protections, allow non-instream video ads (Google requires this for
+                      rewarded ads).
+                    </li>
+                    <li>
+                      The app serves ads.txt with your Ad Manager publisher ID and switches to Google’s
+                      nonce-based security policy within 5 minutes.
+                    </li>
+                    <li>
+                      Scans are added only after Google says the ad was watched, and only within the limits
+                      above.
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </section>
+          )}
+
           <section className="z-card z-stack" aria-labelledby="h-net">
             <div className="z-between">
               <h2 id="h-net" className="card-title">
@@ -318,14 +569,18 @@ export function AdsPage() {
             <button
               type="button"
               className="z-btn z-btn--sm z-btn--quiet"
-              onClick={() => data && setDraft(toDraft(data.settings))}
+              onClick={() => {
+                if (!data) return;
+                setDraft(toDraft(data.settings));
+                setRw(toRewardDraft(data));
+              }}
             >
               Discard
             </button>
             <button
               type="button"
               className="z-btn z-btn--sm"
-              disabled={!clientOk || !slotsOk || (draft!.network && !draft!.client)}
+              disabled={!clientOk || !slotsOk || (draft!.network && !draft!.client) || !adUnitOk || !pubOk}
               onClick={() => setConfirm(true)}
             >
               Review and save
@@ -348,6 +603,13 @@ export function AdsPage() {
               </li>
               <li>AdSense {draft.network ? 'on' : 'off'}</li>
               {draft.askAgain && <li>Everyone is asked about ads again</li>}
+              {rw && rwDirty && (
+                <li>
+                  Scans for ads {rw.enabled ? 'on' : 'off'} · guests {rw.guest.scansPerAd} per ad,{' '}
+                  {rw.guest.perDay}/day, {rw.guest.perMonth}/month · free {rw.free.scansPerAd} per ad,{' '}
+                  {rw.free.perDay}/day, {rw.free.perMonth}/month
+                </li>
+              )}
             </ul>
           )
         }

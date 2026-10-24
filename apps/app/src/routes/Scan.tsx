@@ -16,7 +16,8 @@ export function quotaText(q: Quota | null, tier: string | undefined): string {
   if (q.max == null) return 'Unlimited scans';
   const per = q.period === 'day' ? 'today' : q.period === 'week' ? 'this week' : 'this month';
   const who = tier === 'guest' ? 'guest scans' : 'scans';
-  return `${q.remaining ?? 0} of ${q.max} ${who} left ${per}`;
+  const fromAds = q.bonus ? ` · ${q.bonus} from ads` : '';
+  return `${q.remaining ?? 0} of ${q.max} ${who} left ${per}${fromAds}`;
 }
 
 type Cam = 'starting' | 'live' | 'off';

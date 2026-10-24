@@ -266,7 +266,21 @@ Same model as Zyra. Admin portal › **Ads** (owners change, everyone on staff c
 - **Ads in the app**: on/off, ads per app session (0–6), and where (History, after sharing). With no ad network, the card shows Zeno’s own Plus promotion (sign-up for guests). Plus and Lifetime never see ads, and nothing shows while scanning, checking or splitting.
 - **Google AdSense**: paste the publisher ID (`ca-pub-…`) and the ad unit IDs, then switch it on. Google’s code loads only for people who answer the in-app question with **Allow** (and confirm they are 18+); everyone else keeps seeing the Plus promotion. Tick **Ask everyone again** after changing ad partners or the privacy policy.
 - Before switching on: have `midnightpoetry.studio` approved in AdSense (the same approval Zyra uses), and publish Google’s “European regulations” message in AdSense › Privacy & messaging.
-- The `zeno-app` Worker (`apps/app/worker/index.ts`) reads `/v1/ads/config` (cached 5 minutes). While AdSense is on it serves `/ads.txt` and switches pages to Google’s nonce-based Content-Security-Policy; when off, pages keep the strict first-party policy. Its `API_URL` variable is set in `apps/app/wrangler.jsonc`.
+- The `zeno-app` Worker (`apps/app/worker/index.ts`) reads `/v1/ads/config` (cached 5 minutes). While AdSense or rewarded ads are on it serves `/ads.txt` and switches pages to Google’s nonce-based Content-Security-Policy; when both are off, pages keep the strict first-party policy. Its `API_URL` variable is set in `apps/app/wrangler.jsonc`.
+
+### Scans for watching an ad (rewarded ads)
+
+Guests and free accounts can choose to watch one full-screen Google ad for extra scans: offered on History (under the allowance) and when they run out (the Scan button opens a choice: watch an ad, Plus or a free account, or type it in). Google's AdSense rules forbid rewarding people for ordinary ads; rewarded ads are the allowed exception, so this uses Google Ad Manager's rewarded ads for the web, separately from the AdSense slots above.
+
+1. In [Google Ad Manager](https://admanager.google.com) (free), create an ad unit with the **Rewarded** format for the web. Its path looks like `/12345678/zeno_rewarded_scans`.
+2. In Ad Manager › Protections, allow non-instream video ads (Google requires this for rewarded ads).
+3. Admin portal › Ads › **Scans for watching an ad**: paste the ad unit path and your Ad Manager publisher ID (`pub-…`, for ads.txt), set per plan the scans per ad, ads per day and ads per month, and the per-network daily cap; switch it on.
+
+How it's kept honest:
+
+- `POST /v1/ads/reward/start` records the ad (limits checked); Google's `rewardedSlotGranted` event in the browser means it was watched long enough; `POST /v1/ads/reward/claim` then adds the scans, once per ad, only for the person who started it, no sooner than 8 seconds after it started, and with the limits checked again.
+- On the web, Google confirms the reward in the browser only, so a determined person could fake a claim. The per-day, per-month and per-network caps bound what that's worth.
+- Extra scans count for the current allowance period only (`scan_bonus`), and Plus never sees the offer. Ads use non-personalised settings unless the person allowed personalised ads.
 
 ## Usernames
 

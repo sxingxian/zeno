@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { checkArithmetic, ParsedReceiptSchema, Platform, type Tier } from '@zeno/core';
 import type { Context } from 'hono';
 import type { AppEnv, AuthUser, Env } from '../env';
-import { hmacHex } from '../lib/crypto';
+import { hmacHex, secretOr } from '../lib/crypto';
 import { assertMfa, requireUser } from '../lib/auth';
 import { ApiError, badRequest, parseJson, parseQuery } from '../lib/http';
 import { burst } from '../lib/limits';
@@ -54,7 +54,8 @@ export async function quotaSubject(c: Context<AppEnv>, user: AuthUser, tier: Tie
   const tz = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.exec(raw.split('|')[1] ?? '')?.[0] ?? '?';
   const os = osFamily(c.req.header('User-Agent') ?? '');
   const key = `${c.get('ipHash')}|${os}|${screen}|${tz}`;
-  return `dev:${(await hmacHex(c.env.IP_HASH_SECRET || 'dev-only', key)).slice(0, 32)}`;
+  const salt = await secretOr(c.env.IP_HASH_SECRET, c.env, 'guest-device').catch(() => 'dev-only');
+  return `dev:${(await hmacHex(salt, key)).slice(0, 32)}`;
 }
 
 async function consume(
@@ -107,14 +108,55 @@ async function logEvent(
   await serviceClient(env).from('scan_events').insert(e);
 }
 
-function quotaBody(q: QuotaRow) {
+function quotaBody(q: QuotaRow, bonus?: number) {
   return {
     used: q.used,
     max: q.max_scans,
     remaining: q.max_scans == null ? null : Math.max(0, q.max_scans - q.used),
     period: q.period,
     resetsOn: q.resets_on,
+    /** Extra scans from watching ads this period (already in `max`); left out where not looked up. */
+    ...(bonus === undefined ? {} : { bonus }),
   };
+}
+
+/** The current allowance, with the period's bonus scans from ads. */
+export async function quotaWithBonus(
+  env: Env,
+  subject: string,
+  tier: Tier,
+  platform: 'pwa' | 'ios' | 'android',
+) {
+  const svc = serviceClient(env);
+  const { data, error } = await svc.rpc('scan_quota', {
+    p_subject: subject,
+    p_platform: platform,
+    p_tier: tier,
+  });
+  if (error) throw new ApiError(503, 'quota_unavailable');
+  const row = (Array.isArray(data) ? data[0] : data) as Omit<QuotaRow, 'allowed'> | undefined;
+  if (!row) throw new ApiError(503, 'quota_unavailable');
+  let bonus = 0;
+  if (row.max_scans != null) {
+    const { data: b } = await svc
+      .from('scan_bonus')
+      .select('scans')
+      .eq('subject', subject)
+      .eq('platform', platform)
+      .eq('period_start', periodStart(row.period, row.resets_on))
+      .maybeSingle();
+    bonus = Number((b as { scans?: number } | null)?.scans ?? 0) || 0;
+  }
+  return quotaBody({ allowed: true, ...row }, bonus);
+}
+
+/** First day of the period that ends on `resetsOn` (dates are Singapore time, YYYY-MM-DD). */
+export function periodStart(period: 'day' | 'week' | 'month', resetsOn: string): string {
+  const d = new Date(`${resetsOn}T00:00:00Z`);
+  if (period === 'day') d.setUTCDate(d.getUTCDate() - 1);
+  else if (period === 'week') d.setUTCDate(d.getUTCDate() - 7);
+  else d.setUTCMonth(d.getUTCMonth() - 1);
+  return d.toISOString().slice(0, 10);
 }
 
 export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new WorkersAiOcr(env)) {
@@ -125,15 +167,8 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
     const { platform } = parseQuery(c, z.object({ platform: Platform.default('pwa') }));
     const user = c.get('user');
     const tier = await resolveTier(c.env, user);
-    const { data, error } = await serviceClient(c.env).rpc('scan_quota', {
-      p_subject: await quotaSubject(c, user, tier),
-      p_platform: platform,
-      p_tier: tier,
-    });
-    if (error) throw new ApiError(503, 'quota_unavailable');
-    const row = (Array.isArray(data) ? data[0] : data) as Omit<QuotaRow, 'allowed'> | undefined;
-    if (!row) throw new ApiError(503, 'quota_unavailable');
-    return c.json({ tier, platform, ...quotaBody({ allowed: true, ...row }) });
+    const quota = await quotaWithBonus(c.env, await quotaSubject(c, user, tier), tier, platform);
+    return c.json({ tier, platform, ...quota });
   });
 
   /**

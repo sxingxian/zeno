@@ -15,7 +15,10 @@ const KEY = 'zeno-quota';
 
 export function rememberQuota(q: Quota | null) {
   if (!q) return;
-  last = { quota: q, at: Date.now() };
+  // Scan responses leave the ad bonus out: keep the one we know for the same period.
+  const prev = last?.quota;
+  const bonus = q.bonus ?? (prev && prev.resetsOn === q.resetsOn ? prev.bonus : undefined);
+  last = { quota: { ...q, ...(bonus === undefined ? {} : { bonus }) }, at: Date.now() };
   try {
     sessionStorage.setItem(KEY, JSON.stringify(last));
   } catch {

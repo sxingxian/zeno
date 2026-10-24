@@ -12,6 +12,7 @@ import { useSession } from '../lib/session';
 import { CATEGORY_STYLE, OTHER_STYLE } from '../lib/categories';
 import { AdSlot, ConsentBanner } from '../lib/ads';
 import { rememberQuota } from '../lib/quota';
+import { EarnScansRow } from '../components/EarnScans';
 import { AccountMenu } from '../components/AccountMenu';
 import type { MyBill, Quota } from '../lib/types';
 import { quotaText } from './Scan';
@@ -205,6 +206,13 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
                 <span style={{ width: `${usedPct}%` }} />
               </div>
             )}
+            <EarnScansRow
+              quota={quota}
+              onEarned={(q) => {
+                rememberQuota(q);
+                setQuota(q);
+              }}
+            />
             {isGuest ? (
               <p className="z-muted tiny">Guest bills stay on this phone only.</p>
             ) : me?.tier !== 'paid' && plans?.historyDaysFree ? (

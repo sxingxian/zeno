@@ -960,12 +960,113 @@ describe('ads', () => {
       client: null,
       slots: {},
       consentVersion: 3,
+      rewarded: false,
+      rewardedAdUnit: null,
+      rewardedPublisher: null,
     });
     routes['GET /rest/v1/ad_settings'] = () => ({ ...settings, network_enabled: true });
     const on = (await (await createApp().request('/v1/ads/config', {}, env(), ctx)).json()) as {
       client: string;
     };
     expect(on.client).toBe('ca-pub-1234567890123456');
+  });
+
+  it('rewarded ads: start, then claim once the ad has played, for the same person', async () => {
+    const USER = '00000000-0000-0000-0000-00000000000a';
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    routes['GET /rest/v1/entitlements'] = () => null;
+    routes['GET /rest/v1/ad_settings'] = () => ({
+      ...settings,
+      rewarded_enabled: true,
+      rewarded_ad_unit: '/1234567/zeno_rewarded',
+    });
+    const subjects: string[] = [];
+    routes['POST /rest/v1/rpc/start_ad_reward'] = (_u, init) => {
+      subjects.push(JSON.parse(String(init.body)).p_subject);
+      return {
+        status: 'ok',
+        id: '11111111-2222-4333-8444-555555555555',
+        scans: 2,
+        leftToday: 2,
+        leftThisMonth: 3,
+      };
+    };
+    let grant: Record<string, unknown> = {};
+    routes['POST /rest/v1/rpc/grant_ad_reward'] = (_u, init) => {
+      grant = JSON.parse(String(init.body));
+      return { status: 'ok', scans: 2 };
+    };
+    routes['POST /rest/v1/rpc/scan_quota'] = () => [
+      { used: 10, max_scans: 12, period: 'month', resets_on: '2026-11-01' },
+    ];
+    let bonusQuery = '';
+    routes['GET /rest/v1/scan_bonus'] = (u) => {
+      bonusQuery = u.search;
+      return { scans: 2 };
+    };
+    const call = async (path: string, body?: unknown) =>
+      createApp().request(
+        path,
+        {
+          method: body ? 'POST' : 'GET',
+          headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : undefined,
+        },
+        env(),
+        ctx,
+      );
+    const start = await call('/v1/ads/reward/start', {});
+    expect(start.status).toBe(200);
+    expect(await start.json()).toMatchObject({ scans: 2, adUnit: '/1234567/zeno_rewarded', minSeconds: 8 });
+    expect(subjects).toEqual([USER]);
+
+    const claim = await call('/v1/ads/reward/claim', { id: '11111111-2222-4333-8444-555555555555' });
+    expect(claim.status).toBe(200);
+    expect(await claim.json()).toEqual({
+      scans: 2,
+      quota: { used: 10, max: 12, remaining: 2, period: 'month', resetsOn: '2026-11-01', bonus: 2 },
+    });
+    expect(grant).toEqual({
+      p_id: '11111111-2222-4333-8444-555555555555',
+      p_subject: USER,
+      p_min_seconds: 8,
+    });
+    expect(bonusQuery).toContain('period_start=eq.2026-10-01');
+
+    routes['POST /rest/v1/rpc/grant_ad_reward'] = () => ({ status: 'too_soon' });
+    const early = await call('/v1/ads/reward/claim', { id: '11111111-2222-4333-8444-555555555555' });
+    expect(early.status).toBe(409);
+    expect(await early.json()).toMatchObject({ error: 'reward_too_soon' });
+  });
+
+  it('rewarded ads: never for Plus, and refused while switched off', async () => {
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    routes['GET /rest/v1/ad_settings'] = () => settings;
+    routes['GET /rest/v1/entitlements'] = () => null;
+    const off = await createApp().request(
+      '/v1/ads/reward/start',
+      { method: 'POST', headers: { Authorization: `Bearer ${await token()}` } },
+      env(),
+      ctx,
+    );
+    expect(off.status).toBe(409);
+    expect(await off.json()).toMatchObject({ error: 'reward_off' });
+    expect(calls.some((k) => k.includes('start_ad_reward'))).toBe(false);
+
+    routes['GET /rest/v1/entitlements'] = () => ({
+      user_id: 'x',
+      tier: 'paid',
+      status: 'active',
+      source: 'stripe',
+      current_period_end: '2099-01-01T00:00:00Z',
+    });
+    const plus = await createApp().request(
+      '/v1/ads/reward',
+      { headers: { Authorization: `Bearer ${await token()}` } },
+      env(),
+      ctx,
+    );
+    expect(await plus.json()).toMatchObject({ available: false, reason: 'off' });
   });
 
   it('counts impressions for free and guest users only', async () => {

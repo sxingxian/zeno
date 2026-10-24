@@ -22,6 +22,9 @@ export interface AdConfig {
   client: string | null;
   slots: Partial<Record<Placement, string>>;
   consentVersion: number;
+  /** Scans for watching a Google rewarded ad (Ad Manager). */
+  rewarded?: boolean;
+  rewardedAdUnit?: string | null;
 }
 
 let cached: AdConfig | null = null;

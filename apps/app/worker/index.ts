@@ -2,9 +2,10 @@
  * Zeno PWA Worker (zenoapp.midnightpoetry.studio), in front of the static app.
  *
  * Pages get their Content-Security-Policy here, per request: the strict
- * first-party policy normally, and Google's nonce-based policy for AdSense
- * only while the ad network is switched on in the admin portal (a fresh nonce
- * is added to every <script>). It also serves /ads.txt while the network is on.
+ * first-party policy normally, and Google's nonce-based policy only while
+ * Google ads are switched on in the admin portal: the AdSense network, or
+ * scans for watching a rewarded ad (Ad Manager). A fresh nonce is added to
+ * every <script>. It also serves /ads.txt while either is on.
  * Everything else is the static build, with headers from public/_headers.
  */
 interface Env {
@@ -16,7 +17,13 @@ interface Env {
 interface AdState {
   network: boolean;
   client: string | null;
+  /** Rewarded ads (Google Publisher Tag) for scans. */
+  rewarded: boolean;
+  /** Ad Manager publisher ID (pub-…) for ads.txt. */
+  rewardedPublisher: string | null;
 }
+
+const NO_ADS: AdState = { network: false, client: null, rewarded: false, rewardedPublisher: null };
 
 const TURNSTILE = 'https://challenges.cloudflare.com';
 
@@ -27,13 +34,22 @@ async function adState(env: Env): Promise<AdState> {
       headers: { Accept: 'application/json' },
       cf: { cacheTtl: 300, cacheEverything: true },
     } as RequestInit);
-    if (!res.ok) return { network: false, client: null };
-    const body = (await res.json()) as { network?: boolean; client?: string | null };
+    if (!res.ok) return NO_ADS;
+    const body = (await res.json()) as {
+      network?: boolean;
+      client?: string | null;
+      rewarded?: boolean;
+      rewardedPublisher?: string | null;
+    };
     const client =
       typeof body.client === 'string' && /^ca-pub-[0-9]{10,20}$/.test(body.client) ? body.client : null;
-    return { network: !!body.network && !!client, client };
+    const rewardedPublisher =
+      typeof body.rewardedPublisher === 'string' && /^pub-[0-9]{10,20}$/.test(body.rewardedPublisher)
+        ? body.rewardedPublisher
+        : null;
+    return { network: !!body.network && !!client, client, rewarded: !!body.rewarded, rewardedPublisher };
   } catch {
-    return { network: false, client: null };
+    return NO_ADS;
   }
 }
 
@@ -49,7 +65,7 @@ export function csp(env: Env, ads: AdState, nonce: string): string {
     "object-src 'none'",
     'upgrade-insecure-requests',
   ];
-  if (!ads.network) {
+  if (!googleAds(ads)) {
     return [
       "default-src 'self'",
       `script-src 'self' ${TURNSTILE}`,
@@ -73,6 +89,20 @@ export function csp(env: Env, ads: AdState, nonce: string): string {
     'frame-src https:',
     ...base,
   ].join('; ');
+}
+
+/** Google's scripts may run: the AdSense network or rewarded ads is on. */
+export function googleAds(ads: AdState): boolean {
+  return ads.network || ads.rewarded;
+}
+
+/** ads.txt lines for whatever is on: the AdSense publisher and the Ad Manager publisher. */
+export function adsTxt(ads: AdState): string | null {
+  const ids = new Set<string>();
+  if (ads.network && ads.client) ids.add(ads.client.replace(/^ca-/, ''));
+  if (ads.rewarded && ads.rewardedPublisher) ids.add(ads.rewardedPublisher);
+  if (!ids.size) return null;
+  return [...ids].map((id) => `google.com, ${id}, DIRECT, f08c47fec0942fa0`).join('\n') + '\n';
 }
 
 function nonce(): string {
@@ -101,9 +131,9 @@ export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/ads.txt') {
-      const ads = await adState(env);
-      if (!ads.network || !ads.client) return new Response('Not found', { status: 404 });
-      return new Response(`google.com, ${ads.client.replace(/^ca-/, '')}, DIRECT, f08c47fec0942fa0\n`, {
+      const txt = adsTxt(await adState(env));
+      if (!txt) return new Response('Not found', { status: 404 });
+      return new Response(txt, {
         headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
       });
     }
@@ -121,7 +151,7 @@ export default {
 
     const ads = await adState(env);
     const n = nonce();
-    const out = ads.network
+    const out = googleAds(ads)
       ? new HTMLRewriter()
           .on('script', new NonceScripts(n))
           .on('link[rel="modulepreload"]', new NonceScripts(n))
