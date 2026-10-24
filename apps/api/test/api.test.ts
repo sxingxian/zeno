@@ -850,6 +850,93 @@ describe('admin: grant Plus', () => {
   });
 });
 
+describe('admin: promo codes', () => {
+  const PROMO = '22222222-3333-4444-8555-666666666666';
+  const call = async (method: string, body: Record<string, unknown>) =>
+    createApp().request(
+      `/v1/admin/promos/${PROMO}`,
+      {
+        method,
+        headers: {
+          Authorization: `Bearer ${await token({ sub: '00000000-0000-0000-0000-0000000000ff', aal: 'aal2' })}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      },
+      env(),
+      ctx,
+    );
+  beforeEach(() => {
+    routes['GET /rest/v1/admin_roles'] = () => ({ role: 'owner' });
+    routes['POST /rest/v1/audit_log'] = () => null;
+  });
+
+  it('edits the name, months, uses and last day, never below the uses so far', async () => {
+    routes['GET /rest/v1/promo_codes'] = () => ({
+      id: PROMO,
+      kind: 'months_free',
+      redeemed_count: 3,
+      deleted_at: null,
+    });
+    let patch: Record<string, unknown> = {};
+    routes['PATCH /rest/v1/promo_codes'] = (_u, init) => {
+      patch = JSON.parse(String(init.body));
+      return null;
+    };
+    const low = await call('PATCH', { maxRedemptions: 2, reason: 'Fewer uses' });
+    expect(low.status).toBe(400);
+    expect(await low.json()).toMatchObject({ error: 'max_below_used', used: 3 });
+
+    const ok = await call('PATCH', {
+      label: 'Launch week',
+      value: 2,
+      maxRedemptions: 50,
+      expiresAt: null,
+      reason: 'Extend the launch',
+    });
+    expect(ok.status).toBe(200);
+    expect(patch).toEqual({ label: 'Launch week', value: 2, max_redemptions: 50, expires_at: null });
+  });
+
+  it('has no months to edit on a lifetime code, and nothing to edit once deleted', async () => {
+    routes['GET /rest/v1/promo_codes'] = () => ({
+      id: PROMO,
+      kind: 'lifetime',
+      redeemed_count: 0,
+      deleted_at: null,
+    });
+    expect((await call('PATCH', { value: 3, reason: 'More months' })).status).toBe(400);
+    routes['GET /rest/v1/promo_codes'] = () => ({
+      id: PROMO,
+      kind: 'months_free',
+      redeemed_count: 0,
+      deleted_at: '2026-10-24T00:00:00Z',
+    });
+    expect((await call('PATCH', { label: 'Again', reason: 'Rename it' })).status).toBe(404);
+  });
+
+  it('deletes an unused code, and archives a used one so the record stays', async () => {
+    routes['GET /rest/v1/promo_codes'] = () => ({ id: PROMO, redeemed_count: 0, deleted_at: null });
+    routes['DELETE /rest/v1/promo_codes'] = () => null;
+    const gone = await call('DELETE', { reason: 'Made by mistake' });
+    expect(await gone.json()).toEqual({ ok: true, removed: 'deleted' });
+    expect(calls).toContain('DELETE /rest/v1/promo_codes');
+
+    calls.length = 0;
+    routes['GET /rest/v1/promo_codes'] = () => ({ id: PROMO, redeemed_count: 4, deleted_at: null });
+    let archived: Record<string, unknown> = {};
+    routes['PATCH /rest/v1/promo_codes'] = (_u, init) => {
+      archived = JSON.parse(String(init.body));
+      return null;
+    };
+    const kept = await call('DELETE', { reason: 'Campaign over' });
+    expect(await kept.json()).toEqual({ ok: true, removed: 'archived' });
+    expect(archived).toMatchObject({ active: false });
+    expect(typeof archived.deleted_at).toBe('string');
+    expect(calls).not.toContain('DELETE /rest/v1/promo_codes');
+  });
+});
+
 describe('usernames', () => {
   const ME = '00000000-0000-0000-0000-00000000000a';
   async function req(path: string, init: RequestInit = {}, claims: Record<string, unknown> = {}) {

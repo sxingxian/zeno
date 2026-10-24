@@ -1456,3 +1456,11 @@ ul.plain {
 .reward-table .num-input {
   width: 80px;
 }
+
+/* Row buttons in tables: separate, never fused together */
+.row-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}

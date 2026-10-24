@@ -714,6 +714,7 @@ export function adminRoutes() {
       .select(
         'id, code_hint, label, kind, value, max_redemptions, redeemed_count, expires_at, active, created_at',
       )
+      .is('deleted_at', null)
       .order('created_at', { ascending: false })
       .limit(200);
     return c.json({ promos: data ?? [] });
@@ -761,20 +762,119 @@ export function adminRoutes() {
     return c.json({ id: data.id, code }, 201);
   });
 
+  /**
+   * Change a code: pause or resume it, or edit its name, months, max uses and
+   * last day. What it gives and the code itself never change (only a hash is
+   * stored); max uses can't go below the uses so far.
+   */
   app.patch('/promos/:id', requireAdmin(['owner']), async (c) => {
     const id = z.string().uuid().parse(c.req.param('id'));
-    const body = await parseJson(c, z.object({ active: z.boolean(), reason: Reason }));
+    const body = await parseJson(
+      c,
+      z
+        .object({
+          active: z.boolean().optional(),
+          label: z.string().trim().min(2).max(80).optional(),
+          value: z.number().int().min(1).max(36).optional(),
+          maxRedemptions: z.number().int().min(1).max(100000).nullable().optional(),
+          expiresAt: z.string().datetime().nullable().optional(),
+          reason: Reason,
+        })
+        .refine(
+          (b) =>
+            b.active !== undefined ||
+            b.label !== undefined ||
+            b.value !== undefined ||
+            b.maxRedemptions !== undefined ||
+            b.expiresAt !== undefined,
+          { message: 'nothing to change' },
+        ),
+    );
+    const svc = serviceClient(c.env);
+    const { data: promo, error: findErr } = await svc
+      .from('promo_codes')
+      .select('id, kind, redeemed_count, deleted_at')
+      .eq('id', id)
+      .maybeSingle();
+    if (findErr) throw new ApiError(500, 'database_error');
+    if (!promo || promo.deleted_at) throw notFound('promo_not_found');
+    if (body.value !== undefined && promo.kind === 'lifetime') throw badRequest('lifetime_has_no_months');
+    if (body.maxRedemptions != null && body.maxRedemptions < promo.redeemed_count)
+      throw new ApiError(400, 'max_below_used', undefined, { used: promo.redeemed_count });
+
+    const patch: Record<string, unknown> = {};
+    if (body.active !== undefined) patch.active = body.active;
+    if (body.label !== undefined) patch.label = body.label;
+    if (body.value !== undefined) patch.value = body.value;
+    if (body.maxRedemptions !== undefined) patch.max_redemptions = body.maxRedemptions;
+    if (body.expiresAt !== undefined) patch.expires_at = body.expiresAt;
+    const onlyToggle = Object.keys(patch).length === 1 && 'active' in patch;
+
     await audit(c.env, {
       actor_id: c.get('user').id,
       actor_role: c.get('adminRole'),
-      action: body.active ? 'promo.activate' : 'promo.deactivate',
+      action: onlyToggle ? (body.active ? 'promo.activate' : 'promo.deactivate') : 'promo.edit',
       target_type: 'promo',
       target_id: id,
-      reason: body.reason,
+      reason: onlyToggle ? body.reason : `${Object.keys(patch).join(', ')}: ${body.reason}`.slice(0, 500),
       ip_hash: c.get('ipHash'),
     });
-    await serviceClient(c.env).from('promo_codes').update({ active: body.active }).eq('id', id);
+    const { error } = await svc.from('promo_codes').update(patch).eq('id', id).is('deleted_at', null);
+    if (error) {
+      console.error('promo_edit_failed', error.code, error.message);
+      throw new ApiError(500, 'database_error');
+    }
     return c.json({ ok: true });
+  });
+
+  /**
+   * Delete a code. Never used: removed outright. Used: it stops working and
+   * leaves the list, and the record of who redeemed it is kept. Plus already
+   * given is not taken back.
+   */
+  app.delete('/promos/:id', requireAdmin(['owner']), async (c) => {
+    const id = z.string().uuid().parse(c.req.param('id'));
+    const { reason } = await parseJson(c, z.object({ reason: Reason }));
+    const svc = serviceClient(c.env);
+    const { data: promo, error: findErr } = await svc
+      .from('promo_codes')
+      .select('id, redeemed_count, deleted_at')
+      .eq('id', id)
+      .maybeSingle();
+    if (findErr) throw new ApiError(500, 'database_error');
+    if (!promo || promo.deleted_at) throw notFound('promo_not_found');
+    const used = promo.redeemed_count > 0;
+    await audit(c.env, {
+      actor_id: c.get('user').id,
+      actor_role: c.get('adminRole'),
+      action: used ? 'promo.archive' : 'promo.delete',
+      target_type: 'promo',
+      target_id: id,
+      reason,
+      ip_hash: c.get('ipHash'),
+    });
+    const archive = () =>
+      svc.from('promo_codes').update({ active: false, deleted_at: new Date().toISOString() }).eq('id', id);
+    let removed: 'archived' | 'deleted' = used ? 'archived' : 'deleted';
+    let { error } = used ? await archive() : { error: null };
+    if (!used) {
+      // Only while still unused: if someone redeemed it in between, archive instead so the record stays.
+      const del = await svc
+        .from('promo_codes')
+        .delete({ count: 'exact' })
+        .eq('id', id)
+        .eq('redeemed_count', 0);
+      error = del.error;
+      if (!error && del.count === 0) {
+        removed = 'archived';
+        ({ error } = await archive());
+      }
+    }
+    if (error) {
+      console.error('promo_delete_failed', error.code, error.message);
+      throw new ApiError(500, 'database_error');
+    }
+    return c.json({ ok: true, removed });
   });
 
   // ---- PDPA requests and audit log

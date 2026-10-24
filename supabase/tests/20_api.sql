@@ -236,4 +236,13 @@ update public.ad_settings set rewarded_ip_daily = 1;
 select pg_temp.ok(public.ad_reward_offer('dev:r2', 'guest', 'ipr') ->> 'status' = 'network', 'one network cannot collect rewards across many guests');
 select pg_temp.ok(public.ad_reward_offer('u-plus', 'paid', 'ipr') ->> 'status' = 'off', 'Plus has no rewarded ads');
 
+-- a deleted (archived) promo code can never be active again
+insert into public.promo_codes (code_hash, code_hint, label, kind, value) values (repeat('f', 64), 'ZENO-AB…', 'Archive me', 'months_free', 1);
+update public.promo_codes set active = false, deleted_at = now() where code_hash = repeat('f', 64);
+do $$ begin
+  update public.promo_codes set active = true where code_hash = repeat('f', 64);
+  raise exception 'FAILED: archived promo reactivated';
+exception when check_violation then raise notice 'ok - an archived promo code stays off';
+end $$;
+
 rollback;

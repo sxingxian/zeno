@@ -60,7 +60,36 @@ export function PromosPage() {
   const [created, setCreated] = useState<{ code: string; label: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [form, setForm] = useState(EMPTY);
-  const [pending, setPending] = useState<null | { type: 'create' } | { type: 'toggle'; promo: Promo }>(null);
+  const [pending, setPending] = useState<
+    | null
+    | { type: 'create' }
+    | { type: 'toggle'; promo: Promo }
+    | { type: 'edit'; promo: Promo }
+    | { type: 'delete'; promo: Promo }
+  >(null);
+  const [edit, setEdit] = useState({
+    label: '',
+    value: 1,
+    maxRedemptions: '',
+    expires: null as string | null,
+  });
+  const [ok, setOk] = useState<string | null>(null);
+
+  function startEdit(p: Promo) {
+    setEdit({
+      label: p.label,
+      value: p.value,
+      maxRedemptions: p.max_redemptions != null ? String(p.max_redemptions) : '',
+      // The stored instant is the end of the last day in Singapore: show that day.
+      expires: p.expires_at
+        ? new Date(Date.parse(p.expires_at) + 8 * 3600_000).toISOString().slice(0, 10)
+        : null,
+    });
+    setPending({ type: 'edit', promo: p });
+  }
+  const editMax = edit.maxRedemptions ? Number(edit.maxRedemptions) : null;
+  const editUsed = pending?.type === 'edit' ? pending.promo.redeemed_count : 0;
+  const editOk = edit.label.trim().length >= 2 && (editMax == null || editMax >= Math.max(1, editUsed));
 
   const load = () =>
     api
@@ -74,8 +103,29 @@ export function PromosPage() {
   async function confirm(reason: string) {
     if (!pending) return;
     setError(null);
+    setOk(null);
     try {
-      if (pending.type === 'create') {
+      if (pending.type === 'edit') {
+        if (!editOk) return;
+        const p = pending.promo;
+        await api.patch(`/v1/admin/promos/${p.id}`, {
+          label: edit.label.trim(),
+          ...(p.kind !== 'lifetime' ? { value: edit.value } : {}),
+          maxRedemptions: editMax,
+          expiresAt: edit.expires ? new Date(`${edit.expires}T23:59:59+08:00`).toISOString() : null,
+          reason,
+        });
+        setOk(`Saved changes to ${edit.label.trim()}.`);
+      } else if (pending.type === 'delete') {
+        const r = await api.del<{ removed: 'deleted' | 'archived' }>(`/v1/admin/promos/${pending.promo.id}`, {
+          reason,
+        });
+        setOk(
+          r.removed === 'deleted'
+            ? `Deleted ${pending.promo.label}.`
+            : `${pending.promo.label} no longer works and is off the list. Who used it stays on record.`,
+        );
+      } else if (pending.type === 'create') {
         const r = await api.post<{ code: string }>('/v1/admin/promos', {
           label: form.label.trim(),
           kind: form.kind,
@@ -111,7 +161,7 @@ export function PromosPage() {
         title="Promo codes"
         sub="A code is shown once, when it’s made. Only a hash is stored, so a lost code can’t be recovered: make a new one."
       />
-      <Notice error={error} />
+      <Notice error={error} ok={ok} />
       {created && (
         <section className="z-card created" role="status">
           <div>
@@ -220,8 +270,8 @@ export function PromosPage() {
           </div>
           <div className="form-foot">
             <p>
-              One use per account. Redemptions are rate-limited per account and network, and creating or
-              pausing a code is written to the audit log.
+              One use per account. Redemptions are rate-limited per account and network, and creating,
+              editing, pausing or deleting a code is written to the audit log.
               {form.kind === 'lifetime' && ' Lifetime codes are best kept to a small number of uses.'}
             </p>
             <button className="z-btn z-btn--sm" disabled={form.label.trim().length < 2}>
@@ -289,15 +339,31 @@ export function PromosPage() {
                       </td>
                       {owner && (
                         <td className="num">
-                          {!ended && (
+                          <div className="row-actions">
                             <button
                               type="button"
                               className="z-btn z-btn--xs z-btn--quiet"
-                              onClick={() => setPending({ type: 'toggle', promo: p })}
+                              onClick={() => startEdit(p)}
                             >
-                              {p.active ? 'Pause' : 'Resume'}
+                              Edit
                             </button>
-                          )}
+                            {!ended && (
+                              <button
+                                type="button"
+                                className="z-btn z-btn--xs z-btn--quiet"
+                                onClick={() => setPending({ type: 'toggle', promo: p })}
+                              >
+                                {p.active ? 'Pause' : 'Resume'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="z-btn z-btn--xs z-btn--soft-danger"
+                              onClick={() => setPending({ type: 'delete', promo: p })}
+                            >
+                              Delete
+                            </button>
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -310,14 +376,22 @@ export function PromosPage() {
       </section>
       <ReasonDialog
         open={!!pending}
+        danger={pending?.type === 'delete'}
+        confirmLabel={
+          pending?.type === 'edit' ? 'Save changes' : pending?.type === 'delete' ? 'Delete code' : undefined
+        }
         title={
           pending?.type === 'create'
             ? 'Create promo code'
-            : pending?.type === 'toggle'
-              ? pending.promo.active
-                ? 'Pause code'
-                : 'Resume code'
-              : ''
+            : pending?.type === 'edit'
+              ? `Edit ${pending.promo.code_hint}`
+              : pending?.type === 'delete'
+                ? `Delete ${pending.promo.code_hint}?`
+                : pending?.type === 'toggle'
+                  ? pending.promo.active
+                    ? 'Pause code'
+                    : 'Resume code'
+                  : ''
         }
         summary={
           pending?.type === 'create' ? (
@@ -326,6 +400,92 @@ export function PromosPage() {
               {form.maxRedemptions ? `, up to ${form.maxRedemptions} uses` : ', no use limit'}
               {form.expires ? `, until ${fmtDate(`${form.expires}T12:00:00+08:00`)}` : ''}.
             </p>
+          ) : pending?.type === 'delete' ? (
+            pending.promo.redeemed_count === 0 ? (
+              <p className="small">
+                <strong>{pending.promo.label}</strong> hasn’t been used. It’s removed for good.
+              </p>
+            ) : (
+              <p className="small">
+                <strong>{pending.promo.label}</strong> has been used{' '}
+                {pending.promo.redeemed_count.toLocaleString('en-SG')}{' '}
+                {pending.promo.redeemed_count === 1 ? 'time' : 'times'}. It stops working and leaves this
+                list; the record of who used it stays. Plus already given isn’t taken back.
+              </p>
+            )
+          ) : pending?.type === 'edit' ? (
+            <div className="z-stack">
+              <p className="small z-muted">
+                Gives {GIVES[pending.promo.kind](pending.promo.kind === 'lifetime' ? 1 : edit.value)}. What a
+                code gives and the code itself can’t change: make a new code for that.
+              </p>
+              <label className="z-field" htmlFor="e-label">
+                Name (staff only)
+                <input
+                  id="e-label"
+                  className="z-input"
+                  maxLength={80}
+                  value={edit.label}
+                  onChange={(e) => setEdit({ ...edit, label: e.target.value })}
+                  required
+                />
+              </label>
+              <div className="form-row">
+                {pending.promo.kind !== 'lifetime' && (
+                  <label className="z-field" htmlFor="e-value">
+                    Months
+                    <input
+                      id="e-value"
+                      className="z-input"
+                      type="number"
+                      min={1}
+                      max={36}
+                      value={edit.value}
+                      onChange={(e) =>
+                        setEdit({ ...edit, value: Math.min(36, Math.max(1, Number(e.target.value) || 1)) })
+                      }
+                    />
+                  </label>
+                )}
+                <label className="z-field" htmlFor="e-max">
+                  Max uses
+                  <input
+                    id="e-max"
+                    className="z-input"
+                    inputMode="numeric"
+                    placeholder="No limit"
+                    value={edit.maxRedemptions}
+                    aria-invalid={!editOk && edit.label.trim().length >= 2}
+                    onChange={(e) =>
+                      setEdit({ ...edit, maxRedemptions: e.target.value.replace(/\D/g, '').slice(0, 6) })
+                    }
+                  />
+                  {editUsed > 0 && (
+                    <span className={`z-help${editMax != null && editMax < editUsed ? ' warn-ink' : ''}`}>
+                      Used {editUsed.toLocaleString('en-SG')} so far: at least that.
+                    </span>
+                  )}
+                </label>
+              </div>
+              <div className="z-field">
+                <label htmlFor="e-exp">Last day it works</label>
+                <DateField
+                  id="e-exp"
+                  label="Last day the code works"
+                  placeholder="No end date"
+                  value={edit.expires}
+                  min={todayIso('Asia/Singapore')}
+                  clearable
+                  presets={[]}
+                  onChange={(v) => setEdit({ ...edit, expires: v })}
+                />
+              </div>
+              {pending.promo.redeemed_count > 0 && pending.promo.kind !== 'lifetime' && (
+                <p className="tiny z-muted">
+                  A change to the months applies to people who use the code from now on.
+                </p>
+              )}
+            </div>
           ) : undefined
         }
         onCancel={() => setPending(null)}
