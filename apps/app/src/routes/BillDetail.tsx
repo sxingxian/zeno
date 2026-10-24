@@ -21,6 +21,7 @@ const STATUS: Record<string, string> = {
 
 export function BillDetail({ desktop = false }: { desktop?: boolean }) {
   const { id = '' } = useParams();
+  const myAvatar = useMyAvatar();
   const navigate = useNavigate();
   const location = useLocation();
   const { start } = useDraft();
@@ -217,17 +218,15 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                 name={p.display_name}
                 colourIndex={p.colour_index}
                 size={30}
-                src={p.avatarUrl}
+                src={p.isMe ? (myAvatar ?? p.avatarUrl) : p.avatarUrl}
                 onZeno={!p.isMe && p.isLinked}
               />
               <span className="owe-text">
-                <strong>
+                <strong className="owe-name">
                   {p.display_name}
                   {p.isMe ? ' (you)' : ''}
-                  {' '}
-                  <span className="amt">{owed(p)}</span>
                 </strong>
-                <span className="z-muted small">
+                <span className={payer ? 'good-ink small' : 'z-muted small'}>
                   {payer ? 'Paid the bill' : (STATUS[p.invite_status] ?? '')}
                   {bill.isOwner && !p.isLinked && !payer && p.invite_status === 'none' && (
                     <>
@@ -239,19 +238,22 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                   )}
                 </span>
               </span>
-              {canToggle ? (
-                <button
-                  type="button"
-                  className={`paid-btn ${p.paid_at ? 'is-paid' : ''}`}
-                  aria-pressed={!!p.paid_at}
-                  aria-label={`${p.display_name} ${p.paid_at ? 'has paid' : 'has not paid yet'}`}
-                  onClick={() => act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: !p.paid_at }))}
-                >
-                  {p.paid_at ? 'Paid' : 'Mark paid'}
-                </button>
-              ) : (
-                !payer && p.paid_at && <span className="z-chip z-chip--good">Paid</span>
-              )}
+              <span className="owe-side">
+                <span className="owe-amt amt">{owed(p)}</span>
+                {canToggle ? (
+                  <button
+                    type="button"
+                    className={`paid-btn ${p.paid_at ? 'is-paid' : ''}`}
+                    aria-pressed={!!p.paid_at}
+                    aria-label={`${p.display_name} ${p.paid_at ? 'has paid' : 'has not paid yet'}`}
+                    onClick={() => act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: !p.paid_at }))}
+                  >
+                    {p.paid_at ? 'Paid' : 'Mark paid'}
+                  </button>
+                ) : (
+                  !payer && p.paid_at && <span className="z-chip z-chip--good">Paid</span>
+                )}
+              </span>
             </li>
           );
         })}
@@ -667,15 +669,17 @@ export function LocalBillDetail() {
                   onZeno={isOnZeno(s.person)}
                 />
                 <span className="owe-text">
-                  <strong>{s.person.name}</strong>
-                  <span className="z-muted small">
+                  <strong className="owe-name">{s.person.name}</strong>
+                  <span className={s.index === d.payerIndex ? 'good-ink small' : 'z-muted small'}>
                     {s.index === d.payerIndex ? 'Paid the bill' : s.person.paid ? 'Paid' : 'To pay'}
                   </span>
                 </span>
-                <span className="amt strong">
-                  {fx && s.convertedCents != null
-                    ? formatMoney(s.convertedCents, fx.to)
-                    : formatMoney(s.shareCents, cur)}
+                <span className="owe-side">
+                  <span className="owe-amt amt">
+                    {fx && s.convertedCents != null
+                      ? formatMoney(s.convertedCents, fx.to)
+                      : formatMoney(s.shareCents, cur)}
+                  </span>
                 </span>
               </li>
             ))}

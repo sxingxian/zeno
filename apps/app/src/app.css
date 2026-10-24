@@ -1755,13 +1755,48 @@
 .owe-row:last-child {
   border-bottom: 0;
 }
+.owe-row {
+  padding: 10px 0;
+}
 .owe-text {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 2px;
   line-height: 1.3;
   font-size: 14.5px;
+}
+.owe-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+/* Amount on the right of every row, lined up, with the paid control under it. */
+.owe-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.owe-amt {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  color: var(--z-ink);
+}
+.owe-side .paid-btn {
+  position: relative;
+  min-height: 32px;
+}
+/* Keeps a 44px tap area while the pill looks compact. */
+.owe-side .paid-btn::after {
+  content: '';
+  position: absolute;
+  inset: -6px -2px;
 }
 .paid-btn {
   flex: none;

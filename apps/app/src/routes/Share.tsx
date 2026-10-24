@@ -257,29 +257,28 @@ export function Share() {
                     onZeno={onZeno}
                   />
                   <span className="owe-text">
-                    <strong>
-                      {p.isOwner ? `${p.name} (you)` : p.name}
-                      {!isPayer && <span className="z-mono"> {owed(s)}</span>}
-                    </strong>
+                    <strong className="owe-name">{p.isOwner ? `${p.name} (you)` : p.name}</strong>
                     {sub && <span className={isPayer ? 'good-ink small' : 'z-muted small'}>{sub}</span>}
                   </span>
-                  {isPayer && <span className="z-mono strong">{owed(s)}</span>}
-                  {!isPayer && (
-                    <button
-                      type="button"
-                      className={`paid-btn ${p.paid ? 'is-paid' : ''}`}
-                      aria-pressed={p.paid}
-                      aria-label={`${p.name} ${p.paid ? 'has paid' : 'has not paid yet'}`}
-                      onClick={() =>
-                        update((dd) => ({
-                          ...dd,
-                          people: dd.people.map((x, k) => (k === s.index ? { ...x, paid: !x.paid } : x)),
-                        }))
-                      }
-                    >
-                      {p.paid ? 'Paid' : 'Mark paid'}
-                    </button>
-                  )}
+                  <span className="owe-side">
+                    <span className="owe-amt amt">{owed(s)}</span>
+                    {!isPayer && (
+                      <button
+                        type="button"
+                        className={`paid-btn ${p.paid ? 'is-paid' : ''}`}
+                        aria-pressed={p.paid}
+                        aria-label={`${p.name} ${p.paid ? 'has paid' : 'has not paid yet'}`}
+                        onClick={() =>
+                          update((dd) => ({
+                            ...dd,
+                            people: dd.people.map((x, k) => (k === s.index ? { ...x, paid: !x.paid } : x)),
+                          }))
+                        }
+                      >
+                        {p.paid ? 'Paid' : 'Mark paid'}
+                      </button>
+                    )}
+                  </span>
                 </li>
               );
             })}
