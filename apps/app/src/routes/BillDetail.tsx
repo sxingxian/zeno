@@ -11,6 +11,7 @@ import { formatDate } from '../lib/format';
 import { deleteLocalBill, getLocalBill, type LocalBill } from '../lib/guest-store';
 import type { BillDetail as Detail, Friend } from '../lib/types';
 import { useMyAvatar } from '../lib/session';
+import { useReceiptTax } from '../lib/tax';
 
 // Accepted (on Zeno) shows as a tick next to the name instead of words.
 const STATUS: Record<string, string> = {
@@ -26,6 +27,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
   const location = useLocation();
   const { start } = useDraft();
   const [bill, setBill] = useState<Detail | null>(null);
+  const taxLabel = useReceiptTax(bill?.bill.currency).label;
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -198,7 +200,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
           .filter((a) => isIncludedCharge(a, a.counted !== false))
           .map((a, i) => (
             <li key={`incl-${i}`} className="receipt-incl">
-              <span>{includedLabel(a.label)}</span>
+              <span>{includedLabel(a, { taxLabel, totalCents: Number(b.total_cents) })}</span>
               <span>{formatMoney(Math.abs(Number(a.amountCents)), cur, { symbol: false })}</span>
             </li>
           ))}
@@ -563,6 +565,7 @@ export function LocalBillDetail() {
   const navigate = useNavigate();
   const { start } = useDraft();
   const [bill, setBill] = useState<LocalBill | null | undefined>(undefined);
+  const taxLabel = useReceiptTax(bill?.draft.receipt.currency).label;
 
   useEffect(() => {
     getLocalBill(id)
@@ -661,7 +664,7 @@ export function LocalBillDetail() {
               .filter((a) => isIncludedCharge(a, isCounted(d.receipt, a)))
               .map((a, i) => (
                 <li key={`incl-${i}`} className="receipt-incl">
-                  <span>{includedLabel(a.label)}</span>
+                  <span>{includedLabel(a, { taxLabel, totalCents: d.receipt.totalCents })}</span>
                   <span>{formatMoney(Math.abs(a.amountCents), cur, { symbol: false })}</span>
                 </li>
               ))}

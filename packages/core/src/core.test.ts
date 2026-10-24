@@ -298,8 +298,23 @@ describe('charges: order, switches and totals', () => {
     expect(isIncludedCharge({ kind: 'tax', label: 'GST 9%' }, true)).toBe(false);
     expect(isIncludedCharge({ kind: 'discount', label: 'Member' }, false)).toBe(false);
     expect(isIncludedCharge({ kind: 'other', label: 'Tip 10%' }, false)).toBe(false);
-    expect(includedLabel('GST 9%')).toBe('GST 9% included');
-    expect(includedLabel('GST 9% incl.')).toBe('GST 9% incl.');
-    expect(includedLabel('Incl. SST 6%')).toBe('Incl. SST 6%');
+    const sg = { taxLabel: 'GST' };
+    const line = (label: string, ratePercent: number | null = null, amountCents = 120) =>
+      ({ kind: 'tax', label, ratePercent, amountCents }) as const;
+    // However the receipt words it, it reads "<tax> <rate>% included".
+    expect(includedLabel(line('GST 9%', 9), sg)).toBe('GST 9% included');
+    expect(includedLabel(line('9% GST included'), sg)).toBe('GST 9% included');
+    expect(includedLabel(line('Incl. GST 9%'), sg)).toBe('GST 9% included');
+    expect(includedLabel(line('GST INCLUSIVE'), sg)).toBe('GST included');
+    expect(includedLabel(line('SST 6% incl.'), sg)).toBe('SST 6% included');
+    expect(includedLabel(line('Service tax 8%'), sg)).toBe('Service tax 8% included');
+    // No tax word on the line: named by the receipt's currency.
+    expect(includedLabel(line('Tax incl. 10%'), { taxLabel: 'VAT' })).toBe('VAT 10% included');
+    // No rate printed: worked out from the total when it comes out clean (1.20 in 16.15 is 8%).
+    expect(includedLabel(line('GST'), { taxLabel: 'GST', totalCents: 1615 })).toBe('GST 8% included');
+    expect(includedLabel(line('GST', null, 137), { taxLabel: 'GST', totalCents: 1615 })).toBe('GST included');
+    expect(includedLabel({ kind: 'service', label: 'SVC CHG 10% INCL', amountCents: 500 }, sg)).toBe(
+      'Service charge 10% included',
+    );
   });
 });

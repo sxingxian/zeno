@@ -393,7 +393,7 @@ export function Check() {
             {r.adjustments.map((a, i) =>
               isIncludedCharge(a, isCounted(r, a)) ? (
                 <div key={`incl-${i}`} className="contents totals-incl">
-                  <dt>{includedLabel(a.label || KIND_LABEL[a.kind])}</dt>
+                  <dt>{includedLabel(a, { taxLabel: taxName, totalCents: splitTotal })}</dt>
                   <dd>{a.amountCents ? formatMoney(Math.abs(a.amountCents), cur) : '—'}</dd>
                 </div>
               ) : null,
@@ -918,11 +918,9 @@ function FeesCard({
     const off = (r.notCounted ?? []).includes(k);
     const amt = a ? formatMoney(Math.abs(a.amountCents), cur) : null;
     if (off) {
-      const inPrices = (r.inclusive ?? []).includes(k as 'service' | 'tax');
-      if (inPrices)
-        return a?.amountCents ? `Included in prices · ${amt} of them` : 'Included in prices · not added';
-      if (k === 'service' || k === 'tax')
-        return a?.amountCents ? `Included · ${amt} on the receipt` : 'Included · not added';
+      // Same wording as the receipt view: "GST 9% included · S$1.20".
+      if (a && (k === 'service' || k === 'tax'))
+        return `${includedLabel(a, { taxLabel, totalCents: countedTotal(r) })}${a.amountCents ? ` · ${amt}` : ''}`;
       return a?.amountCents ? `Not counted · ${amt} on the receipt` : 'Not counted';
     }
     if (!a || !a.amountCents) return hint[k];

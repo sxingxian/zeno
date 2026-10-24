@@ -125,10 +125,55 @@ export function isIncludedCharge(a: { kind: string; label: string }, counted: bo
   return k === 'service' || k === 'tax';
 }
 
-/** "GST 9%" → "GST 9% included"; a label that already says incl. stays as it is. */
-export function includedLabel(label: string): string {
-  const l = label.trim();
-  return /\bincl/i.test(l) ? l : `${l} included`;
+// Tax names a receipt may print, longest first so "service tax" wins over "tax".
+const TAX_TERMS: [RegExp, string][] = [
+  [/\bconsumption tax\b/i, 'Consumption tax'],
+  [/\bsales tax\b/i, 'Sales tax'],
+  [/\bservice tax\b/i, 'Service tax'],
+  [/\bGST\b/i, 'GST'],
+  [/\bSST\b/i, 'SST'],
+  [/\bVAT\b/i, 'VAT'],
+  [/\bHST\b/i, 'HST'],
+  [/\bPST\b/i, 'PST'],
+  [/\bQST\b/i, 'QST'],
+  [/\bPPN\b/i, 'PPN'],
+  [/\bIVA\b/i, 'IVA'],
+  [/\bMwSt\b/i, 'MwSt'],
+  [/\bTVA\b/i, 'TVA'],
+];
+
+const fmtRate = (n: number) => String(Math.round(n * 100) / 100);
+
+/**
+ * One wording everywhere for tax or service charge already in the prices:
+ * "GST 9% included", "Service charge 10% included" — however the receipt
+ * printed it ("9% GST included", "Incl. GST", "GST INCLUSIVE"…). The tax name
+ * comes from the line when it names one, else `taxLabel` (by currency). The
+ * rate is the printed one, else worked out from `totalCents` (the prices,
+ * tax included) when it comes out clean; otherwise it's left out.
+ */
+export function includedLabel(
+  a: { kind: string; label: string; ratePercent?: number | null; amountCents: number },
+  opts: { taxLabel: string; totalCents?: number },
+): string {
+  const k = feeKind(a as Pick<Adjustment, 'kind' | 'label'>);
+  const name =
+    k === 'service' ? 'Service charge' : (TAX_TERMS.find(([re]) => re.test(a.label))?.[1] ?? opts.taxLabel);
+  let rate: number | null = a.ratePercent ?? null;
+  if (rate == null) {
+    const m = /(\d{1,2}(?:\.\d{1,2})?)\s*%/.exec(a.label);
+    if (m) rate = Number(m[1]);
+  }
+  if (rate == null && opts.totalCents) {
+    const amt = Math.abs(a.amountCents);
+    const before = opts.totalCents - amt;
+    if (amt > 0 && before > 0) {
+      const pct = (amt / before) * 100;
+      const half = Math.round(pct * 2) / 2;
+      if (Math.abs(pct - half) < 0.05 && half > 0 && half < 100) rate = half;
+    }
+  }
+  return rate != null && rate > 0 ? `${name} ${fmtRate(rate)}% included` : `${name} included`;
 }
 
 /** Switches back from saved adjustments: which charges were in the prices. */
