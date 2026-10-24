@@ -1,4 +1,4 @@
-import { formatMoney, formatRate, isCounted, savedInPrices, sum } from '@zeno/core';
+import { formatMoney, formatRate, isCounted, offLabel, sum } from '@zeno/core';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
@@ -632,9 +632,7 @@ export function LocalBillDetail() {
                 <li key={i} className={counted ? undefined : 'is-off'}>
                   <span>
                     {a.label}
-                    {!counted && (
-                      <span className="z-muted"> · {savedInPrices(a) ? 'included' : 'not counted'}</span>
-                    )}
+                    {!counted && <span className="z-muted"> · {offLabel(a)}</span>}
                   </span>
                   <span>
                     {counted

@@ -290,4 +290,12 @@ describe('charges: order, switches and totals', () => {
     expect(savedInPrices({ kind: 'discount', label: 'Member', counted: false })).toBe(false);
     expect(savedInPrices({ kind: 'tax', label: 'GST' })).toBe(false);
   });
+
+  it('labels a charge that is not added: tax and service "included", others "not counted"', async () => {
+    const { offLabel } = await import('./fees');
+    expect(offLabel({ kind: 'tax', label: 'GST 9%' })).toBe('included');
+    expect(offLabel({ kind: 'service', label: 'SVC CHG' })).toBe('included');
+    expect(offLabel({ kind: 'discount', label: 'Member' })).toBe('not counted');
+    expect(offLabel({ kind: 'other', label: 'Tip 10%' })).toBe('not counted');
+  });
 });

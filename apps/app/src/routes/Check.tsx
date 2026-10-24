@@ -9,6 +9,7 @@ import {
   isCounted,
   isTip,
   LIMITS,
+  offLabel,
   recalcReceipt,
   sum,
   type FeeKind,
@@ -365,12 +366,13 @@ export function Check() {
             {r.adjustments.map((a, i) => {
               const counted = isCounted(r, a);
               const k = feeKind(a);
-              const inPrices = !counted && !!k && (r.inclusive ?? []).includes(k as 'service' | 'tax');
+              // Tax or service charge that isn't added reads "included", with its amount in brackets.
+              const inPrices = !counted && (k === 'service' || k === 'tax');
               return (
                 <div key={i} className={`contents${counted ? '' : ' is-off'}`}>
                   <dt>
                     {a.label || KIND_LABEL[a.kind]}
-                    {!counted && <span className="off-note"> · {inPrices ? 'included' : 'not counted'}</span>}
+                    {!counted && <span className="off-note"> · {offLabel(a)}</span>}
                   </dt>
                   <dd className={counted && a.amountCents < 0 ? 'good-ink' : counted ? '' : 'z-muted'}>
                     {!counted ? (
@@ -915,6 +917,8 @@ function FeesCard({
       const inPrices = (r.inclusive ?? []).includes(k as 'service' | 'tax');
       if (inPrices)
         return a?.amountCents ? `Included in prices · ${amt} of them` : 'Included in prices · not added';
+      if (k === 'service' || k === 'tax')
+        return a?.amountCents ? `Included · ${amt} on the receipt` : 'Included · not added';
       return a?.amountCents ? `Not counted · ${amt} on the receipt` : 'Not counted';
     }
     if (!a || !a.amountCents) return hint[k];
