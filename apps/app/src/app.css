@@ -4524,12 +4524,9 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
   font-size: 12px;
   color: var(--z-muted);
 }
-.fee-row.is-off .fee-field,
-.fee-row.is-off .mini-seg {
-  opacity: 0.5;
-}
-.fee-row .fee-field:disabled {
-  background: var(--z-bg);
+/* Switched off: still editable (kept for the record), just quieter. */
+.fee-row.is-off .fee-field {
+  color: var(--z-muted);
 }
 .z-switch.fee-switch {
   flex: none;

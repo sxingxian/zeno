@@ -836,13 +836,20 @@ function FeesCard({
   const name = (k: FeeKind) =>
     k === 'discount' ? 'Discount' : k === 'service' ? 'Service charge' : k === 'tax' ? taxLabel : 'Tip';
 
+  /** Switched off because the receipt's prices already include it. */
+  const inPrices = (k: FeeKind) =>
+    (r.notCounted ?? []).includes(k) && (r.inclusive ?? []).includes(k as 'service' | 'tax');
+
   function setRate(k: FeeKind, text: string) {
     const i = idx[k];
     const clean = text.replace(/[^\d.]/g, '').slice(0, 6);
     if (clean === '' || Number(clean) === 0) return put(i, null);
     const rate = Math.min(100, Number(clean));
     if (!Number.isFinite(rate)) return;
-    const amount = Math.round((feeBase(k, r, i) * rate) / 100);
+    // Kept for the record while switched off; a charge already in the prices is the part of them it makes up.
+    const amount = Math.round(
+      inPrices(k) ? (feeBase(k, r, i) * rate) / (100 + rate) : (feeBase(k, r, i) * rate) / 100,
+    );
     const prev = i >= 0 ? stripRate(r.adjustments[i]!.label) : '';
     put(i, {
       kind: k === 'tip' ? 'other' : k,
@@ -870,7 +877,9 @@ function FeesCard({
     if (a.ratePercent != null) return String(a.ratePercent);
     const base = feeBase(k, r, idx[k]);
     if (!base || !a.amountCents) return '';
-    const pct = (Math.abs(a.amountCents) / base) * 100;
+    const pct = inPrices(k)
+      ? (Math.abs(a.amountCents) / Math.max(1, base - Math.abs(a.amountCents))) * 100
+      : (Math.abs(a.amountCents) / base) * 100;
     const snapped = Math.abs(pct - Math.round(pct)) < 0.05 ? Math.round(pct) : Math.round(pct * 100) / 100;
     return String(snapped);
   };
@@ -909,7 +918,6 @@ function FeesCard({
           <button
             type="button"
             aria-pressed={mode[k] === 'pct'}
-            disabled={off}
             onClick={() => setMode((m) => ({ ...m, [k]: 'pct' }))}
           >
             %
@@ -917,21 +925,19 @@ function FeesCard({
           <button
             type="button"
             aria-pressed={mode[k] === 'amt'}
-            disabled={off}
             onClick={() => setMode((m) => ({ ...m, [k]: 'amt' }))}
           >
             {currencySymbol(cur)}
           </button>
         </div>
         {mode[k] === 'pct' ? (
-          <RateInput id={id} value={rateText(k)} onChange={(t) => setRate(k, t)} disabled={off} />
+          <RateInput id={id} value={rateText(k)} onChange={(t) => setRate(k, t)} />
         ) : (
           <MoneyInput
             id={id}
             cents={Math.abs(a?.amountCents ?? 0)}
             currency={cur}
             className="z-input fee-field"
-            disabled={off}
             onChange={(c) => setAmount(k, c)}
           />
         )}
