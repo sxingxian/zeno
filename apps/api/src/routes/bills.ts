@@ -498,6 +498,7 @@ export function participantRoutes() {
     '/friends/*',
     '/people/*',
     '/recent-people',
+    '/recent-people/*',
   ])
     app.use(path, requireUser(), burst('API_BURST'));
 
@@ -511,40 +512,91 @@ export function participantRoutes() {
     if (user.isAnonymous) return c.json({ people: [] });
     await assertMfa(c.env, user);
     const svc = serviceClient(c.env);
-    const { data: bills } = await svc
+    const { data: hiddenRows } = await svc
+      .from('recent_people_hidden')
+      .select('person_key, hidden_at')
+      .eq('user_id', user.id);
+    const hidden = new Map(
+      (hiddenRows ?? []).map((h) => [h.person_key as string, Date.parse(h.hidden_at as string)]),
+    );
+    const clearedAt = hidden.get('*');
+    let billsQuery = svc
       .from('bills')
       .select('id, created_at')
       .eq('owner_id', user.id)
       .order('created_at', { ascending: false })
       .limit(40);
+    if (clearedAt) billsQuery = billsQuery.gt('created_at', new Date(clearedAt).toISOString());
+    const { data: bills } = await billsQuery;
     const ids = (bills ?? []).map((b) => b.id as string);
     if (ids.length === 0) return c.json({ people: [] });
     const order = new Map(ids.map((id, i) => [id, i]));
+    const created = new Map((bills ?? []).map((b) => [b.id as string, Date.parse(b.created_at as string)]));
     const { data: rows } = await svc
       .from('bill_participants')
       .select('bill_id, display_name, user_id')
       .in('bill_id', ids)
       .limit(1000);
-    const seen = new Map<string, { name: string; userId: string | null; rank: number }>();
+    const seen = new Map<string, { key: string; name: string; userId: string | null; rank: number }>();
     for (const r of rows ?? []) {
       if (r.user_id === user.id) continue;
       const name = String(r.display_name ?? '').trim();
       if (!name) continue;
-      const key = r.user_id ? `u:${r.user_id}` : `n:${name.toLowerCase()}`;
+      const key = r.user_id ? `u:${r.user_id}` : `n:${name.toLowerCase().slice(0, 60)}`;
+      // Cleared: only a bill made after it was cleared brings them back.
+      const hiddenAt = hidden.get(key);
+      if (hiddenAt != null && (created.get(r.bill_id as string) ?? 0) <= hiddenAt) continue;
       const rank = order.get(r.bill_id as string) ?? 999;
       const prev = seen.get(key);
-      if (!prev || rank < prev.rank) seen.set(key, { name, userId: (r.user_id as string) ?? null, rank });
+      if (!prev || rank < prev.rank)
+        seen.set(key, { key, name, userId: (r.user_id as string) ?? null, rank });
     }
     const list = [...seen.values()].sort((a, b) => a.rank - b.rank).slice(0, 20);
     const userIds = list.map((p) => p.userId).filter(Boolean) as string[];
     const [names, avatars] = await Promise.all([usernamesFor(c.env, userIds), avatarsFor(c.env, userIds)]);
     return c.json({
       people: list.map((p) => ({
+        key: p.key,
         name: p.name,
         username: p.userId ? (names.get(p.userId) ?? null) : null,
         avatarUrl: p.userId ? (avatars.get(p.userId) ?? null) : null,
       })),
     });
+  });
+
+  /** Clear everyone from "Previously added" (bills made later still suggest people). */
+  app.delete('/recent-people', async (c) => {
+    const user = c.get('user');
+    if (user.isAnonymous) return c.body(null, 204);
+    await assertMfa(c.env, user);
+    const svc = serviceClient(c.env);
+    const now = new Date().toISOString();
+    const { error } = await svc
+      .from('recent_people_hidden')
+      .upsert({ user_id: user.id, person_key: '*', hidden_at: now }, { onConflict: 'user_id,person_key' });
+    if (error) rpcError(error);
+    await svc.from('recent_people_hidden').delete().eq('user_id', user.id).neq('person_key', '*');
+    return c.body(null, 204);
+  });
+
+  /** Clear one person from "Previously added". */
+  app.delete('/recent-people/:key', async (c) => {
+    const user = c.get('user');
+    if (user.isAnonymous) return c.body(null, 204);
+    await assertMfa(c.env, user);
+    const key = z
+      .string()
+      .regex(/^(u:[0-9a-f-]{36}|n:.{1,60})$/)
+      .safeParse(c.req.param('key'));
+    if (!key.success) throw badRequest('invalid_key');
+    const { error } = await serviceClient(c.env)
+      .from('recent_people_hidden')
+      .upsert(
+        { user_id: user.id, person_key: key.data, hidden_at: new Date().toISOString() },
+        { onConflict: 'user_id,person_key' },
+      );
+    if (error) rpcError(error);
+    return c.body(null, 204);
   });
 
   /**

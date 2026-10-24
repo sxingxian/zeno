@@ -1139,6 +1139,7 @@ describe('recent people', () => {
       { bill_id: 'b1', display_name: 'Dan L', user_id: 'u-d' },
     ];
     routes['GET /rest/v1/profiles'] = () => [{ id: 'u-d', username: 'danlim88', avatar_path: null }];
+    routes['GET /rest/v1/recent_people_hidden'] = () => [];
     const res = await createApp().request(
       '/v1/recent-people',
       { headers: { Authorization: `Bearer ${await token()}` } },
@@ -1148,10 +1149,48 @@ describe('recent people', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       people: [
-        { name: 'raj', username: null, avatarUrl: null },
-        { name: 'Daniel', username: 'danlim88', avatarUrl: null },
+        { key: 'n:raj', name: 'raj', username: null, avatarUrl: null },
+        { key: 'u:u-d', name: 'Daniel', username: 'danlim88', avatarUrl: null },
       ],
     });
+
+    // Raj cleared after both bills: gone. Daniel cleared between them: back, from the newer bill.
+    routes['GET /rest/v1/recent_people_hidden'] = () => [
+      { person_key: 'n:raj', hidden_at: '2026-10-21T00:00:00Z' },
+      { person_key: 'u:u-d', hidden_at: '2026-10-10T00:00:00Z' },
+    ];
+    const after = await createApp().request(
+      '/v1/recent-people',
+      { headers: { Authorization: `Bearer ${await token()}` } },
+      env(),
+      ctx,
+    );
+    expect(((await after.json()) as { people: { key: string }[] }).people.map((p) => p.key)).toEqual([
+      'u:u-d',
+    ]);
+  });
+
+  it('clears one person, or everyone', async () => {
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    const saved: Record<string, unknown>[] = [];
+    routes['POST /rest/v1/recent_people_hidden'] = (_u, init) => {
+      saved.push(JSON.parse(String(init.body)));
+      return null;
+    };
+    routes['DELETE /rest/v1/recent_people_hidden'] = () => null;
+    const del = async (path: string) =>
+      createApp().request(
+        path,
+        { method: 'DELETE', headers: { Authorization: `Bearer ${await token()}` } },
+        env(),
+        ctx,
+      );
+    expect((await del('/v1/recent-people/n%3Araj')).status).toBe(204);
+    expect(saved[0]).toMatchObject({ person_key: 'n:raj' });
+    expect((await del('/v1/recent-people')).status).toBe(204);
+    expect(saved[1]).toMatchObject({ person_key: '*' });
+    expect(calls).toContain('DELETE /rest/v1/recent_people_hidden');
+    expect((await del('/v1/recent-people/bogus')).status).toBe(400);
   });
 });
 

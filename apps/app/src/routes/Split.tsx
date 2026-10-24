@@ -280,7 +280,8 @@ function AddPersonSheet({
   const [tab, setTab] = useState<'name' | 'username' | 'friend'>('name');
   const [name, setName] = useState('');
   const [names, setNames] = useState<Recent[]>([]);
-  const recent = useRecentPeople(open);
+  const { list: recent, hide: hideRecent, clearAll: clearRecent } = useRecentPeople(open);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [friends, setFriends] = useState<Friend[] | null>(null);
   const [query, setQuery] = useState('');
   const [email, setEmail] = useState('');
@@ -478,13 +479,42 @@ function AddPersonSheet({
             )}
             {suggestions.length > 0 && (
               <div className="recent-people">
-                <p className="z-eyebrow">Previously added</p>
-                <ul className="plain-list recent-chips" aria-label="Previously added people">
-                  {suggestions.slice(0, 12).map((p) => (
-                    <li key={p.username ?? p.name}>
+                <div className="recent-head">
+                  <p className="z-eyebrow">Previously added</p>
+                  {confirmClear ? (
+                    <span className="recent-confirm">
+                      Clear all?{' '}
+                      <button type="button" className="z-link" onClick={() => setConfirmClear(false)}>
+                        Cancel
+                      </button>
+                      {' · '}
                       <button
                         type="button"
-                        className="recent-chip"
+                        className="z-link warn-ink"
+                        onClick={() => {
+                          clearRecent();
+                          setConfirmClear(false);
+                        }}
+                      >
+                        Clear
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="z-link recent-clear"
+                      onClick={() => setConfirmClear(true)}
+                    >
+                      Clear all
+                    </button>
+                  )}
+                </div>
+                <ul className="plain-list recent-chips" aria-label="Previously added people">
+                  {suggestions.slice(0, 12).map((p) => (
+                    <li key={p.key ?? p.username ?? p.name} className="recent-chip">
+                      <button
+                        type="button"
+                        className="recent-add"
                         onClick={() => pick(p)}
                         aria-label={`Add ${p.name}${p.username ? ` (@${p.username})` : ''}`}
                       >
@@ -492,6 +522,16 @@ function AddPersonSheet({
                         <span>{p.name}</span>
                         <Icon name="plus" size={14} />
                       </button>
+                      {p.key && (
+                        <button
+                          type="button"
+                          className="recent-x"
+                          aria-label={`Clear ${p.name} from previously added`}
+                          onClick={() => hideRecent(p)}
+                        >
+                          <Icon name="close" size={13} stroke={2.2} />
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -929,28 +969,61 @@ function removePerson(d: Draft, i: number): Draft {
 }
 
 interface Recent {
+  /** "u:<account>" or "n:<name>", to clear this person from the list. */
+  key?: string;
   name: string;
   username?: string | null;
   avatarUrl?: string | null;
 }
 
-/** People from your recent bills (account) or the bills on this phone (guest), newest first. */
-function useRecentPeople(open: boolean): Recent[] | null {
+// Guests: what was cleared lives on this phone, like their bills.
+const HIDDEN_KEY = 'zeno-recent-hidden';
+type Hidden = Record<string, string>; // key ("*" = all) → when it was cleared
+function readHidden(): Hidden {
+  try {
+    const v = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '{}') as unknown;
+    return v && typeof v === 'object' ? (v as Hidden) : {};
+  } catch {
+    return {};
+  }
+}
+function writeHidden(h: Hidden) {
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(h));
+  } catch {
+    /* storage off: applies to this visit only */
+  }
+}
+
+/**
+ * People from your recent bills (account) or the bills on this phone (guest),
+ * newest first. Anyone can be cleared from the list, one by one or all at
+ * once; they come back only when added to a newer bill.
+ */
+function useRecentPeople(open: boolean): {
+  list: Recent[] | null;
+  hide: (p: Recent) => void;
+  clearAll: () => void;
+} {
   const { signedIn } = useSession();
   const [list, setList] = useState<Recent[] | null>(null);
   useEffect(() => {
     if (!open || list) return;
     let live = true;
     const fromPhone = async () => {
+      const hidden = readHidden();
       const bills = await listLocalBills();
       const seen = new Set<string>();
       const out: Recent[] = [];
       for (const b of bills)
         for (const p of b.draft.people) {
-          const key = p.name.trim().toLowerCase();
-          if (p.isOwner || !key || seen.has(key)) continue;
+          const name = p.name.trim();
+          const key = `n:${name.toLowerCase().slice(0, 60)}`;
+          if (p.isOwner || !name || seen.has(key)) continue;
+          const cut = [hidden['*'], hidden[key]].filter(Boolean).map((t) => Date.parse(t!));
+          if (cut.some((t) => Date.parse(b.createdAt) <= t)) continue;
           seen.add(key);
-          out.push({ name: p.name.trim() });
+          out.push({ key, name });
         }
       return out.slice(0, 20);
     };
@@ -961,5 +1034,18 @@ function useRecentPeople(open: boolean): Recent[] | null {
       live = false;
     };
   }, [open, signedIn, list]);
-  return list;
+
+  const hide = (p: Recent) => {
+    if (!p.key) return;
+    const key = p.key;
+    setList((l) => (l ? l.filter((x) => x.key !== key) : l));
+    if (signedIn) void api.del(`/v1/recent-people/${encodeURIComponent(key)}`).catch(() => undefined);
+    else writeHidden({ ...readHidden(), [key]: new Date().toISOString() });
+  };
+  const clearAll = () => {
+    setList([]);
+    if (signedIn) void api.del('/v1/recent-people').catch(() => undefined);
+    else writeHidden({ '*': new Date().toISOString() });
+  };
+  return { list, hide, clearAll };
 }
