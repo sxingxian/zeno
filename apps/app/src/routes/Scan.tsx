@@ -135,8 +135,10 @@ export function Scan() {
   }, [still]);
 
   // Nothing left to scan with: skip the camera and go straight to typing the items in.
+  // Not after a scan that just used the last one: that receipt is already on its way to Check.
+  const justScanned = useRef(false);
   useEffect(() => {
-    if (quota?.remaining !== 0 || busy) return;
+    if (quota?.remaining !== 0 || busy || justScanned.current) return;
     stopCamera();
     manualEntry(quota, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -173,7 +175,9 @@ export function Scan() {
         if (p === 'backup' || p === 'second_pass') setStage(p);
         else setStage((s) => (s === 'sending' ? 'reading' : s));
       });
-      setQuota(res.quota);
+      // Remember the new allowance for next time, but don't feed it back into this
+      // screen: hitting 0 here would swap the scanned receipt for an empty bill.
+      justScanned.current = true;
       rememberQuota(res.quota);
       stopCamera();
       start(newDraft(res.receipt, res.check, ownerName));
