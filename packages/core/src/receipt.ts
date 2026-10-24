@@ -41,6 +41,11 @@ export const AdjustmentSchema = z.object({
   ratePercent: z.number().min(0).max(100).nullable().optional(),
   /** Signed amount in cents; discounts are negative. */
   amountCents: amount,
+  /**
+   * False when shown but not added to the bill (already in the prices, or
+   * switched off on the Check screen). Absent = counted.
+   */
+  counted: z.boolean().optional(),
 });
 export type Adjustment = z.infer<typeof AdjustmentSchema>;
 
@@ -63,7 +68,20 @@ export const ParsedReceiptSchema = z.object({
   items: z.array(ReceiptItemSchema).min(1).max(LIMITS.maxItems),
   subtotalCents: amount.nullable(),
   adjustments: z.array(AdjustmentSchema).max(LIMITS.maxAdjustments).default([]),
+  /** The amount being split: items plus the charges that are counted. */
   totalCents: amount,
+  /** The total printed on the receipt, kept to check the reading against. */
+  printedTotalCents: amount.nullable().optional(),
+  /** Charges the receipt says are already in the prices ("incl. GST"). */
+  inclusive: z
+    .array(z.enum(['service', 'tax']))
+    .max(2)
+    .optional(),
+  /** Charges switched off: shown, not added (starts as `inclusive`). */
+  notCounted: z
+    .array(z.enum(['discount', 'service', 'tax', 'tip']))
+    .max(4)
+    .optional(),
 });
 export type ParsedReceipt = z.infer<typeof ParsedReceiptSchema>;
 
@@ -94,6 +112,11 @@ export const RECEIPT_JSON_SCHEMA = {
       },
     },
     subtotal: { type: ['string', 'null'] },
+    included: {
+      type: 'array',
+      description: 'what the prices already include, when the receipt says so',
+      items: { type: 'string', enum: ['tax', 'service'] },
+    },
     adjustments: {
       type: 'array',
       items: {

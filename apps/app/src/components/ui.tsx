@@ -261,6 +261,25 @@ export function Sheet({
   );
 }
 
+/** Shown next to someone with a Zeno account (the bill appears in their History). */
+export function VerifiedTick({ size = 16 }: { size?: number }) {
+  return (
+    <span className="verified-tick" role="img" aria-label="On Zeno" title="On Zeno">
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" fill="currentColor" />
+        <path
+          d="M7.5 12.5l3 3 6-6.5"
+          fill="none"
+          stroke="var(--z-surface)"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  );
+}
+
 export function TabBar() {
   const { pathname } = useLocation();
   const desk = useInDesk();

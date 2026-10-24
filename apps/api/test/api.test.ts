@@ -220,6 +220,40 @@ describe('currency conversion', () => {
       globalThis.fetch = real;
     }
   });
+  it('saves a bill with a conversion only for Plus, or when the bill already had it', async () => {
+    const OWNER = '00000000-0000-0000-0000-00000000000a';
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    routes['GET /rest/v1/entitlements'] = () => null;
+    routes['POST /rest/v1/rpc/save_bill'] = () => 'b1';
+    const body = {
+      merchant: 'Ichiran',
+      currency: 'JPY',
+      items: [{ name: 'Ramen', totalCents: 1200 }],
+      totalCents: 1200,
+      participants: [{ name: 'Alicia', isOwner: true, isPayer: true }],
+      allocations: [[0]],
+      fx: { currency: 'SGD', rate: 0.0092, date: '2026-10-23', source: 'reference' },
+    };
+    const send = async (method: string, path: string) =>
+      createApp().request(
+        path,
+        {
+          method,
+          headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+        env(),
+        ctx,
+      );
+    const created = await send('POST', '/v1/bills');
+    expect(created.status).toBe(403);
+    expect(await created.json()).toMatchObject({ error: 'plus_required' });
+
+    routes['GET /rest/v1/bills'] = () => ({ fx_currency: 'SGD', owner_id: OWNER });
+    expect((await send('PUT', '/v1/bills/11111111-2222-4333-8444-555555555555')).status).toBe(200);
+    expect((await send('POST', '/v1/bills')).status).toBe(403);
+  });
+
   it('serves exchange rates and says when none can be found', async () => {
     const seen: string[] = [];
     const app = createApp({
@@ -231,6 +265,17 @@ describe('currency conversion', () => {
     const t = await token();
     const get = (q: string) =>
       app.request(`/v1/fx?${q}`, { headers: { Authorization: `Bearer ${t}` } }, env(), ctx);
+    // Converting is part of Plus.
+    routes['GET /rest/v1/entitlements'] = () => null;
+    const free = await get('from=JPY&to=SGD&date=2026-10-23');
+    expect(free.status).toBe(403);
+    expect(await free.json()).toMatchObject({ error: 'plus_required' });
+    routes['GET /rest/v1/entitlements'] = () => ({
+      tier: 'paid',
+      status: 'active',
+      source: 'stripe',
+      current_period_end: '2099-01-01T00:00:00Z',
+    });
     const ok = await get('from=JPY&to=SGD&date=2026-10-23');
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({
@@ -993,6 +1038,32 @@ describe('admin: promo codes', () => {
     expect(archived).toMatchObject({ active: false });
     expect(typeof archived.deleted_at).toBe('string');
     expect(calls).not.toContain('DELETE /rest/v1/promo_codes');
+  });
+});
+
+describe('friends', () => {
+  it('removes a friend, either way round, and only a real friendship', async () => {
+    const ME = '00000000-0000-0000-0000-00000000000a';
+    const FRIEND = '11111111-2222-4333-8444-000000000001';
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    let query = '';
+    routes['DELETE /rest/v1/friendships'] = (u) => {
+      query = u.search;
+      return null;
+    };
+    const del = async (id: string) =>
+      createApp().request(
+        `/v1/friends/${id}`,
+        { method: 'DELETE', headers: { Authorization: `Bearer ${await token()}` } },
+        env(),
+        ctx,
+      );
+    // The mock can't send a row count, so the route answers "not friends"; the query is what matters.
+    await del(FRIEND);
+    expect(query).toContain(`user_a=eq.${ME}`);
+    expect(query).toContain(`user_b=eq.${FRIEND}`);
+    expect((await del(ME)).status).toBe(404);
+    expect((await del('not-a-uuid')).status).toBe(404);
   });
 });
 

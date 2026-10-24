@@ -6,3 +6,4 @@ export * from './limits';
 export * from './parse';
 export * from './tax';
 export * from './fx';
+export * from './fees';

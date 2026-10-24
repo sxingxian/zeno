@@ -19,6 +19,7 @@ import { burst } from '../lib/limits';
 import { serviceClient, userClient } from '../lib/supabase';
 import { avatarsFor } from '../lib/avatars';
 import { findByUsername, normaliseUsername, usernamesFor } from '../lib/usernames';
+import { resolveTier } from '../lib/tier';
 
 const ParticipantInput = z.object({
   /** Existing participant id when editing a saved bill (keeps links and invites). */
@@ -29,6 +30,30 @@ const ParticipantInput = z.object({
   isPayer: z.boolean().default(false),
   paid: z.boolean().default(false),
 });
+
+/**
+ * Converting into another currency is part of Plus. A bill saved with a
+ * conversion before (or by someone who has since left Plus) can still be
+ * edited with the same conversion currency.
+ */
+async function assertFxAllowed(
+  env: Env,
+  user: AuthUser,
+  fx: { currency: string } | null,
+  billId: string | null,
+): Promise<void> {
+  if (!fx) return;
+  if ((await resolveTier(env, user)) === 'paid') return;
+  if (billId) {
+    const { data } = await serviceClient(env)
+      .from('bills')
+      .select('fx_currency, owner_id')
+      .eq('id', billId)
+      .maybeSingle();
+    if (data && data.owner_id === user.id && data.fx_currency === fx.currency) return;
+  }
+  throw new ApiError(403, 'plus_required');
+}
 
 export const BillInput = z
   .object({
@@ -257,6 +282,7 @@ export function billRoutes() {
 
   app.post('/', async (c) => {
     const body = await parseJson(c, BillInput);
+    await assertFxAllowed(c.env, c.get('user'), body.fx, null);
     const payload = buildBillPayload(body);
     const { data, error } = await serviceClient(c.env).rpc('save_bill', {
       p_owner: c.get('user').id,
@@ -316,6 +342,7 @@ export function billRoutes() {
     const id = z.string().uuid().safeParse(c.req.param('id'));
     if (!id.success) throw notFound();
     const body = await parseJson(c, BillInput);
+    await assertFxAllowed(c.env, c.get('user'), body.fx, id.data);
     const { error } = await serviceClient(c.env).rpc('save_bill', {
       p_owner: c.get('user').id,
       p_bill: buildBillPayload(body),
@@ -464,7 +491,14 @@ export function participantRoutes() {
   const app = new Hono<AppEnv>();
   // Mounted at /v1, so scope the middleware to these paths only (a '*' here
   // would also run on /v1/webhooks, /v1/admin and everything else).
-  for (const path of ['/participants/*', '/invites/*', '/friends', '/people/*', '/recent-people'])
+  for (const path of [
+    '/participants/*',
+    '/invites/*',
+    '/friends',
+    '/friends/*',
+    '/people/*',
+    '/recent-people',
+  ])
     app.use(path, requireUser(), burst('API_BURST'));
 
   /**
@@ -578,6 +612,26 @@ export function participantRoutes() {
       .update({ resolved_at: new Date().toISOString(), email: null })
       .eq('id', invite.id);
     return c.json({ billId: participant.bill_id, participantId: participant.id });
+  });
+
+  /**
+   * Remove someone from your Zeno friends. Bills you share stay as they are;
+   * accepting another bill from each other makes you friends again.
+   */
+  app.delete('/friends/:id', async (c) => {
+    const user = c.get('user');
+    await assertMfa(c.env, user);
+    const id = z.string().uuid().safeParse(c.req.param('id'));
+    if (!id.success || id.data === user.id) throw notFound();
+    const [a, b] = [user.id, id.data].sort();
+    const { error, count } = await serviceClient(c.env)
+      .from('friendships')
+      .delete({ count: 'exact' })
+      .eq('user_a', a!)
+      .eq('user_b', b!);
+    if (error) rpcError(error);
+    if (!count) throw notFound('not_friends');
+    return c.body(null, 204);
   });
 
   /** Friends (people who accepted a bill from you, or whose bill you accepted). */

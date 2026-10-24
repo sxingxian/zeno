@@ -114,7 +114,13 @@ export interface BillDetail {
     currency: string;
     subtotal_cents: number | null;
     total_cents: number;
-    adjustments: { kind: string; label: string; ratePercent?: number | null; amountCents: number }[];
+    adjustments: {
+      kind: string;
+      label: string;
+      ratePercent?: number | null;
+      amountCents: number;
+      counted?: boolean;
+    }[];
     category: string | null;
     split_mode: 'items' | 'even';
     status: 'open' | 'settled';

@@ -4,7 +4,10 @@ import {
   convertShares,
   formatAmount,
   minorUnits,
+  notCountedFrom,
+  recalcReceipt,
   splitByItems,
+  withCountedFlags,
   splitEvenly,
   validRate,
 } from '@zeno/core';
@@ -70,7 +73,12 @@ export function newDraft(receipt: ParsedReceipt, check?: ArithmeticResult, owner
         `Price unclear: ${formatAmount(i.actualCents, receipt.currency)} or ${formatAmount(i.expectedCents, receipt.currency)}?`;
   }
   return {
-    receipt,
+    // The amount to split follows the charges that count (prices that include
+    // GST or service charge start with those switched off).
+    receipt: recalcReceipt({
+      ...receipt,
+      printedTotalCents: receipt.printedTotalCents ?? receipt.totalCents,
+    }),
     flagged,
     flagNotes,
     scannedAt: new Date().toISOString(),
@@ -94,7 +102,8 @@ export function toBillInput(d: Draft) {
     category: d.category,
     items: r.items,
     subtotalCents: r.subtotalCents,
-    adjustments: r.adjustments,
+    // Each charge says whether it counted, so the bill shows "included" or "not counted" later.
+    adjustments: withCountedFlags(r),
     totalCents: r.totalCents,
     participants: d.people.map((p, i) => ({
       ...(p.participantId ? { id: p.participantId } : {}),
@@ -139,6 +148,7 @@ export function withCurrency(r: ParsedReceipt, currency: string): ParsedReceipt 
     adjustments: r.adjustments.map((a) => ({ ...a, amountCents: scale(a.amountCents) })),
     subtotalCents: r.subtotalCents == null ? null : scale(r.subtotalCents),
     totalCents: scale(r.totalCents),
+    printedTotalCents: r.printedTotalCents == null ? r.printedTotalCents : scale(r.printedTotalCents),
   };
 }
 
@@ -171,8 +181,17 @@ export function fromBillDetail(b: BillDetail): Draft {
         label: a.label,
         ratePercent: a.ratePercent ?? null,
         amountCents: Number(a.amountCents),
+        ...(a.counted === false ? { counted: false } : {}),
       })),
       totalCents: Number(b.bill.total_cents),
+      notCounted: notCountedFrom(
+        b.bill.adjustments.map((a) => ({
+          kind: a.kind as ParsedReceipt['adjustments'][number]['kind'],
+          label: a.label,
+          amountCents: Number(a.amountCents),
+          ...(a.counted === false ? { counted: false } : {}),
+        })),
+      ),
     },
     flagged: [],
     people: b.participants.map((p) => ({

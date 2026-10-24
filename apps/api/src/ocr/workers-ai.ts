@@ -82,11 +82,14 @@ function toBase64(bytes: Uint8Array): string {
 const RULES = `Rules:
 - Copy every purchased line: name, quantity and the line total exactly as printed. Do not invent lines.
 - Amounts are decimal strings as printed, e.g. "13.50". Never calculate or round.
-- Put discounts, service charge (e.g. "SVC CHG"), tax and rounding lines in the adjustments, not in the items.
-  Discounts have a negative amount. Kinds: discount, service, tax, rounding or other.
+- Put discounts, service charge (e.g. "SVC CHG", "S/C"), tax, tips and rounding lines in the adjustments, never
+  in the items. Discounts have a negative amount. Kinds: discount, service, tax, rounding or other (use other
+  for a tip, with "Tip" in its label). Give the percentage when the line prints one (e.g. "SVC CHG 10%" → 10).
 - Every tax line is kind "tax", whatever it is called: GST, SST, VAT, HST, tax, sales tax, service tax, PPN, IVA,
-  consumption tax. Give its percentage when printed. If the receipt only says how much tax is already
-  included in the prices (e.g. "GST 9% incl."), leave that line out.
+  consumption tax. Give its percentage when printed.
+- If the receipt says its prices already include tax or service charge (e.g. "GST 9% incl.", "Prices are
+  inclusive of GST and service charge", "nett prices"), still list any such line with its amount, and name
+  what is included: tax, service, or both.
 - The subtotal is the printed subtotal before adjustments, or null if none is printed.
 - The total is the final amount paid.
 - Dates as YYYY-MM-DD (receipts here are usually day-first), times as HH:MM (24-hour). Use null when unreadable.
@@ -101,8 +104,10 @@ const RULES = `Rules:
 const SYSTEM = `You read photos of shop and restaurant receipts and return their contents as compact JSON.
 ${RULES}
 Answer with ONE line of minified JSON (no spaces, no line breaks) and nothing else, in this shape:
-{"m":merchant,"d":"YYYY-MM-DD","t":"HH:MM","c":"SGD","i":[[name,qty,"total"]],"s":"subtotal","a":[[kind,label,"amount",percent]],"T":"total"}
-Example: {"m":"Kopi Corner","d":"2026-10-21","t":"13:05","c":"SGD","i":[["Kopi C",2,"3.40"],["Kaya toast",1,"2.80"]],"s":"6.20","a":[["service","SVC CHG 10%","0.62",10],["tax","GST 9%","0.61",9]],"T":"7.43"}`;
+{"m":merchant,"d":"YYYY-MM-DD","t":"HH:MM","c":"SGD","i":[[name,qty,"total"]],"s":"subtotal","a":[[kind,label,"amount",percent]],"x":[included],"T":"total"}
+"x" lists what the prices already include ("tax", "service"), or is [] when the receipt doesn't say.
+Example: {"m":"Kopi Corner","d":"2026-10-21","t":"13:05","c":"SGD","i":[["Kopi C",2,"3.40"],["Kaya toast",1,"2.80"]],"s":"6.20","a":[["discount","Member 5%","-0.31",5],["service","SVC CHG 10%","0.59",10],["tax","GST 9%","0.58",9]],"x":[],"T":"7.06"}
+Example with prices that include GST: {"m":"Toast Box","d":"2026-10-22","t":"08:10","c":"SGD","i":[["Kopi",1,"1.90"]],"s":null,"a":[["tax","GST 9% incl.","0.16",9]],"x":["tax"],"T":"1.90"}`;
 
 /** The named-field shape, for the text model's JSON mode (second pass). */
 const SYSTEM_FULL = `You read receipt text and return its contents as JSON.
@@ -132,6 +137,7 @@ export function expandCompact(raw: unknown): unknown {
       ratePercent: ratePercent ?? null,
     })),
     total: o.T ?? null,
+    included: Array.isArray(o.x) ? o.x : null,
   };
 }
 
@@ -308,7 +314,11 @@ export class WorkersAiOcr implements OcrProvider {
           // The daily allowance is per account: another model would fail the same way.
           if (a.error && a.model === hedge) {
             // For Cloudflare logs: a backup model that can't take this input shows up here.
-            console.error('ocr_backup_failed', a.model, String((a.error as Error)?.message ?? a.error).slice(0, 200));
+            console.error(
+              'ocr_backup_failed',
+              a.model,
+              String((a.error as Error)?.message ?? a.error).slice(0, 200),
+            );
           }
           if (hedge && !hedged && !(a.error && classifyAiError(a.error) === 'ai_daily_limit')) {
             hedged = true;

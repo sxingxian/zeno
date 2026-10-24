@@ -13,6 +13,8 @@ import { activeFx, withCurrency, type Draft } from '../lib/draft';
 import { formatDate } from '../lib/format';
 import { useSession } from '../lib/session';
 import { useCountry } from '../lib/tax';
+import { Link } from 'react-router';
+import { Icon } from './Icon';
 import { Sheet } from './ui';
 
 type Fx = Conversion & { for?: string };
@@ -123,6 +125,12 @@ function CurrencyPicker({
  */
 export function CurrencyCard({ draft, update }: { draft: Draft; update: (fn: (d: Draft) => Draft) => void }) {
   const home = useHomeCurrency();
+  const { me } = useSession();
+  // Converting into another currency is part of Plus; choosing the receipt's currency is for everyone.
+  // A saved bill that already converts keeps its conversion when edited.
+  const plus = me?.tier === 'paid';
+  const keepsOld = !!draft.editing && !!draft.fx;
+  const canConvert = plus || keepsOld;
   const uid = useId();
   const r = draft.receipt;
   const from = r.currency;
@@ -135,9 +143,15 @@ export function CurrencyCard({ draft, update }: { draft: Draft; update: (fn: (d:
   const [rateText, setRateText] = useState('');
   const asked = useRef<string | null>(null);
 
+  // Not on Plus: no conversion (one picked before, e.g. while on Plus, is dropped).
+  useEffect(() => {
+    if (!me || canConvert || !draft.fx) return;
+    update((d) => ({ ...d, fx: null }));
+  }, [me, canConvert, draft.fx, update]);
+
   // First visit: settle in the person's own currency when the receipt is in another.
   useEffect(() => {
-    if (draft.fx !== undefined || draft.fxChosen) return;
+    if (!plus || draft.fx !== undefined || draft.fxChosen) return;
     update((d) => ({
       ...d,
       fx:
@@ -145,11 +159,19 @@ export function CurrencyCard({ draft, update }: { draft: Draft; update: (fn: (d:
           ? { to: home, rate: NaN, date: null, source: 'reference', for: '' }
           : null,
     }));
-  }, [draft.fx, draft.fxChosen, home, update]);
+  }, [plus, draft.fx, draft.fxChosen, home, update]);
 
   // Fetch a rate when the pair or receipt date changes (never over a rate typed in).
   useEffect(() => {
-    if (!converting || !fx || fx.source === 'manual' || fx.for === key || asked.current === key) return;
+    if (
+      !canConvert ||
+      !converting ||
+      !fx ||
+      fx.source === 'manual' ||
+      fx.for === key ||
+      asked.current === key
+    )
+      return;
     asked.current = key;
     setStatus('loading');
     const q = new URLSearchParams({ from, to });
@@ -170,7 +192,7 @@ export function CurrencyCard({ draft, update }: { draft: Draft; update: (fn: (d:
         setStatus('failed');
         setEditing(true);
       });
-  }, [converting, fx, key, from, to, r.date, update]);
+  }, [canConvert, converting, fx, key, from, to, r.date, update]);
 
   function setPaidIn(c: string) {
     update((d) => ({ ...d, receipt: withCurrency(d.receipt, c) }));
@@ -237,18 +259,42 @@ export function CurrencyCard({ draft, update }: { draft: Draft; update: (fn: (d:
           →
         </span>
         <div className="z-field">
-          <label htmlFor={`${uid}-to`}>Split in</label>
-          <CurrencyPicker
-            id={`${uid}-to`}
-            label="Split in"
-            value={to}
-            suggested={[home, from]}
-            onChange={setSplitIn}
-          />
+          {canConvert ? (
+            <>
+              <label htmlFor={`${uid}-to`}>Split in</label>
+              <CurrencyPicker
+                id={`${uid}-to`}
+                label="Split in"
+                value={to}
+                suggested={[home, from]}
+                onChange={setSplitIn}
+              />
+            </>
+          ) : (
+            <>
+              <span className="cur-label">
+                Split in <span className="plus-chip">Plus</span>
+              </span>
+              <Link
+                to="/settings/plan"
+                className="cur-locked"
+                aria-label={`Split in ${home}: part of Zeno Plus`}
+              >
+                <Icon name="key" size={16} />
+                {home === from ? 'Other' : home}
+              </Link>
+            </>
+          )}
         </div>
       </div>
 
-      {!converting ? (
+      {!canConvert ? (
+        <p className="z-muted small">
+          Everyone settles in {from}. Pick the currency the receipt is in under <em>Paid in</em>. Converting
+          each share into another currency at the day’s rate is part of{' '}
+          <Link to="/settings/plan">Zeno Plus</Link>.
+        </p>
+      ) : !converting ? (
         <p className="z-muted small">
           Everyone settles in {from}. Pick another currency under <em>Split in</em> to convert each share.
         </p>

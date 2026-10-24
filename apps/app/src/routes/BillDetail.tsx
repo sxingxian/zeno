@@ -1,9 +1,9 @@
-import { formatMoney, formatRate, sum } from '@zeno/core';
+import { formatMoney, formatRate, isCounted, sum } from '@zeno/core';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Icon } from '../components/Icon';
-import { Avatar, ErrorNote, FlowHeader, Sheet, Spinner } from '../components/ui';
+import { Avatar, ErrorNote, FlowHeader, Sheet, Spinner, VerifiedTick } from '../components/ui';
 import { api } from '../lib/clients';
 import { DeskPage, SectionError, SkeletonCard } from '../components/desk';
 import { computeShares, fromBillDetail, useDraft, type Draft } from '../lib/draft';
@@ -12,9 +12,9 @@ import { deleteLocalBill, getLocalBill, type LocalBill } from '../lib/guest-stor
 import type { BillDetail as Detail, Friend } from '../lib/types';
 import { useMyAvatar } from '../lib/session';
 
+// Accepted (on Zeno) shows as a tick next to the name instead of words.
 const STATUS: Record<string, string> = {
   pending: 'Request sent',
-  accepted: 'On Zeno',
   declined: 'Said not me',
   left: 'Left the bill',
 };
@@ -174,9 +174,18 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
           <span>{formatMoney(itemsTotal, cur, { symbol: false })}</span>
         </li>
         {b.adjustments.map((a, i) => (
-          <li key={i}>
-            <span>{a.label}</span>
-            <span>{formatMoney(Number(a.amountCents), cur, { symbol: false })}</span>
+          <li key={i} className={a.counted === false ? 'is-off' : undefined}>
+            <span>
+              {a.label}
+              {a.counted === false && (
+                <span className="z-muted"> · {/incl/i.test(a.label) ? 'in the prices' : 'not counted'}</span>
+              )}
+            </span>
+            <span>
+              {a.counted === false
+                ? `(${formatMoney(Math.abs(Number(a.amountCents)), cur, { symbol: false })})`
+                : formatMoney(Number(a.amountCents), cur, { symbol: false })}
+            </span>
           </li>
         ))}
         <li className="receipt-total">
@@ -208,13 +217,15 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
               <span className="owe-text">
                 <strong>
                   {p.display_name}
-                  {p.isMe ? ' (you)' : ''} <span className="amt">{owed(p)}</span>
+                  {p.isMe ? ' (you)' : ''}
+                  {!p.isMe && p.invite_status === 'accepted' && <VerifiedTick />}{' '}
+                  <span className="amt">{owed(p)}</span>
                 </strong>
                 <span className="z-muted small">
-                  {payer ? 'Paid the bill' : (STATUS[p.invite_status] ?? (bill.isOwner ? 'Name only' : ''))}
+                  {payer ? 'Paid the bill' : (STATUS[p.invite_status] ?? '')}
                   {bill.isOwner && !p.isLinked && !payer && p.invite_status === 'none' && (
                     <>
-                      {' · '}
+                      {STATUS[p.invite_status] ? ' · ' : ''}
                       <button type="button" className="link-btn" onClick={() => setLinking(p.id)}>
                         Link Zeno account
                       </button>
@@ -608,12 +619,22 @@ export function LocalBillDetail() {
             ))}
           </ul>
           <ul className="plain-list receipt-lines receipt-sub">
-            {d.receipt.adjustments.map((a, i) => (
-              <li key={i}>
-                <span>{a.label}</span>
-                <span>{formatMoney(a.amountCents, cur, { symbol: false })}</span>
-              </li>
-            ))}
+            {d.receipt.adjustments.map((a, i) => {
+              const counted = isCounted(d.receipt, a);
+              return (
+                <li key={i} className={counted ? undefined : 'is-off'}>
+                  <span>
+                    {a.label}
+                    {!counted && <span className="z-muted"> · not counted</span>}
+                  </span>
+                  <span>
+                    {counted
+                      ? formatMoney(a.amountCents, cur, { symbol: false })
+                      : `(${formatMoney(Math.abs(a.amountCents), cur, { symbol: false })})`}
+                  </span>
+                </li>
+              );
+            })}
             <li className="receipt-total">
               <span>TOTAL</span>
               <span>{formatMoney(d.receipt.totalCents, cur)}</span>

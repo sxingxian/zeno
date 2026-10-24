@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { validRate, type Conversion } from '@zeno/core';
 import type { AppEnv } from '../env';
 import { requireUser } from '../lib/auth';
+import { resolveTier } from '../lib/tier';
 import { ApiError, badRequest, parseQuery } from '../lib/http';
 import { burst } from '../lib/limits';
 
@@ -77,6 +78,8 @@ export const fetchRate: RateFetcher = async (from, to, date) => {
 export function fxRoutes(fetcher: RateFetcher = fetchRate) {
   const app = new Hono<AppEnv>();
   app.get('/', requireUser({ allowGuest: true }), burst('API_BURST'), async (c) => {
+    // Converting a bill into another currency is part of Plus.
+    if ((await resolveTier(c.env, c.get('user'))) !== 'paid') throw new ApiError(403, 'plus_required');
     const q = parseQuery(c, Query);
     if (q.from === q.to) throw badRequest('same_currency');
     let out: RateResult | null = null;

@@ -10,6 +10,7 @@ export function MoneyInput({
   allowNegative = false,
   className = 'z-input money-input',
   label,
+  disabled = false,
 }: {
   id: string;
   cents: number;
@@ -18,6 +19,7 @@ export function MoneyInput({
   allowNegative?: boolean;
   className?: string;
   label?: string;
+  disabled?: boolean;
 }) {
   const [text, setText] = useState(formatAmount(cents, currency).replace(/,/g, ''));
   const [focused, setFocused] = useState(false);
@@ -33,6 +35,7 @@ export function MoneyInput({
       className={className}
       inputMode="decimal"
       autoComplete="off"
+      disabled={disabled}
       value={text}
       onFocus={(e) => {
         setFocused(true);

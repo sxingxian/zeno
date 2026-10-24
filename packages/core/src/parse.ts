@@ -21,6 +21,8 @@ export interface ModelReceipt {
     amount?: string | number;
   }>;
   total?: string | number | null;
+  /** Charges the receipt says are already in the prices, e.g. ["tax", "service"]. */
+  included?: string[] | null;
 }
 
 export type ParseOutcome = { ok: true; receipt: ParsedReceipt } | { ok: false; error: string };
@@ -44,51 +46,94 @@ export function isTaxLabel(label: string): boolean {
 
 type Line = { name: string; qty: number; totalCents: number | null; unitPriceCents: number | null };
 type Charge = { kind: string; label: string; ratePercent: number | null; amountCents: number | null };
+export type Inclusive = 'service' | 'tax';
+
+/** Service charge lines, however printed: "SVC CHG", "S/C 10%", "Service charge", "10% Svc". */
+export const SERVICE_LABEL = /(^|[^a-z])(svc|s\/c|serv\.?\s*chg|service\s*(charge|chg|fee))([^a-z]|$)/i;
+const DISCOUNT_LABEL = /(^|[^a-z])(discount|disc|promo|voucher|member\s*off|less)([^a-z]|$)/i;
+const TIP_LABEL = /(^|[^a-z])(tip|tips|gratuity)([^a-z]|$)/i;
+const ROUNDING_LABEL = /(^|[^a-z])(rounding|round\s*(off|adj)|rnd\s*adj)([^a-z]|$)/i;
+
+/** What a line on the receipt really is, from its label (and sign). */
+function chargeKindOf(label: string, amount: number | null): string | null {
+  if (isTaxLabel(label)) return 'tax';
+  if (SERVICE_LABEL.test(label)) return 'service';
+  if (TIP_LABEL.test(label)) return 'tip';
+  if (ROUNDING_LABEL.test(label)) return 'rounding';
+  if (DISCOUNT_LABEL.test(label) || (amount != null && amount < 0)) return 'discount';
+  return null;
+}
+
+function asCharge(kind: string, label: string, amountCents: number, ratePercent: number | null): Charge {
+  if (kind === 'tip') {
+    return {
+      kind: 'other',
+      label: /tip/i.test(label) ? label : `Tip (${label})`.slice(0, 60),
+      ratePercent,
+      amountCents,
+    };
+  }
+  return {
+    kind,
+    label: label.slice(0, 60),
+    ratePercent,
+    amountCents: kind === 'discount' ? -Math.abs(amountCents) : amountCents,
+  };
+}
 
 /**
- * Put every tax-like line in the tax field: items and "other" charges that are
- * really tax become tax adjustments, the rate is read from the label, and
- * lines that only say how much tax is already included are dropped (when the
- * printed total confirms it), so nobody is charged twice.
+ * Put every charge where it belongs: tax, service charge, discounts, tips and
+ * rounding that the reader listed as items move to the charges; an "other"
+ * charge that is really one of these takes its kind; rates are read from the
+ * labels. Tax or service charge already inside the prices ("GST 9% incl.", or
+ * a total that only adds up without it) stays on the bill but is marked as
+ * included, so it's shown and not added twice.
  */
 export function normaliseCharges(
   items: Line[],
   adjustments: Charge[],
   totalCents: number | null,
-): { items: Line[]; adjustments: Charge[] } {
+  includedHint: readonly string[] = [],
+): { items: Line[]; adjustments: Charge[]; inclusive: Inclusive[] } {
   const keptItems: Line[] = [];
   const charges: Charge[] = [];
   for (const it of items) {
-    if (isTaxLabel(it.name) && it.totalCents != null && it.totalCents > 0) {
-      charges.push({
-        kind: 'tax',
-        label: it.name.slice(0, 60),
-        ratePercent: null,
-        amountCents: it.totalCents,
-      });
-    } else keptItems.push(it);
+    const kind = it.totalCents != null && it.totalCents !== 0 ? chargeKindOf(it.name, it.totalCents) : null;
+    if (kind && it.totalCents != null) charges.push(asCharge(kind, it.name, it.totalCents, null));
+    else keptItems.push(it);
   }
   for (const a of adjustments) {
-    const tax = a.kind === 'tax' || (a.kind !== 'discount' && a.kind !== 'rounding' && isTaxLabel(a.label));
-    charges.push(tax ? { ...a, kind: 'tax' } : a);
+    if (a.kind === 'discount' || a.kind === 'rounding') {
+      charges.push(a);
+      continue;
+    }
+    const kind = a.kind === 'tax' ? 'tax' : (chargeKindOf(a.label, a.amountCents) ?? a.kind);
+    charges.push(kind === a.kind ? a : asCharge(kind, a.label, a.amountCents ?? 0, a.ratePercent));
   }
   for (const c of charges) {
-    if (c.kind !== 'tax' || c.ratePercent != null) continue;
+    if (c.ratePercent != null || c.kind === 'rounding') continue;
     const m = PERCENT.exec(c.label);
     if (m) c.ratePercent = Number(m[1]);
   }
-  // Tax already inside the prices: drop it when the label says so, or when the
+
+  // Already inside the prices: the label says so, the reader said so, or the
   // printed total only adds up without it.
-  const sum = (xs: { totalCents?: number | null; amountCents?: number | null }[]) =>
+  const inclusive = new Set<Inclusive>(
+    includedHint.filter((k): k is Inclusive => k === 'tax' || k === 'service'),
+  );
+  const amount = (xs: { totalCents?: number | null; amountCents?: number | null }[]) =>
     xs.reduce((n, x) => n + (x.totalCents ?? x.amountCents ?? 0), 0);
-  let out = charges;
-  for (const c of charges.filter((x) => x.kind === 'tax')) {
-    const without = out.filter((x) => x !== c);
-    const fitsWithout = totalCents != null && sum(keptItems) + sum(without) === totalCents;
-    const fitsWith = totalCents != null && sum(keptItems) + sum(out) === totalCents;
-    if ((INCLUDED.test(c.label) && !fitsWith) || (fitsWithout && !fitsWith)) out = without;
+  const added = (c: Charge) => !((c.kind === 'tax' || c.kind === 'service') && inclusive.has(c.kind));
+  for (const c of charges.filter((x) => x.kind === 'tax' || x.kind === 'service')) {
+    const kind = c.kind as Inclusive;
+    if (inclusive.has(kind)) continue;
+    const others = charges.filter((x) => x !== c && added(x));
+    const fitsWithout = totalCents != null && amount(keptItems) + amount(others) === totalCents;
+    const fitsWith =
+      totalCents != null && amount(keptItems) + amount(others) + (c.amountCents ?? 0) === totalCents;
+    if ((INCLUDED.test(c.label) && !fitsWith) || (fitsWithout && !fitsWith)) inclusive.add(kind);
   }
-  return { items: keptItems, adjustments: out };
+  return { items: keptItems, adjustments: charges, inclusive: [...inclusive] };
 }
 
 function normaliseDate(d: string | null | undefined): string | null {
@@ -161,7 +206,8 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
 
   const totalCents = m.total != null ? toCents(m.total, cur) : null;
   if (totalCents == null) return { ok: false, error: 'missing_total' };
-  const fixed = normaliseCharges(items, adjustments, totalCents);
+  const included = Array.isArray(m.included) ? m.included.map((x) => String(x).toLowerCase()) : [];
+  const fixed = normaliseCharges(items, adjustments, totalCents, included);
 
   const candidate = {
     merchant: m.merchant ? String(m.merchant).trim().slice(0, 120) : null,
@@ -172,6 +218,8 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
     subtotalCents: m.subtotal != null ? toCents(m.subtotal, cur) : null,
     adjustments: fixed.adjustments,
     totalCents,
+    printedTotalCents: totalCents,
+    ...(fixed.inclusive.length ? { inclusive: fixed.inclusive, notCounted: fixed.inclusive } : {}),
   };
   const parsed = ParsedReceiptSchema.safeParse(candidate);
   if (!parsed.success) return { ok: false, error: 'schema_mismatch' };

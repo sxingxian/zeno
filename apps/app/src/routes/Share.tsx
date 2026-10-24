@@ -3,7 +3,7 @@ import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
-import { Avatar, ErrorNote, FlowHeader } from '../components/ui';
+import { Avatar, ErrorNote, FlowHeader, VerifiedTick } from '../components/ui';
 import { api } from '../lib/clients';
 import { computeShares, toBillInput, useDraft, type Draft } from '../lib/draft';
 import { config } from '../lib/config';
@@ -93,7 +93,7 @@ export function Share() {
       shares,
       payerName: draft.people[draft.payerIndex]?.name ?? null,
       even: draft.mode === 'even',
-      title: mealTitle(draft),
+      title: storyTitle(draft.category, draft.receipt.merchant),
       feesLabel: `Discount, service & ${tax}`,
     };
   }, [draft, tax]);
@@ -127,7 +127,7 @@ export function Share() {
       ? formatMoney(sh.convertedCents, input.fx.to)
       : formatMoney(sh.shareCents, cur);
   const title = d.receipt.merchant ?? 'Your bill';
-  const heading = mealTitle(d);
+  const heading = storyTitle(d.category, d.receipt.merchant);
 
   async function share() {
     if (!preview || !input) return;
@@ -238,17 +238,15 @@ export function Share() {
             {input.shares.map((s) => {
               const isPayer = s.index === d.payerIndex;
               const p = s.person;
+              // Someone with a Zeno account gets a tick; the line under the name only says what happens next.
+              const onZeno = !!(p.linked || p.friendId || p.username);
               const sub = isPayer
                 ? 'Paid the bill'
-                : p.linked
-                  ? 'On Zeno'
-                  : p.friendId
-                    ? 'Zeno friend · request sent when you save'
-                    : p.email
-                      ? `Invite to ${p.email} when you save`
-                      : signedIn
-                        ? 'Name only'
-                        : 'Name only · saved on this phone';
+                : !p.linked && (p.friendId || p.username)
+                  ? 'Request sent when you save'
+                  : p.email
+                    ? `Invite to ${p.email} when you save`
+                    : null;
               return (
                 <li key={s.index} className="owe-row">
                   <Avatar
@@ -260,9 +258,10 @@ export function Share() {
                   <span className="owe-text">
                     <strong>
                       {p.isOwner ? `${p.name} (you)` : p.name}
+                      {onZeno && !p.isOwner && <VerifiedTick />}
                       {!isPayer && <span className="z-mono"> {owed(s)}</span>}
                     </strong>
-                    <span className={p.friendId || p.linked ? 'good-ink small' : 'z-muted small'}>{sub}</span>
+                    {sub && <span className={isPayer ? 'good-ink small' : 'z-muted small'}>{sub}</span>}
                   </span>
                   {isPayer && <span className="z-mono strong">{owed(s)}</span>}
                   {!isPayer && (
@@ -345,13 +344,19 @@ export function Share() {
   );
 }
 
-/** "Dinner at Midnight Poetry Cafe" for meals (by receipt time), otherwise the merchant. */
-function mealTitle(d: Draft): string {
-  const m = d.receipt.merchant;
+/** The story heading for each category: "Dining at McDonald’s", "Shopping at NTUC". */
+const STORY_LEAD: Record<string, string> = {
+  Dining: 'Dining at',
+  Groceries: 'Groceries at',
+  Retail: 'Shopping at',
+  Transport: 'Ride with',
+  Travel: 'Travel with',
+  Entertainment: 'Fun at',
+};
+
+/** "[Activity] at [shop]", the same wording for every bill; "Bill at" when there's no category. */
+export function storyTitle(category: string | null | undefined, merchant: string | null | undefined): string {
+  const m = merchant?.trim();
   if (!m) return 'Your bill';
-  if (d.category && d.category !== 'Dining') return m;
-  const h = d.receipt.time ? Number(d.receipt.time.slice(0, 2)) : NaN;
-  if (!Number.isFinite(h)) return m;
-  const meal = h < 11 ? 'Breakfast' : h < 16 ? 'Lunch' : 'Dinner';
-  return `${meal} at ${m}`;
+  return `${(category && STORY_LEAD[category]) || 'Bill at'} ${m}`;
 }

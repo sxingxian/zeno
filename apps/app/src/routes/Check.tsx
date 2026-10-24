@@ -1,5 +1,18 @@
 import type { Adjustment, AdjustmentKind, ParsedReceipt, ReceiptItem } from '@zeno/core';
-import { checkArithmetic, currencySymbol, formatMoney, LIMITS, sum } from '@zeno/core';
+import {
+  checkArithmetic,
+  countedTotal,
+  currencySymbol,
+  feeBase,
+  feeKind,
+  formatMoney,
+  isCounted,
+  isTip,
+  LIMITS,
+  recalcReceipt,
+  sum,
+  type FeeKind,
+} from '@zeno/core';
 import { DateField, TimeField, todayIso } from '@zeno/ui';
 import { useReceiptTax } from '../lib/tax';
 import { CurrencyCard } from '../components/CurrencyCard';
@@ -23,48 +36,40 @@ const kindLabels = (tax: string): Record<AdjustmentKind, string> => ({
   other: 'Other',
 });
 
-/** What a percentage applies to: discounts on items; service after discounts; tax after service. */
+/** What a percentage applies to (see feeBase in @zeno/core); rounding and other charges: the items. */
 function baseFor(kind: AdjustmentKind, r: ParsedReceipt, exclude: number): number {
-  const items = sum(r.items.map((i) => i.totalCents));
-  const of = (k: AdjustmentKind) =>
-    sum(r.adjustments.filter((a, i) => a.kind === k && i !== exclude).map((a) => a.amountCents));
-  if (kind === 'discount') return items;
-  if (kind === 'service') return items + of('discount');
-  if (kind === 'tax') return items + of('discount') + of('service');
-  return items;
+  if (kind === 'discount' || kind === 'service' || kind === 'tax') return feeBase(kind, r, exclude);
+  return sum(r.items.map((i) => i.totalCents));
 }
 
-/** After items change, percentage charges follow: discounts, then service, then tax. */
-function withRates(rc: ParsedReceipt): ParsedReceipt {
-  let out = rc;
-  for (const kind of ['discount', 'service', 'tax'] as const) {
-    out = {
-      ...out,
-      adjustments: out.adjustments.map((a, i) => {
-        if (a.kind !== kind || a.ratePercent == null) return a;
-        const amount = Math.round((baseFor(kind, out, i) * a.ratePercent) / 100);
-        return { ...a, amountCents: kind === 'discount' ? -amount : amount };
-      }),
-    };
-  }
-  // A tip entered as a percentage follows the items too (on the subtotal after discounts).
-  out = {
-    ...out,
-    adjustments: out.adjustments.map((a) =>
-      isTip(a) && a.ratePercent != null
-        ? { ...a, amountCents: Math.round((tipBase(out) * a.ratePercent) / 100) }
-        : a,
-    ),
-  };
-  return out;
+/** "service charge and GST" */
+function joinNames(names: string[]): string {
+  return names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** Tips are worked out on the items after discounts, before service charge and tax. */
-function tipBase(r: ParsedReceipt): number {
-  return (
-    sum(r.items.map((i) => i.totalCents)) +
-    sum(r.adjustments.filter((a) => a.kind === 'discount').map((a) => a.amountCents))
-  );
+/** Why the amount being split differs from the receipt's total, in plain words. */
+function differenceReason(r: ParsedReceipt, taxName: string): string {
+  const name = (k: FeeKind) =>
+    k === 'tax'
+      ? taxName
+      : k === 'service'
+        ? 'service charge'
+        : k === 'discount'
+          ? 'the discount'
+          : 'the tip';
+  const inclusive = new Set<FeeKind>(r.inclusive ?? []);
+  const has = (k: FeeKind) => r.adjustments.some((a) => feeKind(a) === k && a.amountCents !== 0);
+  const off = (r.notCounted ?? []).filter((k) => !inclusive.has(k) && has(k));
+  const added = [...inclusive].filter((k) => !(r.notCounted ?? []).includes(k) && has(k));
+  const parts: string[] = [];
+  if (off.length) parts.push(`${joinNames(off.map(name))} ${off.length === 1 ? 'isn’t' : 'aren’t'} counted`);
+  if (added.length)
+    parts.push(
+      `${joinNames(added.map(name))} ${added.length === 1 ? 'is' : 'are'} added though the prices include it`,
+    );
+  return parts.length ? ` because ${parts.join(', and ')}` : '';
 }
 
 export function Check() {
@@ -72,7 +77,8 @@ export function Check() {
   const navigate = useNavigate();
   const [itemEdit, setItemEdit] = useState<number | null>(null);
   const [adjEdit, setAdjEdit] = useState<number | null>(null);
-  const KIND_LABEL = kindLabels(useReceiptTax(draft?.receipt.currency).label);
+  const taxName = useReceiptTax(draft?.receipt.currency).label;
+  const KIND_LABEL = kindLabels(taxName);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [earnOpen, setEarnOpen] = useState(false);
   const [rewardOffer] = useRewardOffer();
@@ -108,13 +114,27 @@ export function Check() {
     else leave();
   }
   const itemsTotal = sum(r.items.map((i) => i.totalCents));
-  const calcTotal = itemsTotal + sum(r.adjustments.map((a) => a.amountCents));
+  // The amount to split: items plus the charges that count.
+  const splitTotal = countedTotal(r);
   const flaggedCount = draft.flagged.length;
   const invalidItems = r.items.filter((i) => !i.name.trim()).length;
-  const totalMismatch = calcTotal !== r.totalCents;
+  const printed = r.printedTotalCents ?? null;
+  // What the receipt's own total should be (every charge except those already in the prices).
+  const expectedPrinted = check.issues.find(
+    (i) => i.code === 'items_vs_total' || i.code === 'subtotal_vs_total',
+  );
 
+  // Every change re-works the percentages and the total to split.
   const setReceipt = (fn: (r: ParsedReceipt) => ParsedReceipt) =>
-    update((d) => ({ ...d, receipt: fn(d.receipt) }));
+    update((d) => ({ ...d, receipt: recalcReceipt(fn(d.receipt)) }));
+  function toggleCounted(k: FeeKind) {
+    setReceipt((rc) => {
+      const off = new Set(rc.notCounted ?? []);
+      if (off.has(k)) off.delete(k);
+      else off.add(k);
+      return { ...rc, notCounted: [...off] };
+    });
+  }
 
   function addItem() {
     if (r.items.length >= LIMITS.maxItems) return;
@@ -328,7 +348,8 @@ export function Check() {
 
         <FeesCard
           receipt={r}
-          onChange={(adjustments) => setReceipt((rc) => withRates({ ...rc, adjustments }))}
+          onToggle={toggleCounted}
+          onChange={(adjustments) => setReceipt((rc) => ({ ...rc, adjustments }))}
           onEditOther={setAdjEdit}
           onAddOther={() => addAdjustment('other')}
         />
@@ -337,50 +358,79 @@ export function Check() {
           <dl className="totals">
             <dt>Items subtotal</dt>
             <dd>{formatMoney(itemsTotal, cur)}</dd>
-            {r.adjustments.map((a, i) => (
-              <div key={i} className="contents">
-                <dt>{a.label || KIND_LABEL[a.kind]}</dt>
-                <dd className={a.amountCents < 0 ? 'good-ink' : ''}>
-                  {a.amountCents < 0 ? '−' : ''}
-                  {formatMoney(Math.abs(a.amountCents), cur)}
-                </dd>
-              </div>
-            ))}
+            {r.adjustments.map((a, i) => {
+              const counted = isCounted(r, a);
+              const k = feeKind(a);
+              const inPrices = !counted && !!k && (r.inclusive ?? []).includes(k as 'service' | 'tax');
+              return (
+                <div key={i} className={`contents${counted ? '' : ' is-off'}`}>
+                  <dt>
+                    {a.label || KIND_LABEL[a.kind]}
+                    {!counted && (
+                      <span className="off-note"> · {inPrices ? 'in the prices' : 'not counted'}</span>
+                    )}
+                  </dt>
+                  <dd className={counted && a.amountCents < 0 ? 'good-ink' : counted ? '' : 'z-muted'}>
+                    {!counted ? (
+                      inPrices && a.amountCents ? (
+                        `(${formatMoney(Math.abs(a.amountCents), cur)})`
+                      ) : (
+                        '—'
+                      )
+                    ) : (
+                      <>
+                        {a.amountCents < 0 ? '−' : ''}
+                        {formatMoney(Math.abs(a.amountCents), cur)}
+                      </>
+                    )}
+                  </dd>
+                </div>
+              );
+            })}
             <hr className="totals-rule" aria-hidden="true" />
-            <dt className="total-dt">Total</dt>
-            <dd className="total-dd z-display total-figure">{formatMoney(r.totalCents, cur)}</dd>
+            <dt className="total-dt">Total to split</dt>
+            <dd className="total-dd z-display total-figure">{formatMoney(splitTotal, cur)}</dd>
           </dl>
-          {!totalMismatch && check.ok ? (
+          {printed == null ? null : !check.ok && expectedPrinted ? (
+            <div className="z-note z-note--warn mismatch">
+              <p>
+                Items and charges on the receipt add up to{' '}
+                <strong>{formatMoney(expectedPrinted.expectedCents, cur)}</strong>, but its total says{' '}
+                <strong>{formatMoney(printed, cur)}</strong>. Check the lines above, or fix the total.
+              </p>
+              <label className="z-field total-fix" htmlFor="total">
+                Total printed on the receipt
+                <MoneyInput
+                  id="total"
+                  cents={printed}
+                  currency={cur}
+                  className="z-input money-input"
+                  onChange={(c) => setReceipt((rc) => ({ ...rc, printedTotalCents: c }))}
+                />
+              </label>
+              <button
+                type="button"
+                className="z-btn z-btn--sm z-btn--quiet"
+                onClick={() =>
+                  setReceipt((rc) => ({ ...rc, printedTotalCents: expectedPrinted.expectedCents }))
+                }
+              >
+                The lines are right
+              </button>
+            </div>
+          ) : splitTotal !== printed ? (
+            <p className="z-note small" role="status">
+              The receipt’s total is <strong>{formatMoney(printed, cur)}</strong>. You’re splitting{' '}
+              <strong>{formatMoney(splitTotal, cur)}</strong>
+              {differenceReason(r, taxName)}.
+            </p>
+          ) : (
             <p className="match good-ink">
               <span className="match-tick" aria-hidden="true">
                 <Icon name="check" size={13} stroke={2.2} />
               </span>
               Matches the total printed on the receipt
             </p>
-          ) : (
-            <div className="z-note z-note--warn mismatch">
-              <p>
-                Items and charges add up to <strong>{formatMoney(calcTotal, cur)}</strong>, but the total says{' '}
-                <strong>{formatMoney(r.totalCents, cur)}</strong>. Check the lines above, or fix the total.
-              </p>
-              <label className="z-field total-fix" htmlFor="total">
-                Total printed on the receipt
-                <MoneyInput
-                  id="total"
-                  cents={r.totalCents}
-                  currency={cur}
-                  className="z-input money-input"
-                  onChange={(c) => setReceipt((rc) => ({ ...rc, totalCents: c }))}
-                />
-              </label>
-              <button
-                type="button"
-                className="z-btn z-btn--sm z-btn--quiet"
-                onClick={() => setReceipt((rc) => ({ ...rc, totalCents: calcTotal }))}
-              >
-                Use {formatMoney(calcTotal, cur)}
-              </button>
-            </div>
           )}
         </section>
       </main>
@@ -390,9 +440,9 @@ export function Check() {
         <button
           type="button"
           className="z-btn z-btn--block z-btn--lg"
-          disabled={invalidItems > 0 || r.totalCents <= 0}
+          disabled={invalidItems > 0 || splitTotal <= 0}
           onClick={() => {
-            update((d) => ({ ...d, flagged: [] }));
+            update((d) => ({ ...d, flagged: [], receipt: recalcReceipt(d.receipt) }));
             navigate('/split');
           }}
         >
@@ -409,7 +459,10 @@ export function Check() {
           const i = itemEdit!;
           update((d) => ({
             ...d,
-            receipt: withRates({ ...d.receipt, items: d.receipt.items.map((x, j) => (j === i ? item : x)) }),
+            receipt: recalcReceipt({
+              ...d.receipt,
+              items: d.receipt.items.map((x, j) => (j === i ? item : x)),
+            }),
             flagged: d.flagged.filter((f) => f !== i),
           }));
           setItemEdit(null);
@@ -420,7 +473,7 @@ export function Check() {
                 const i = itemEdit!;
                 update((d) => ({
                   ...d,
-                  receipt: withRates({ ...d.receipt, items: d.receipt.items.filter((_, j) => j !== i) }),
+                  receipt: recalcReceipt({ ...d.receipt, items: d.receipt.items.filter((_, j) => j !== i) }),
                   allocations: d.allocations.filter((_, j) => j !== i),
                   flagged: d.flagged.filter((f) => f !== i).map((f) => (f > i ? f - 1 : f)),
                 }));
@@ -715,7 +768,6 @@ function AdjustmentForm({
   );
 }
 
-const isTip = (a: Adjustment) => a.kind === 'other' && /tip/i.test(a.label);
 const stripRate = (label: string) => label.replace(/\s*\d+(\.\d+)?\s*%$/, '').trim();
 function discountLabel(a: Adjustment | null): string {
   const base = a ? stripRate(a.label) : '';
@@ -724,33 +776,43 @@ function discountLabel(a: Adjustment | null): string {
 }
 
 /**
- * Discounts, service charge, tax and tip edited in place, as in the mockup.
- * Each standard row binds to the first charge of its kind (created when a
- * value is entered, removed when cleared). Anything else on the receipt
- * (rounding, extra charges) is listed below with its own editor.
+ * Discounts, service charge, tax and tip, edited in place. Each row binds to
+ * the first charge of its kind (created when a value is entered, removed when
+ * cleared), takes a percentage or an amount, and has a switch: off means it's
+ * shown but not added (already in the prices, or left out on purpose). Anything
+ * else on the receipt (rounding, extra charges) is listed below with its own editor.
  */
 function FeesCard({
   receipt: r,
   onChange,
+  onToggle,
   onEditOther,
   onAddOther,
 }: {
   receipt: ParsedReceipt;
   onChange: (a: Adjustment[]) => void;
+  onToggle: (k: FeeKind) => void;
   onEditOther: (i: number) => void;
   onAddOther: () => void;
 }) {
   const cur = r.currency;
   const taxLabel = useReceiptTax(cur).label;
-  const find = (pred: (a: Adjustment) => boolean) => r.adjustments.findIndex(pred);
-  const idx = {
-    discount: find((a) => a.kind === 'discount'),
-    service: find((a) => a.kind === 'service'),
-    tax: find((a) => a.kind === 'tax'),
-    tip: find(isTip),
+  const find = (k: FeeKind) => r.adjustments.findIndex((a) => feeKind(a) === k);
+  const idx: Record<FeeKind, number> = {
+    discount: find('discount'),
+    service: find('service'),
+    tax: find('tax'),
+    tip: find('tip'),
   };
   const standard = new Set(Object.values(idx).filter((i) => i >= 0));
   const others = r.adjustments.map((a, i) => ({ a, i })).filter(({ i }) => !standard.has(i));
+  const adj = (k: FeeKind) => (idx[k] >= 0 ? r.adjustments[idx[k]]! : null);
+  const [mode, setMode] = useState<Record<FeeKind, 'pct' | 'amt'>>(() => ({
+    discount: adj('discount') && adj('discount')!.ratePercent == null ? 'amt' : 'pct',
+    service: adj('service') && adj('service')!.ratePercent == null ? 'amt' : 'pct',
+    tax: adj('tax') && adj('tax')!.ratePercent == null ? 'amt' : 'pct',
+    tip: adj('tip') && adj('tip')!.ratePercent == null ? 'amt' : 'pct',
+  }));
 
   /** Replace, add or remove the charge at `i` (−1 = not on the receipt yet). */
   function put(i: number, next: Adjustment | null) {
@@ -760,7 +822,7 @@ function FeesCard({
       if (next) list.push(next);
     } else if (next) list[i] = next;
     else list.splice(i, 1);
-    // Keep a sensible order: discounts, service, tax, then the rest.
+    // Keep a sensible order: discounts, service, tax, then the rest, tip last.
     const rank = (a: Adjustment) =>
       a.kind === 'discount' ? 0 : a.kind === 'service' ? 1 : a.kind === 'tax' ? 2 : isTip(a) ? 4 : 3;
     onChange(
@@ -771,169 +833,135 @@ function FeesCard({
     );
   }
 
-  function setRate(kind: 'discount' | 'service' | 'tax', i: number, text: string) {
+  const name = (k: FeeKind) =>
+    k === 'discount' ? 'Discount' : k === 'service' ? 'Service charge' : k === 'tax' ? taxLabel : 'Tip';
+
+  function setRate(k: FeeKind, text: string) {
+    const i = idx[k];
     const clean = text.replace(/[^\d.]/g, '').slice(0, 6);
     if (clean === '' || Number(clean) === 0) return put(i, null);
     const rate = Math.min(100, Number(clean));
     if (!Number.isFinite(rate)) return;
-    const base = baseFor(kind, r, i);
-    const amount = Math.round((base * rate) / 100);
-    const fallback = kind === 'discount' ? 'Discount' : kind === 'service' ? 'Service charge' : taxLabel;
+    const amount = Math.round((feeBase(k, r, i) * rate) / 100);
     const prev = i >= 0 ? stripRate(r.adjustments[i]!.label) : '';
     put(i, {
-      kind,
-      label: `${prev || fallback} ${rate}%`,
+      kind: k === 'tip' ? 'other' : k,
+      label: `${(k === 'tip' ? 'Tip' : prev) || name(k)} ${rate}%`,
       ratePercent: rate,
-      amountCents: kind === 'discount' ? -amount : amount,
+      amountCents: k === 'discount' ? -amount : amount,
     });
   }
-
-  const disc = (idx.discount >= 0 ? r.adjustments[idx.discount] : null) ?? null;
-  const tip = (idx.tip >= 0 ? r.adjustments[idx.tip] : null) ?? null;
-  const [tipMode, setTipMode] = useState<'pct' | 'amt'>(tip && tip.ratePercent == null ? 'amt' : 'pct');
-  function setTipRate(text: string) {
-    const clean = text.replace(/[^\d.]/g, '').slice(0, 6);
-    if (clean === '' || Number(clean) === 0) return put(idx.tip, null);
-    const rate = Math.min(100, Number(clean));
-    if (!Number.isFinite(rate)) return;
-    put(idx.tip, {
-      kind: 'other',
-      label: `Tip ${rate}%`,
-      ratePercent: rate,
-      amountCents: Math.round((tipBase(r) * rate) / 100),
+  function setAmount(k: FeeKind, cents: number) {
+    const i = idx[k];
+    const c = Math.abs(cents);
+    if (c === 0) return put(i, null);
+    const prev = i >= 0 ? stripRate(r.adjustments[i]!.label) : '';
+    put(i, {
+      kind: k === 'tip' ? 'other' : k,
+      label: (k === 'tip' ? 'Tip' : prev) || name(k),
+      ratePercent: null,
+      amountCents: k === 'discount' ? -c : c,
     });
   }
-  const tipRateText = (() => {
-    if (!tip) return '';
-    if (tip.ratePercent != null) return String(tip.ratePercent);
-    const base = tipBase(r);
-    if (!base || !tip.amountCents) return '';
-    return String(Math.round((tip.amountCents / base) * 10000) / 100);
-  })();
-  const [discMode, setDiscMode] = useState<'pct' | 'amt'>(disc && disc.ratePercent == null ? 'amt' : 'pct');
-  // A charge printed as an amount only still fills its field: the percentage is worked out from what it applies to.
-  const rateText = (i: number) => {
-    const a = i >= 0 ? r.adjustments[i] : null;
+  // A charge printed as an amount only still fills the % field: worked out from what it applies to.
+  const rateText = (k: FeeKind) => {
+    const a = adj(k);
     if (!a) return '';
     if (a.ratePercent != null) return String(a.ratePercent);
-    const base = baseFor(a.kind, r, i);
+    const base = feeBase(k, r, idx[k]);
     if (!base || !a.amountCents) return '';
     const pct = (Math.abs(a.amountCents) / base) * 100;
     const snapped = Math.abs(pct - Math.round(pct)) < 0.05 ? Math.round(pct) : Math.round(pct * 100) / 100;
     return String(snapped);
   };
-  const amountNote = (i: number, fallback: string) => {
-    const a = i >= 0 ? r.adjustments[i] : null;
-    return a ? `${formatMoney(Math.abs(a.amountCents), cur)} on the receipt` : fallback;
+  const hint: Record<FeeKind, string> = {
+    discount: 'Off the items',
+    service: 'After discounts',
+    tax: 'On items + service charge',
+    tip: 'On the items, after discounts',
+  };
+  const sub = (k: FeeKind) => {
+    const a = adj(k);
+    const off = (r.notCounted ?? []).includes(k);
+    const amt = a ? formatMoney(Math.abs(a.amountCents), cur) : null;
+    if (off) {
+      const inPrices = (r.inclusive ?? []).includes(k as 'service' | 'tax');
+      if (inPrices)
+        return a?.amountCents ? `Included in prices · ${amt} of them` : 'Included in prices · not added';
+      return a?.amountCents ? `Not counted · ${amt} on the receipt` : 'Not counted';
+    }
+    if (!a || !a.amountCents) return hint[k];
+    if (k === 'discount') return `−${amt} off the items`;
+    return `${amt} on ${formatMoney(feeBase(k, r, idx[k]), cur)}`;
+  };
+
+  const row = (k: FeeKind, title: string) => {
+    const id = `fee-${k}`;
+    const off = (r.notCounted ?? []).includes(k);
+    const a = adj(k);
+    return (
+      <div className={`fee-row${off ? ' is-off' : ''}`} key={k}>
+        <label htmlFor={id} className="fee-label">
+          <strong>{title}</strong>
+          <span>{sub(k)}</span>
+        </label>
+        <div className="mini-seg" role="group" aria-label={`${title} as`}>
+          <button
+            type="button"
+            aria-pressed={mode[k] === 'pct'}
+            disabled={off}
+            onClick={() => setMode((m) => ({ ...m, [k]: 'pct' }))}
+          >
+            %
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode[k] === 'amt'}
+            disabled={off}
+            onClick={() => setMode((m) => ({ ...m, [k]: 'amt' }))}
+          >
+            {currencySymbol(cur)}
+          </button>
+        </div>
+        {mode[k] === 'pct' ? (
+          <RateInput id={id} value={rateText(k)} onChange={(t) => setRate(k, t)} disabled={off} />
+        ) : (
+          <MoneyInput
+            id={id}
+            cents={Math.abs(a?.amountCents ?? 0)}
+            currency={cur}
+            className="z-input fee-field"
+            disabled={off}
+            onChange={(c) => setAmount(k, c)}
+          />
+        )}
+        <button
+          type="button"
+          role="switch"
+          className="z-switch fee-switch"
+          aria-checked={!off}
+          aria-label={`Count ${k === 'tax' ? taxLabel : title.toLowerCase()}`}
+          onClick={() => onToggle(k)}
+        />
+      </div>
+    );
   };
 
   return (
     <section className="z-card fees-card" aria-labelledby="fees-head">
       <h2 id="fees-head" className="card-title">
-        Discounts, service charge and tax
+        Discount, service charge, {taxLabel} and tip
       </h2>
-      <div className="fees-grid">
-        <label htmlFor="fee-disc">
-          {discountLabel(disc)}
-          <span>Before service charge</span>
-        </label>
-        <div className="fee-input">
-          <div className="mini-seg" role="group" aria-label="Discount as">
-            <button type="button" aria-pressed={discMode === 'pct'} onClick={() => setDiscMode('pct')}>
-              %
-            </button>
-            <button type="button" aria-pressed={discMode === 'amt'} onClick={() => setDiscMode('amt')}>
-              {currencySymbol(cur)}
-            </button>
-          </div>
-          {discMode === 'pct' ? (
-            <RateInput
-              id="fee-disc"
-              value={rateText(idx.discount)}
-              onChange={(t) => setRate('discount', idx.discount, t)}
-            />
-          ) : (
-            <MoneyInput
-              id="fee-disc"
-              cents={Math.abs(disc?.amountCents ?? 0)}
-              currency={cur}
-              className="z-input fee-field"
-              onChange={(c) =>
-                put(
-                  idx.discount,
-                  c === 0
-                    ? null
-                    : {
-                        kind: 'discount',
-                        label: (disc && stripRate(disc.label)) || 'Discount',
-                        ratePercent: null,
-                        amountCents: -Math.abs(c),
-                      },
-                )
-              }
-            />
-          )}
-        </div>
-
-        <label htmlFor="fee-svc">
-          Service charge
-          {idx.service >= 0 && <span>{amountNote(idx.service, '')}</span>}
-        </label>
-        <div className="fee-input">
-          <RateInput
-            id="fee-svc"
-            value={rateText(idx.service)}
-            onChange={(t) => setRate('service', idx.service, t)}
-          />
-          <span className="unit">%</span>
-        </div>
-
-        <label htmlFor="fee-gst">
-          {taxLabel}
-          <span>{amountNote(idx.tax, 'On subtotal + service charge')}</span>
-        </label>
-        <div className="fee-input">
-          <RateInput id="fee-gst" value={rateText(idx.tax)} onChange={(t) => setRate('tax', idx.tax, t)} />
-          <span className="unit">%</span>
-        </div>
-
-        <label htmlFor="fee-tip">
-          Tip
-          <span>
-            {tipMode === 'pct'
-              ? tip
-                ? `${formatMoney(tip.amountCents, cur)} on ${formatMoney(tipBase(r), cur)}`
-                : 'On the items, after discounts'
-              : 'Shared like the items'}
-          </span>
-        </label>
-        <div className="fee-input">
-          <div className="mini-seg" role="group" aria-label="Tip as">
-            <button type="button" aria-pressed={tipMode === 'pct'} onClick={() => setTipMode('pct')}>
-              %
-            </button>
-            <button type="button" aria-pressed={tipMode === 'amt'} onClick={() => setTipMode('amt')}>
-              {currencySymbol(cur)}
-            </button>
-          </div>
-          {tipMode === 'pct' ? (
-            <RateInput id="fee-tip" value={tipRateText} onChange={setTipRate} />
-          ) : (
-            <MoneyInput
-              id="fee-tip"
-              cents={tip?.amountCents ?? 0}
-              currency={cur}
-              className="z-input fee-field"
-              onChange={(c) =>
-                put(
-                  idx.tip,
-                  c <= 0 ? null : { kind: 'other', label: 'Tip', ratePercent: null, amountCents: c },
-                )
-              }
-            />
-          )}
-        </div>
+      <div className="fee-rows">
+        {row('discount', discountLabel(adj('discount')))}
+        {row('service', 'Service charge')}
+        {row('tax', taxLabel)}
+        {row('tip', 'Tip')}
       </div>
+      <p className="z-muted tiny fee-order">
+        Discount comes off the items, service charge goes on after it, {taxLabel} on both, and the tip on the
+        items after the discount. Switch one off and it’s not added, nor counted in what comes after it.
+      </p>
 
       {others.length > 0 && (
         <ul className="plain-list item-rows other-fees">
@@ -963,7 +991,17 @@ function FeesCard({
 }
 
 /** Percentage field that keeps what is typed (e.g. "9." while typing "9.5"). */
-function RateInput({ id, value, onChange }: { id: string; value: string; onChange: (t: string) => void }) {
+function RateInput({
+  id,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  id: string;
+  value: string;
+  onChange: (t: string) => void;
+  disabled?: boolean;
+}) {
   const [text, setText] = useState(value);
   const [focused, setFocused] = useState(false);
   const shown = focused ? text : value;
@@ -974,6 +1012,7 @@ function RateInput({ id, value, onChange }: { id: string; value: string; onChang
       inputMode="decimal"
       autoComplete="off"
       placeholder="0"
+      disabled={disabled}
       value={shown}
       onFocus={(e) => {
         setFocused(true);

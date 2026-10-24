@@ -288,6 +288,8 @@ function AddPersonSheet({
   const [error, setError] = useState<string | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
 
+  const [removing, setRemoving] = useState<Friend | null>(null);
+
   useEffect(() => {
     if (open) {
       setName('');
@@ -295,8 +297,26 @@ function AddPersonSheet({
       setEmail('');
       setPicked(new Set());
       setError(null);
+      // Fresh every time: a friend who changed their username or photo shows the new one.
+      setFriends(null);
     }
   }, [open]);
+
+  async function removeFriend(f: Friend) {
+    setRemoving(null);
+    setFriends((list) => (list ? list.filter((x) => x.id !== f.id) : list));
+    setPicked((cur) => {
+      const next = new Set(cur);
+      next.delete(f.id);
+      return next;
+    });
+    try {
+      await api.del(`/v1/friends/${f.id}`);
+    } catch {
+      setError(`Couldn’t remove ${f.name}. Please try again.`);
+      setFriends(null);
+    }
+  }
 
   useEffect(() => {
     if (!open || !signedIn || tab !== 'friend' || friends) return;
@@ -542,7 +562,7 @@ function AddPersonSheet({
                 {shown.map((f, k) => {
                   const on = picked.has(f.id);
                   return (
-                    <li key={f.id}>
+                    <li key={f.id} className="friend-item">
                       <button
                         type="button"
                         role="checkbox"
@@ -570,6 +590,14 @@ function AddPersonSheet({
                         <span className="check-box" aria-hidden="true">
                           {on && <Icon name="check" size={16} stroke={2.4} />}
                         </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="z-icon-btn friend-remove"
+                        aria-label={`Remove ${f.name} from your friends`}
+                        onClick={() => setRemoving(f)}
+                      >
+                        <Icon name="trash" size={18} />
                       </button>
                     </li>
                   );
@@ -603,6 +631,32 @@ function AddPersonSheet({
           </form>
         )}
       </div>
+      <Sheet
+        open={!!removing}
+        onClose={() => setRemoving(null)}
+        title={`Remove ${removing?.name ?? ''} from your friends?`}
+      >
+        <p>
+          They won’t show up under Friends any more. Bills you already share stay as they are, and you can
+          still add them by username.
+        </p>
+        <div className="btn-pair">
+          <button
+            type="button"
+            className="z-btn z-btn--soft z-btn--lg z-btn--block"
+            onClick={() => setRemoving(null)}
+          >
+            Keep
+          </button>
+          <button
+            type="button"
+            className="z-btn z-btn--danger z-btn--lg z-btn--block"
+            onClick={() => removing && void removeFriend(removing)}
+          >
+            Remove
+          </button>
+        </div>
+      </Sheet>
     </Sheet>
   );
 }
@@ -733,7 +787,9 @@ function PersonSheet({
 }) {
   const person = index != null ? draft.people[index] : undefined;
   const [name, setName] = useState('');
+  const [confirmRemove, setConfirmRemove] = useState(false);
   useEffect(() => setName(person?.name ?? ''), [person?.name, index]);
+  useEffect(() => setConfirmRemove(false), [index]);
   if (index == null || !person)
     return (
       <Sheet open={false} onClose={onClose} title="Person">
@@ -824,18 +880,38 @@ function PersonSheet({
           </button>
         )}
         <button className="z-btn z-btn--block">Done</button>
-        {!person.isOwner && !person.linked && (
-          <button
-            type="button"
-            className="z-btn z-btn--block z-btn--ghost"
-            onClick={() => {
-              onChange((d) => removePerson(d, i));
-              onClose();
-            }}
-          >
-            <Icon name="trash" size={18} /> Remove from bill
-          </button>
-        )}
+        {!person.isOwner &&
+          (confirmRemove ? (
+            <div className="z-note remove-confirm" role="alert">
+              <p>
+                Remove {person.name} from this bill? Their items go back to unassigned
+                {person.linked ? ', and the bill leaves their History when you save' : ''}.
+              </p>
+              <div className="btn-pair">
+                <button type="button" className="z-btn z-btn--soft" onClick={() => setConfirmRemove(false)}>
+                  Keep
+                </button>
+                <button
+                  type="button"
+                  className="z-btn z-btn--danger"
+                  onClick={() => {
+                    onChange((d) => removePerson(d, i));
+                    onClose();
+                  }}
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="z-btn z-btn--block z-btn--ghost"
+              onClick={() => setConfirmRemove(true)}
+            >
+              <Icon name="trash" size={18} /> Remove from bill
+            </button>
+          ))}
       </form>
     </Sheet>
   );

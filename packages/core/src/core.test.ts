@@ -167,13 +167,107 @@ describe('tax lines on receipts', () => {
     for (const l of ['GST 9%', 'SST 6%', 'VAT', 'TAX', 'Sales tax', 'Service Tax', 'PPN 11%', 'IVA'])
       expect(isTaxLabel(l)).toBe(true);
   });
-  it('drops "GST included" lines so tax is not charged twice', async () => {
+  it('keeps "GST included" lines as included, so tax is shown and not charged twice', async () => {
     const { parseModelReceipt } = await import('./parse');
+    const { countedTotal } = await import('./fees');
     const r = parseModelReceipt({
       items: [{ name: 'Kopi', qty: 2, total: '4.40' }],
       adjustments: [{ kind: 'tax', label: 'GST 9% incl.', amount: '0.36' }],
       total: '4.40',
     });
-    expect(r.ok && r.receipt.adjustments).toEqual([]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.receipt.adjustments).toEqual([
+      { kind: 'tax', label: 'GST 9% incl.', amountCents: 36, ratePercent: 9 },
+    ]);
+    expect(r.receipt.inclusive).toEqual(['tax']);
+    expect(r.receipt.notCounted).toEqual(['tax']);
+    expect(countedTotal(r.receipt)).toBe(440);
+  });
+
+  it('moves service charge, discounts, tips and rounding listed as items into the charges', async () => {
+    const { parseModelReceipt } = await import('./parse');
+    const r = parseModelReceipt({
+      items: [
+        { name: 'Laksa', qty: 1, total: '18.00' },
+        { name: 'Member discount', qty: 1, total: '-1.80' },
+        { name: 'SVC CHG 10%', qty: 1, total: '1.62' },
+        { name: 'GST 9%', qty: 1, total: '1.60' },
+        { name: 'Gratuity', qty: 1, total: '2.00' },
+        { name: 'Rounding', qty: 1, total: '-0.02' },
+      ],
+      total: '21.40',
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.receipt.items.map((i) => i.name)).toEqual(['Laksa']);
+    expect(r.receipt.adjustments.map((a) => [a.kind, a.amountCents, a.ratePercent ?? null])).toEqual([
+      ['discount', -180, null],
+      ['service', 162, 10],
+      ['tax', 160, 9],
+      ['other', 200, null],
+      ['rounding', -2, null],
+    ]);
+    expect(r.receipt.adjustments[3]!.label).toMatch(/tip/i);
+    expect(r.receipt.inclusive).toBeUndefined();
+  });
+
+  it('takes "prices include GST and service" from the reader', async () => {
+    const { parseModelReceipt } = await import('./parse');
+    const r = parseModelReceipt({
+      items: [{ name: 'Set lunch', qty: 1, total: '12.90' }],
+      total: '12.90',
+      included: ['tax', 'service'],
+    });
+    expect(r.ok && r.receipt.notCounted).toEqual(['tax', 'service']);
+  });
+});
+
+describe('charges: order, switches and totals', () => {
+  const base = {
+    items: [{ name: 'Food', qty: 1, totalCents: 12000 }],
+    adjustments: [
+      { kind: 'discount' as const, label: 'Member 10%', ratePercent: 10, amountCents: 0 },
+      { kind: 'service' as const, label: 'Service charge 10%', ratePercent: 10, amountCents: 0 },
+      { kind: 'tax' as const, label: 'GST 9%', ratePercent: 9, amountCents: 0 },
+    ],
+    totalCents: 0,
+  };
+
+  it('works out discount, then service charge, then GST on both', async () => {
+    const { recalcReceipt } = await import('./fees');
+    const r = recalcReceipt(base);
+    expect(r.adjustments.map((a) => a.amountCents)).toEqual([-1200, 1080, 1069]);
+    expect(r.totalCents).toBe(12949);
+  });
+
+  it('leaves a switched-off charge out of the total and out of what comes after it', async () => {
+    const { recalcReceipt, offKinds } = await import('./fees');
+    const noGst = recalcReceipt({ ...base, notCounted: ['tax' as const] });
+    expect(noGst.totalCents).toBe(10800 + 1080);
+    expect(offKinds(noGst)).toEqual([]); // GST has no amount yet when it was never counted
+    const noService = recalcReceipt({ ...base, notCounted: ['service' as const] });
+    // GST on items after discount only: 9% of 108.00
+    expect(noService.adjustments[2]!.amountCents).toBe(972);
+    expect(noService.totalCents).toBe(10800 + 972);
+    const noDiscount = recalcReceipt({ ...base, notCounted: ['discount' as const] });
+    expect(noDiscount.adjustments[1]!.amountCents).toBe(1200);
+    expect(noDiscount.totalCents).toBe(12000 + 1200 + 1188);
+  });
+
+  it('tips go on the items after discount, and saved bills keep the switches', async () => {
+    const { recalcReceipt, withCountedFlags, notCountedFrom } = await import('./fees');
+    const r = recalcReceipt({
+      ...base,
+      adjustments: [
+        ...base.adjustments,
+        { kind: 'other' as const, label: 'Tip 10%', ratePercent: 10, amountCents: 0 },
+      ],
+      notCounted: ['tax' as const],
+    });
+    expect(r.adjustments[3]!.amountCents).toBe(1080);
+    const saved = withCountedFlags(r);
+    expect(saved.map((a) => a.counted)).toEqual([undefined, undefined, false, undefined]);
+    expect(notCountedFrom(saved)).toEqual(['tax']);
   });
 });

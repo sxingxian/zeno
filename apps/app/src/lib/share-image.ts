@@ -298,7 +298,7 @@ function paper(
     // Name and pill
     const nameX = dotX + dotR + 14 * s;
     ctx.font = `600 ${(story ? 36 : 32) * s}px ${SANS}`;
-    const pill = isPayer && !story ? 'PAID THE BILL' : !isPayer && share.person.paid ? 'SETTLED' : null;
+    const pill = isPayer ? 'PAID THE BILL' : share.person.paid ? 'SETTLED' : null;
     ctx.font = `600 ${18 * s}px ${SANS}`;
     const pillW = pill ? ctx.measureText(pill).width + 24 * s : 0;
     ctx.font = `600 ${(story ? 36 : 32) * s}px ${SANS}`;
@@ -377,12 +377,7 @@ function paper(
     put(`${formatMoney(input.totalCents, cur)} on the receipt`, right - 18 * s, y, 'right');
   }
 
-  // Who paid
-  y += (story ? 22 : 18) * s + 30 * s;
-  ctx.font = `400 ${(story ? 24 : 22) * s}px ${SANS}`;
-  ctx.fillStyle = SHARE_IMAGE.muted;
-  put(fit(ctx, settleLine(input, story), inner), x + width / 2, y, 'center');
-  y += (story ? 40 : 34) * s;
+  y += (story ? 22 : 18) * s;
   return y - top;
 }
 

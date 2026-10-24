@@ -1,4 +1,5 @@
 import { formatMoney, sum } from './money';
+import { feeKind } from './fees';
 import type { ParsedReceipt } from './receipt';
 
 export type ArithmeticIssueCode =
@@ -29,8 +30,16 @@ export function checkArithmetic(r: ParsedReceipt): ArithmeticResult {
   const issues: ArithmeticIssue[] = [];
   const cur = r.currency;
   const itemsTotal = sum(r.items.map((i) => i.totalCents));
-  const adjTotal = sum(r.adjustments.map((a) => a.amountCents));
+  // The receipt's own total adds every charge except those already in the prices,
+  // whatever has been switched off since: this checks the reading, not the choices.
+  const inclusive = new Set(r.inclusive ?? []);
+  const added = r.adjustments.filter((a) => {
+    const k = feeKind(a);
+    return !(k && (k === 'service' || k === 'tax') && inclusive.has(k));
+  });
+  const adjTotal = sum(added.map((a) => a.amountCents));
   const tolerance = Math.max(1, r.adjustments.length);
+  const printed = r.printedTotalCents ?? r.totalCents;
 
   r.items.forEach((item, idx) => {
     if (item.unitPriceCents != null && item.qty > 1) {
@@ -57,22 +66,22 @@ export function checkArithmetic(r: ParsedReceipt): ArithmeticResult {
       });
     }
     const expectedTotal = r.subtotalCents + adjTotal;
-    if (Math.abs(expectedTotal - r.totalCents) > tolerance) {
+    if (Math.abs(expectedTotal - printed) > tolerance) {
       issues.push({
         code: 'subtotal_vs_total',
         expectedCents: expectedTotal,
-        actualCents: r.totalCents,
-        message: `Subtotal plus charges is ${formatMoney(expectedTotal, cur)}, but the total says ${formatMoney(r.totalCents, cur)}.`,
+        actualCents: printed,
+        message: `Subtotal plus charges is ${formatMoney(expectedTotal, cur)}, but the total says ${formatMoney(printed, cur)}.`,
       });
     }
   } else {
     const expectedTotal = itemsTotal + adjTotal;
-    if (Math.abs(expectedTotal - r.totalCents) > tolerance) {
+    if (Math.abs(expectedTotal - printed) > tolerance) {
       issues.push({
         code: 'items_vs_total',
         expectedCents: expectedTotal,
-        actualCents: r.totalCents,
-        message: `Items plus charges is ${formatMoney(expectedTotal, cur)}, but the total says ${formatMoney(r.totalCents, cur)}.`,
+        actualCents: printed,
+        message: `Items plus charges is ${formatMoney(expectedTotal, cur)}, but the total says ${formatMoney(printed, cur)}.`,
       });
     }
   }
