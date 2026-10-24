@@ -370,9 +370,7 @@ export function Check() {
                 <div key={i} className={`contents${counted ? '' : ' is-off'}`}>
                   <dt>
                     {a.label || KIND_LABEL[a.kind]}
-                    {!counted && (
-                      <span className="off-note"> · {inPrices ? 'in the prices' : 'not counted'}</span>
-                    )}
+                    {!counted && <span className="off-note"> · {inPrices ? 'included' : 'not counted'}</span>}
                   </dt>
                   <dd className={counted && a.amountCents < 0 ? 'good-ink' : counted ? '' : 'z-muted'}>
                     {!counted ? (

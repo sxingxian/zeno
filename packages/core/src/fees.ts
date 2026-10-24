@@ -89,13 +89,38 @@ export function offKinds(r: Receipt): FeeKind[] {
   );
 }
 
-/** Adjustments as saved: each carries whether it counted. */
+/** Adjustments as saved: each carries whether it counted, and if not, whether it was in the prices. */
 export function withCountedFlags(r: Receipt): Adjustment[] {
   return r.adjustments.map((a) => {
     const counted = isCounted(r, a);
-    const { counted: _drop, ...rest } = a;
-    return counted ? rest : { ...rest, counted: false };
+    const { counted: _drop, inPrices: _drop2, ...rest } = a;
+    if (counted) return rest;
+    const k = feeKind(a);
+    const inPrices = (k === 'service' || k === 'tax') && (r.inclusive ?? []).includes(k);
+    return { ...rest, counted: false, inPrices };
   });
+}
+
+/**
+ * A saved charge that isn't counted because it's already in the prices.
+ * Bills saved before `inPrices` existed: service charge and tax were only
+ * ever off by default when the receipt said they were included.
+ */
+export function savedInPrices(a: Pick<Adjustment, 'kind' | 'label' | 'counted' | 'inPrices'>): boolean {
+  if (a.counted !== false) return false;
+  if (a.inPrices !== undefined) return a.inPrices;
+  const k = feeKind(a);
+  return k === 'service' || k === 'tax';
+}
+
+/** Switches back from saved adjustments: which charges were in the prices. */
+export function inclusiveFrom(adjustments: Adjustment[]): ('service' | 'tax')[] {
+  const out = new Set<'service' | 'tax'>();
+  for (const a of adjustments) {
+    const k = feeKind(a);
+    if ((k === 'service' || k === 'tax') && savedInPrices(a)) out.add(k);
+  }
+  return [...out];
 }
 
 /** Switches back from saved adjustments (a saved bill being edited). */

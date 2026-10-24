@@ -46,6 +46,11 @@ export const AdjustmentSchema = z.object({
    * switched off on the Check screen). Absent = counted.
    */
   counted: z.boolean().optional(),
+  /**
+   * Not counted because it's already in the prices ("incl. GST"), as opposed
+   * to switched off. Set on saved bills only; absent on older ones.
+   */
+  inPrices: z.boolean().optional(),
 });
 export type Adjustment = z.infer<typeof AdjustmentSchema>;
 

@@ -120,6 +120,7 @@ export interface BillDetail {
       ratePercent?: number | null;
       amountCents: number;
       counted?: boolean;
+      inPrices?: boolean;
     }[];
     category: string | null;
     split_mode: 'items' | 'even';

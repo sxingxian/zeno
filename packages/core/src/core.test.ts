@@ -270,4 +270,24 @@ describe('charges: order, switches and totals', () => {
     expect(saved.map((a) => a.counted)).toEqual([undefined, undefined, false, undefined]);
     expect(notCountedFrom(saved)).toEqual(['tax']);
   });
+
+  it('saved bills tell "included in the prices" apart from "switched off"', async () => {
+    const { recalcReceipt, withCountedFlags, savedInPrices, inclusiveFrom } = await import('./fees');
+    const included = withCountedFlags(
+      recalcReceipt({ ...base, inclusive: ['tax' as const], notCounted: ['tax' as const] }),
+    );
+    expect(included[2]).toMatchObject({ counted: false, inPrices: true });
+    expect(savedInPrices(included[2]!)).toBe(true);
+    expect(inclusiveFrom(included)).toEqual(['tax']);
+
+    const switchedOff = withCountedFlags(recalcReceipt({ ...base, notCounted: ['tax' as const] }));
+    expect(switchedOff[2]).toMatchObject({ counted: false, inPrices: false });
+    expect(savedInPrices(switchedOff[2]!)).toBe(false);
+    expect(inclusiveFrom(switchedOff)).toEqual([]);
+
+    // Older bills have no flag: tax or service that wasn't counted was in the prices.
+    expect(savedInPrices({ kind: 'tax', label: 'GST', counted: false })).toBe(true);
+    expect(savedInPrices({ kind: 'discount', label: 'Member', counted: false })).toBe(false);
+    expect(savedInPrices({ kind: 'tax', label: 'GST' })).toBe(false);
+  });
 });

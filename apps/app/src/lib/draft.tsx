@@ -4,6 +4,7 @@ import {
   convertShares,
   formatAmount,
   minorUnits,
+  inclusiveFrom,
   notCountedFrom,
   recalcReceipt,
   splitByItems,
@@ -49,6 +50,17 @@ export interface Draft {
 }
 
 const KEY = 'zeno-draft';
+
+/** Saved charges as the fee helpers read them (switches and "in the prices" kept). */
+function savedAdjustments(list: BillDetail['bill']['adjustments']): ParsedReceipt['adjustments'] {
+  return list.map((a) => ({
+    kind: a.kind as ParsedReceipt['adjustments'][number]['kind'],
+    label: a.label,
+    amountCents: Number(a.amountCents),
+    ...(a.counted === false ? { counted: false } : {}),
+    ...(a.inPrices !== undefined ? { inPrices: a.inPrices } : {}),
+  }));
+}
 
 export function emptyReceipt(): ParsedReceipt {
   return {
@@ -182,16 +194,11 @@ export function fromBillDetail(b: BillDetail): Draft {
         ratePercent: a.ratePercent ?? null,
         amountCents: Number(a.amountCents),
         ...(a.counted === false ? { counted: false } : {}),
+        ...(a.inPrices !== undefined ? { inPrices: a.inPrices } : {}),
       })),
       totalCents: Number(b.bill.total_cents),
-      notCounted: notCountedFrom(
-        b.bill.adjustments.map((a) => ({
-          kind: a.kind as ParsedReceipt['adjustments'][number]['kind'],
-          label: a.label,
-          amountCents: Number(a.amountCents),
-          ...(a.counted === false ? { counted: false } : {}),
-        })),
-      ),
+      notCounted: notCountedFrom(savedAdjustments(b.bill.adjustments)),
+      inclusive: inclusiveFrom(savedAdjustments(b.bill.adjustments)),
     },
     flagged: [],
     people: b.participants.map((p) => ({
