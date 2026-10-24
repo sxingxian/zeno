@@ -3,7 +3,7 @@ import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
-import { Avatar, ErrorNote, FlowHeader, VerifiedTick } from '../components/ui';
+import { Avatar, ErrorNote, FlowHeader, isOnZeno, ZenoBadge } from '../components/ui';
 import { api } from '../lib/clients';
 import { computeShares, toBillInput, useDraft, type Draft } from '../lib/draft';
 import { config } from '../lib/config';
@@ -238,8 +238,8 @@ export function Share() {
             {input.shares.map((s) => {
               const isPayer = s.index === d.payerIndex;
               const p = s.person;
-              // Someone with a Zeno account gets a tick; the line under the name only says what happens next.
-              const onZeno = !!(p.linked || p.friendId || p.username);
+              // Someone with a Zeno account gets the Zeno badge on their picture; the line under the name only says what happens next.
+              const onZeno = isOnZeno(p);
               const sub = isPayer
                 ? 'Paid the bill'
                 : !p.linked && (p.friendId || p.username)
@@ -254,11 +254,11 @@ export function Share() {
                     colourIndex={p.colourIndex}
                     size={30}
                     src={p.isOwner ? myAvatar : p.avatarUrl}
+                    onZeno={onZeno}
                   />
                   <span className="owe-text">
                     <strong>
                       {p.isOwner ? `${p.name} (you)` : p.name}
-                      {onZeno && !p.isOwner && <VerifiedTick />}
                       {!isPayer && <span className="z-mono"> {owed(s)}</span>}
                     </strong>
                     {sub && <span className={isPayer ? 'good-ink small' : 'z-muted small'}>{sub}</span>}
@@ -284,6 +284,12 @@ export function Share() {
               );
             })}
           </ul>
+          {input.shares.some((s) => isOnZeno(s.person)) && (
+            <p className="zeno-legend z-muted small">
+              <ZenoBadge size={18} inline />
+              On Zeno: the bill shows up in their app.
+            </p>
+          )}
         </section>
 
         <ul className="share-actions plain-list" aria-label="Share to">

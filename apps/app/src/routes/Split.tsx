@@ -5,7 +5,7 @@ import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { TotalsSheet } from '../components/TotalsSheet';
 import { useInDesk } from '../components/desk';
-import { Avatar, ErrorNote, FlowHeader, Sheet, initialOf, tintVar } from '../components/ui';
+import { Avatar, ErrorNote, FlowHeader, Sheet, initialOf, isOnZeno, tintVar } from '../components/ui';
 import { ApiRequestError } from '@zeno/ui';
 import { api } from '../lib/clients';
 import { titleCaseInput } from '../lib/format';
@@ -99,6 +99,7 @@ export function Split() {
                   colourIndex={s.person.colourIndex}
                   size={30}
                   src={s.person.isOwner ? myAvatar : s.person.avatarUrl}
+                  onZeno={isOnZeno(s.person)}
                 />
                 <span className="person-chip-text">
                   <strong>{s.person.isOwner ? 'You' : s.person.name}</strong>

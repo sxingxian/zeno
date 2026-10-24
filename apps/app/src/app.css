@@ -4571,24 +4571,40 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
   color: var(--z-muted);
 }
 
-/* Verified tick: this person has a Zeno account */
-:root {
-  --z-verified: #3f6fb5;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --z-verified: #8fb2e6;
-  }
-}
-:root[data-theme='dark'] {
-  --z-verified: #8fb2e6;
-}
-.verified-tick {
+/* Zeno badge: this person has a Zeno account (sits on the picture's corner) */
+.z-avatar-wrap {
+  position: relative;
   display: inline-flex;
   flex: none;
-  vertical-align: -3px;
-  margin-left: 4px;
-  color: var(--z-verified);
+}
+.zeno-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--z-surface);
+  box-shadow:
+    0 0 0 1.5px var(--z-surface),
+    0 0 0 2.5px var(--z-line);
+}
+.z-avatar-wrap > .zeno-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+}
+.zeno-badge--inline {
+  vertical-align: -4px;
+  margin-right: 6px;
+}
+.zeno-badge svg {
+  display: block;
+}
+.zeno-legend {
+  display: flex;
+  align-items: center;
+  margin: 4px 0 10px;
 }
 
 /* Currency: converting is part of Plus */

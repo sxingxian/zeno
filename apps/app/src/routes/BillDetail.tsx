@@ -3,7 +3,7 @@ import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Icon } from '../components/Icon';
-import { Avatar, ErrorNote, FlowHeader, Sheet, Spinner, VerifiedTick } from '../components/ui';
+import { Avatar, ErrorNote, FlowHeader, isOnZeno, Sheet, Spinner } from '../components/ui';
 import { api } from '../lib/clients';
 import { DeskPage, SectionError, SkeletonCard } from '../components/desk';
 import { computeShares, fromBillDetail, useDraft, type Draft } from '../lib/draft';
@@ -213,12 +213,18 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
           const canToggle = !payer && (bill.isOwner || (p.isMe && p.invite_status === 'accepted'));
           return (
             <li key={p.id} className="owe-row">
-              <Avatar name={p.display_name} colourIndex={p.colour_index} size={30} src={p.avatarUrl} />
+              <Avatar
+                name={p.display_name}
+                colourIndex={p.colour_index}
+                size={30}
+                src={p.avatarUrl}
+                onZeno={!p.isMe && p.isLinked}
+              />
               <span className="owe-text">
                 <strong>
                   {p.display_name}
                   {p.isMe ? ' (you)' : ''}
-                  {!p.isMe && p.invite_status === 'accepted' && <VerifiedTick />}{' '}
+                  {' '}
                   <span className="amt">{owed(p)}</span>
                 </strong>
                 <span className="z-muted small">
@@ -658,6 +664,7 @@ export function LocalBillDetail() {
                   colourIndex={s.person.colourIndex}
                   size={30}
                   src={s.person.isOwner ? myAvatar : s.person.avatarUrl}
+                  onZeno={isOnZeno(s.person)}
                 />
                 <span className="owe-text">
                   <strong>{s.person.name}</strong>

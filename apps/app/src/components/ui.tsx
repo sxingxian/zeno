@@ -21,15 +21,18 @@ export function Avatar({
   colourIndex,
   size = 34,
   src,
+  onZeno = false,
 }: {
   name: string;
   colourIndex: number;
   size?: number;
   src?: string | null;
+  /** Adds the Zeno badge on the corner: this person has a Zeno account. */
+  onZeno?: boolean;
 }) {
   const [broken, setBroken] = useState<string | null>(null);
   const showImg = !!src && broken !== src;
-  return (
+  const face = (
     <span
       className={`z-avatar${showImg ? ' z-avatar--img' : ''}`}
       aria-hidden="true"
@@ -57,6 +60,40 @@ export function Avatar({
       )}
     </span>
   );
+  if (!onZeno) return face;
+  const badge = Math.round(Math.max(16, size * 0.55));
+  return (
+    <span className="z-avatar-wrap" style={{ width: size, height: size }}>
+      {face}
+      <ZenoBadge size={badge} />
+    </span>
+  );
+}
+
+/**
+ * The little Zeno monkey on the corner of someone's picture: they have a Zeno
+ * account, so the bill shows up in their app. Deliberately not a tick, so it
+ * never reads as "paid" or "verified".
+ */
+export function ZenoBadge({ size = 18, inline = false }: { size?: number; inline?: boolean }) {
+  const art = size - 3;
+  return (
+    <span
+      className={`zeno-badge${inline ? ' zeno-badge--inline' : ''}`}
+      role="img"
+      aria-label="On Zeno"
+      title="On Zeno"
+      style={{ width: size, height: size }}
+    >
+      <Monkey width={art} height={art} className="only-day" />
+      <Monkey width={art} height={art} night className="only-night" />
+    </span>
+  );
+}
+
+/** Someone in a draft who has (or will be linked to) a Zeno account. */
+export function isOnZeno(p: { isOwner?: boolean; linked?: boolean; friendId?: string; username?: string }): boolean {
+  return !p.isOwner && !!(p.linked || p.friendId || p.username);
 }
 
 export function tintVar(colourIndex: number): string {
@@ -258,25 +295,6 @@ export function Sheet({
         </div>
       )}
     </dialog>
-  );
-}
-
-/** Shown next to someone with a Zeno account (the bill appears in their History). */
-export function VerifiedTick({ size = 16 }: { size?: number }) {
-  return (
-    <span className="verified-tick" role="img" aria-label="On Zeno" title="On Zeno">
-      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="10" fill="currentColor" />
-        <path
-          d="M7.5 12.5l3 3 6-6.5"
-          fill="none"
-          stroke="var(--z-surface)"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </span>
   );
 }
 
