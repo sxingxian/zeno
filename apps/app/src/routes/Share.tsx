@@ -3,7 +3,15 @@ import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
-import { Avatar, ErrorNote, FlowHeader, isOnZeno, ZenoBadge } from '../components/ui';
+import {
+  Avatar,
+  ErrorNote,
+  FlowHeader,
+  isOnZeno,
+  PaidTick,
+  PaidTickSpace,
+  ZenoBadge,
+} from '../components/ui';
 import { api } from '../lib/clients';
 import { computeShares, toBillInput, useDraft, type Draft } from '../lib/draft';
 import { config } from '../lib/config';
@@ -240,13 +248,15 @@ export function Share() {
               const p = s.person;
               // Someone with a Zeno account gets the Zeno badge on their picture; the line under the name only says what happens next.
               const onZeno = isOnZeno(p);
-              const sub = isPayer
-                ? 'Paid the bill'
-                : !p.linked && (p.friendId || p.username)
-                  ? 'Request sent when you save'
+              // Paid or not first, then what happens when the bill is saved.
+              const next =
+                !p.linked && (p.friendId || p.username)
+                  ? 'request sent when you save'
                   : p.email
-                    ? `Invite to ${p.email} when you save`
+                    ? `invite to ${p.email} when you save`
                     : null;
+              const status = isPayer ? 'Paid the bill' : p.paid ? 'Paid' : 'To pay';
+              const sub = next && !isPayer ? `${status} · ${next}` : status;
               return (
                 <li key={s.index} className="owe-row">
                   <Avatar
@@ -258,27 +268,23 @@ export function Share() {
                   />
                   <span className="owe-text">
                     <strong className="owe-name">{p.isOwner ? `${p.name} (you)` : p.name}</strong>
-                    {sub && <span className={isPayer ? 'good-ink small' : 'z-muted small'}>{sub}</span>}
+                    <span className={isPayer || p.paid ? 'good-ink small' : 'z-muted small'}>{sub}</span>
                   </span>
-                  <span className="owe-side">
-                    <span className="owe-amt amt">{owed(s)}</span>
-                    {!isPayer && (
-                      <button
-                        type="button"
-                        className={`paid-btn ${p.paid ? 'is-paid' : ''}`}
-                        aria-pressed={p.paid}
-                        aria-label={`${p.name} ${p.paid ? 'has paid' : 'has not paid yet'}`}
-                        onClick={() =>
-                          update((dd) => ({
-                            ...dd,
-                            people: dd.people.map((x, k) => (k === s.index ? { ...x, paid: !x.paid } : x)),
-                          }))
-                        }
-                      >
-                        {p.paid ? 'Paid' : 'Mark paid'}
-                      </button>
-                    )}
-                  </span>
+                  <span className={`owe-amt amt${p.paid && !isPayer ? ' is-settled' : ''}`}>{owed(s)}</span>
+                  {isPayer ? (
+                    <PaidTickSpace />
+                  ) : (
+                    <PaidTick
+                      paid={p.paid}
+                      name={p.name}
+                      onToggle={() =>
+                        update((dd) => ({
+                          ...dd,
+                          people: dd.people.map((x, k) => (k === s.index ? { ...x, paid: !x.paid } : x)),
+                        }))
+                      }
+                    />
+                  )}
                 </li>
               );
             })}

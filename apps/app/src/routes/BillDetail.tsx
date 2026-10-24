@@ -3,7 +3,16 @@ import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Icon } from '../components/Icon';
-import { Avatar, ErrorNote, FlowHeader, isOnZeno, Sheet, Spinner } from '../components/ui';
+import {
+  Avatar,
+  ErrorNote,
+  FlowHeader,
+  isOnZeno,
+  PaidTick,
+  PaidTickSpace,
+  Sheet,
+  Spinner,
+} from '../components/ui';
 import { api } from '../lib/clients';
 import { DeskPage, SectionError, SkeletonCard } from '../components/desk';
 import { computeShares, fromBillDetail, useDraft, type Draft } from '../lib/draft';
@@ -226,11 +235,12 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                   {p.display_name}
                   {p.isMe ? ' (you)' : ''}
                 </strong>
-                <span className={payer ? 'good-ink small' : 'z-muted small'}>
-                  {payer ? 'Paid the bill' : (STATUS[p.invite_status] ?? '')}
+                <span className={payer || p.paid_at ? 'good-ink small' : 'z-muted small'}>
+                  {payer ? 'Paid the bill' : p.paid_at ? 'Paid' : 'To pay'}
+                  {!payer && STATUS[p.invite_status] ? ` · ${STATUS[p.invite_status]!.toLowerCase()}` : ''}
                   {bill.isOwner && !p.isLinked && !payer && p.invite_status === 'none' && (
                     <>
-                      {STATUS[p.invite_status] ? ' · ' : ''}
+                      {' · '}
                       <button type="button" className="link-btn" onClick={() => setLinking(p.id)}>
                         Link Zeno account
                       </button>
@@ -238,22 +248,20 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                   )}
                 </span>
               </span>
-              <span className="owe-side">
-                <span className="owe-amt amt">{owed(p)}</span>
-                {canToggle ? (
-                  <button
-                    type="button"
-                    className={`paid-btn ${p.paid_at ? 'is-paid' : ''}`}
-                    aria-pressed={!!p.paid_at}
-                    aria-label={`${p.display_name} ${p.paid_at ? 'has paid' : 'has not paid yet'}`}
-                    onClick={() => act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: !p.paid_at }))}
-                  >
-                    {p.paid_at ? 'Paid' : 'Mark paid'}
-                  </button>
-                ) : (
-                  !payer && p.paid_at && <span className="z-chip z-chip--good">Paid</span>
-                )}
-              </span>
+              <span className={`owe-amt amt${p.paid_at && !payer ? ' is-settled' : ''}`}>{owed(p)}</span>
+              {payer ? (
+                <PaidTickSpace />
+              ) : (
+                <PaidTick
+                  paid={!!p.paid_at}
+                  name={p.display_name}
+                  onToggle={
+                    canToggle
+                      ? () => act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: !p.paid_at }))
+                      : undefined
+                  }
+                />
+              )}
             </li>
           );
         })}
@@ -676,12 +684,10 @@ export function LocalBillDetail() {
                     {s.index === d.payerIndex ? 'Paid the bill' : s.person.paid ? 'Paid' : 'To pay'}
                   </span>
                 </span>
-                <span className="owe-side">
-                  <span className="owe-amt amt">
-                    {fx && s.convertedCents != null
-                      ? formatMoney(s.convertedCents, fx.to)
-                      : formatMoney(s.shareCents, cur)}
-                  </span>
+                <span className="owe-amt amt">
+                  {fx && s.convertedCents != null
+                    ? formatMoney(s.convertedCents, fx.to)
+                    : formatMoney(s.shareCents, cur)}
                 </span>
               </li>
             ))}

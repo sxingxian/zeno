@@ -91,8 +91,48 @@ export function ZenoBadge({ size = 18, inline = false }: { size?: number; inline
   );
 }
 
+/**
+ * The paid tick at the end of a "who owes what" row: an empty circle until
+ * they've paid, then filled green with a tick. Read-only when `onToggle` is
+ * left out (someone viewing a bill they don't own).
+ */
+export function PaidTick({ paid, name, onToggle }: { paid: boolean; name: string; onToggle?: () => void }) {
+  const tick = paid ? <Icon name="check" size={20} stroke={2.4} /> : null;
+  if (!onToggle) {
+    return paid ? (
+      <span className="paid-tick is-paid is-static" role="img" aria-label={`${name} has paid`}>
+        {tick}
+      </span>
+    ) : (
+      <span className="paid-tick-space" aria-hidden="true" />
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={`paid-tick${paid ? ' is-paid' : ''}`}
+      aria-pressed={paid}
+      aria-label={`${name} paid`}
+      title={paid ? 'Paid. Tap to undo' : 'Mark as paid'}
+      onClick={onToggle}
+    >
+      {tick}
+    </button>
+  );
+}
+
+/** Keeps amounts lined up on rows with no tick (the payer). */
+export function PaidTickSpace() {
+  return <span className="paid-tick-space" aria-hidden="true" />;
+}
+
 /** Someone in a draft who has (or will be linked to) a Zeno account. */
-export function isOnZeno(p: { isOwner?: boolean; linked?: boolean; friendId?: string; username?: string }): boolean {
+export function isOnZeno(p: {
+  isOwner?: boolean;
+  linked?: boolean;
+  friendId?: string;
+  username?: string;
+}): boolean {
   return !p.isOwner && !!(p.linked || p.friendId || p.username);
 }
 
