@@ -1,0 +1,211 @@
+/**
+ * Finds the receipt in a photo or a camera frame, on the phone, so only the
+ * receipt is sent. Receipts are light paper on something darker: the frame is
+ * shrunk to ~200 px, light low-colour pixels are kept (threshold picked from
+ * the picture itself), small gaps (the printed text) are closed, and the
+ * biggest light patch is the receipt. When there's no clear patch (a receipt
+ * on a white table, a dark photo), it returns null and the whole picture is
+ * used: the reader copes, it just sees more background.
+ */
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const SIZE = 200;
+let work: HTMLCanvasElement | null = null;
+
+function workCanvas(w: number, h: number): CanvasRenderingContext2D | null {
+  if (!work) work = document.createElement('canvas');
+  work.width = w;
+  work.height = h;
+  return work.getContext('2d', { willReadFrequently: true });
+}
+
+/** Otsu's threshold: the grey level that best splits the picture into two groups. */
+function otsu(hist: Uint32Array, total: number): number {
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * hist[i]!;
+  let sumB = 0;
+  let wB = 0;
+  let best = 0;
+  let threshold = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t]!;
+    if (wB === 0) continue;
+    const wF = total - wB;
+    if (wF === 0) break;
+    sumB += t * hist[t]!;
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) {
+      best = between;
+      threshold = t;
+    }
+  }
+  return threshold;
+}
+
+/** Where the receipt is, in the source's own pixels, or null if it can't tell. */
+export function detectReceipt(src: CanvasImageSource, sw: number, sh: number): Rect | null {
+  if (!sw || !sh) return null;
+  const scale = SIZE / Math.max(sw, sh);
+  const w = Math.max(8, Math.round(sw * scale));
+  const h = Math.max(8, Math.round(sh * scale));
+  const ctx = workCanvas(w, h);
+  if (!ctx) return null;
+  try {
+    ctx.drawImage(src, 0, 0, w, h);
+  } catch {
+    return null;
+  }
+  const px = ctx.getImageData(0, 0, w, h).data;
+  const n = w * h;
+  const lum = new Uint8Array(n);
+  const sat = new Uint8Array(n);
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < n; i++) {
+    const r = px[i * 4]!;
+    const g = px[i * 4 + 1]!;
+    const b = px[i * 4 + 2]!;
+    const l = (r * 299 + g * 587 + b * 114) / 1000;
+    lum[i] = l;
+    sat[i] = Math.max(r, g, b) - Math.min(r, g, b);
+    hist[lum[i]!] = hist[lum[i]!]! + 1;
+  }
+  const t = Math.max(otsu(hist, n), 105);
+  // Light and not strongly coloured: paper, white or cream.
+  const light = new Uint8Array(n);
+  for (let i = 0; i < n; i++) light[i] = lum[i]! >= t && sat[i]! < 70 ? 1 : 0;
+  // Close the gaps left by the printing (grow, then the patch keeps its outline).
+  const mask = new Uint8Array(n);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let on = 0;
+      for (let dy = -2; dy <= 2 && !on; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        for (let dx = -2; dx <= 2; dx++) {
+          const xx = x + dx;
+          if (xx >= 0 && xx < w && light[yy * w + xx]) {
+            on = 1;
+            break;
+          }
+        }
+      }
+      mask[y * w + x] = on;
+    }
+  }
+  // Biggest light patch.
+  const seen = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let best: { count: number; x0: number; y0: number; x1: number; y1: number } | null = null;
+  for (let s = 0; s < n; s++) {
+    if (!mask[s] || seen[s]) continue;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = s;
+    seen[s] = 1;
+    let count = 0;
+    let x0 = w;
+    let y0 = h;
+    let x1 = 0;
+    let y1 = 0;
+    while (head < tail) {
+      const p = queue[head++]!;
+      const x = p % w;
+      const y = (p - x) / w;
+      count++;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      const next = [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1];
+      for (const q of next) {
+        if (q >= 0 && mask[q] && !seen[q]) {
+          seen[q] = 1;
+          queue[tail++] = q;
+        }
+      }
+    }
+    if (!best || count > best.count) best = { count, x0, y0, x1, y1 };
+  }
+  if (!best) return null;
+  const bw = best.x1 - best.x0 + 1;
+  const bh = best.y1 - best.y0 + 1;
+  const boxArea = bw * bh;
+  // Too small to be the receipt, the whole picture (nothing to trim), or not paper-shaped.
+  if (best.count < n * 0.06 || boxArea > n * 0.92 || best.count / boxArea < 0.55) return null;
+  if (Math.min(bw, bh) < 12) return null;
+  // A little room around it, so no edge of the print is cut off.
+  const m = Math.round(Math.max(bw, bh) * 0.04);
+  const x0 = Math.max(0, best.x0 - m);
+  const y0 = Math.max(0, best.y0 - m);
+  const x1 = Math.min(w, best.x1 + 1 + m);
+  const y1 = Math.min(h, best.y1 + 1 + m);
+  return { x: x0 / scale, y: y0 / scale, w: (x1 - x0) / scale, h: (y1 - y0) / scale };
+}
+
+/**
+ * Crop (or not) and encode for upload: JPEG, no metadata. Long receipts keep
+ * more pixels so small print stays sharp.
+ */
+export async function encodeReceipt(
+  src: CanvasImageSource,
+  sw: number,
+  sh: number,
+  rect: Rect | null,
+): Promise<Blob> {
+  const r = rect ?? { x: 0, y: 0, w: sw, h: sh };
+  const tall = Math.max(r.w, r.h) / Math.max(1, Math.min(r.w, r.h)) >= 2.2;
+  const maxEdge = tall ? 2000 : 1400;
+  const scale = Math.min(1, maxEdge / Math.max(r.w, r.h));
+  const w = Math.max(1, Math.round(r.w * scale));
+  const h = Math.max(1, Math.round(r.h * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) throw new Error('canvas_unavailable');
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, w, h);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+  canvas.width = 0;
+  canvas.height = 0;
+  if (!blob) throw new Error('encode_failed');
+  return blob;
+}
+
+/** A picked photo, found and trimmed to the receipt. */
+export async function prepareReceiptPhoto(file: File): Promise<Blob> {
+  if (!file.type.startsWith('image/')) throw new Error('not_an_image');
+  if (file.size > 25 * 1024 * 1024) throw new Error('image_too_large');
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  try {
+    return await encodeReceipt(
+      bitmap,
+      bitmap.width,
+      bitmap.height,
+      detectReceipt(bitmap, bitmap.width, bitmap.height),
+    );
+  } finally {
+    bitmap.close();
+  }
+}
+
+// A photo picked on the home screen, handed to the scan screen to read straight away.
+let pending: File | null = null;
+export function handOverPhoto(file: File) {
+  pending = file;
+}
+export function peekHandedPhoto(): File | null {
+  return pending;
+}
+export function clearHandedPhoto() {
+  pending = null;
+}

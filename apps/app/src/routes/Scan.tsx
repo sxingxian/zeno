@@ -5,8 +5,14 @@ import { Icon } from '../components/Icon';
 import { ErrorNote, Steps } from '../components/ui';
 import { scanReceipt } from '../lib/clients';
 import { emptyReceipt, newDraft, useDraft } from '../lib/draft';
-import { frameToReceiptImage, prepareReceiptImage } from '../lib/image';
-import { FrameEditor, cropToFrame, fitPlacement, type Placement } from '../components/FrameEditor';
+import {
+  clearHandedPhoto,
+  detectReceipt,
+  encodeReceipt,
+  peekHandedPhoto,
+  prepareReceiptPhoto,
+  type Rect,
+} from '../lib/receipt-detect';
 import { useSession } from '../lib/session';
 import { knownQuota, loadQuota, rememberQuota, useManualEntry } from '../lib/quota';
 import type { Quota, ScanResponse } from '../lib/types';
@@ -45,7 +51,6 @@ export function Scan() {
   const [cam, setCam] = useState<Cam>('starting');
   const [camReady, setCamReady] = useState(false);
   const [torch, setTorch] = useState<boolean | null>(null);
-  const [longBill, setLongBill] = useState(false);
   const [quota, setQuota] = useState<Quota | null>(() => knownQuota());
   // The camera only starts once the allowance is known, so an empty one never flashes the camera.
   const [quotaChecked, setQuotaChecked] = useState(false);
@@ -54,11 +59,16 @@ export function Scan() {
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [still, setStill] = useState<{ url: string; fromCamera: boolean } | null>(null);
   const [stage, setStage] = useState<'sending' | 'reading' | 'long' | 'backup' | 'second_pass'>('sending');
-  // A picked photo being framed: moved and pinched until the receipt fills the frame.
-  const [framing, setFraming] = useState<{ bitmap: ImageBitmap; url: string } | null>(null);
-  const [placement, setPlacement] = useState<Placement>({ x: 0, y: 0, s: 1 });
   const frameRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  // Auto-framing: where the receipt is on screen (the frame moves to it) and in the video (what's sent).
+  const [found, setFound] = useState<{ left: number; top: number; width: number; height: number } | null>(
+    null,
+  );
+  const lastRect = useRef<Rect | null>(null);
+  // A photo picked on the home screen: read it straight away, no camera.
+  const [handed] = useState(() => peekHandedPhoto());
+  const handedSent = useRef(false);
 
   useEffect(() => {
     if (!session) return;
@@ -99,7 +109,7 @@ export function Scan() {
   }, []);
 
   // The camera runs only while this screen is visible, and only once there are scans left.
-  const mayScan = quotaChecked && quota?.remaining !== 0;
+  const mayScan = quotaChecked && quota?.remaining !== 0 && !handed;
   useEffect(() => {
     if (!session || !mayScan) return;
     void startCamera();
@@ -113,20 +123,6 @@ export function Scan() {
       stopCamera();
     };
   }, [session, mayScan, startCamera, stopCamera]);
-
-  // Free a picked photo when leaving the screen.
-  const framingRef = useRef(framing);
-  framingRef.current = framing;
-  useEffect(
-    () => () => {
-      const f = framingRef.current;
-      if (f) {
-        f.bitmap.close();
-        URL.revokeObjectURL(f.url);
-      }
-    },
-    [],
-  );
 
   // Free the in-memory photo once it's no longer shown.
   useEffect(() => {
@@ -144,12 +140,69 @@ export function Scan() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quota]);
 
+  // Auto-framing: a few times a second, find the receipt in the camera view and move the frame to it.
+  useEffect(() => {
+    if (cam !== 'live' || busy || !camReady) {
+      setFound(null);
+      return;
+    }
+    let misses = 0;
+    const timer = window.setInterval(() => {
+      const v = video.current;
+      const root = rootRef.current;
+      if (!v || !root || !v.videoWidth || document.hidden) return;
+      const r = detectReceipt(v, v.videoWidth, v.videoHeight);
+      if (!r) {
+        if (++misses >= 3) {
+          lastRect.current = null;
+          setFound(null);
+        }
+        return;
+      }
+      misses = 0;
+      lastRect.current = r;
+      // The video fills the screen (object-fit: cover): map video pixels to screen pixels.
+      const cw = root.clientWidth;
+      const ch = root.clientHeight;
+      const k = Math.max(cw / v.videoWidth, ch / v.videoHeight);
+      const ox = (cw - v.videoWidth * k) / 2;
+      const oy = (ch - v.videoHeight * k) / 2;
+      const left = Math.max(6, r.x * k + ox);
+      const top = Math.max(6, r.y * k + oy);
+      const next = {
+        left,
+        top,
+        width: Math.min(cw - 6, r.x * k + ox + r.w * k) - left,
+        height: Math.min(ch - 6, r.y * k + oy + r.h * k) - top,
+      };
+      // Ease towards the new spot so the frame glides rather than jumps.
+      setFound((p) =>
+        p
+          ? {
+              left: p.left + (next.left - p.left) * 0.6,
+              top: p.top + (next.top - p.top) * 0.6,
+              width: p.width + (next.width - p.width) * 0.6,
+              height: p.height + (next.height - p.height) * 0.6,
+            }
+          : next,
+      );
+    }, 300);
+    return () => window.clearInterval(timer);
+  }, [cam, busy, camReady]);
+
+  // A photo picked on the home screen: read it as soon as the allowance is known.
+  useEffect(() => {
+    if (!handed || handedSent.current || !quotaChecked) return;
+    handedSent.current = true;
+    clearHandedPhoto();
+    void onFile(handed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handed, quotaChecked]);
+
   if (ready && !session) return <Navigate to="/" replace />;
 
   const ownerName = me?.profile?.display_name?.split(' ')[0] || 'You';
   const outOfScans = quota?.remaining === 0;
-  // Smaller photos upload and read faster; 1280 px (2000 for long bills) keeps receipt text sharp.
-  const maxEdge = longBill ? 2000 : 1280;
 
   async function upload(getImage: () => Promise<Blob>, showStill = true) {
     setError(null);
@@ -219,9 +272,12 @@ export function Scan() {
 
   function shutter() {
     if (busy) return;
-    if (framing) return void sendFramed();
-    if (cam === 'live' && video.current) void upload(() => frameToReceiptImage(video.current!, maxEdge));
-    else nativeCamera.current?.click();
+    const v = video.current;
+    if (cam === 'live' && v && v.videoWidth) {
+      // Framed automatically: the receipt as found now, else as last seen, else the whole frame.
+      const rect = detectReceipt(v, v.videoWidth, v.videoHeight) ?? lastRect.current;
+      void upload(() => encodeReceipt(v, v.videoWidth, v.videoHeight, rect));
+    } else nativeCamera.current?.click();
   }
 
   async function onFile(file: File | undefined) {
@@ -233,32 +289,9 @@ export function Scan() {
     if (outOfScans) return manual(quota);
     if (!file.type.startsWith('image/')) return setError(errorMessage('unsupported_image'));
     if (file.size > 25 * 1024 * 1024) return setError(errorMessage('image_too_large'));
-    try {
-      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-      const f = frameRef.current?.getBoundingClientRect();
-      stopCamera();
-      setPlacement(f ? fitPlacement(bitmap, f) : { x: 0, y: 0, s: 1 });
-      setFraming({ bitmap, url: URL.createObjectURL(file) });
-    } catch {
-      // Formats the browser can't open here (e.g. some HEIC): send it as it is.
-      void upload(() => prepareReceiptImage(file, maxEdge));
-    }
-  }
-
-  function endFraming(restart: boolean) {
-    if (framing) {
-      framing.bitmap.close();
-      URL.revokeObjectURL(framing.url);
-    }
-    setFraming(null);
-    if (restart) void startCamera();
-  }
-
-  async function sendFramed() {
-    const f = frameRef.current?.getBoundingClientRect();
-    if (!framing || !f) return;
-    const { bitmap } = framing;
-    await upload(async () => cropToFrame(bitmap, f, placement, maxEdge), false);
+    stopCamera();
+    // No framing by hand: the receipt is found and trimmed on the phone (or the whole photo is sent).
+    void upload(() => prepareReceiptPhoto(file));
   }
 
   async function toggleTorch() {
@@ -291,26 +324,22 @@ export function Scan() {
           : stage === 'second_pass'
             ? 'Almost there · taking a closer look'
             : 'Still reading · long receipts take a little longer'
-    : framing
-      ? 'Drag and pinch so the receipt fills the frame'
-      : cam === 'live'
-        ? 'Fit the receipt in the frame · hold steady'
-        : cam === 'starting'
-          ? 'Starting the camera…'
-          : 'Camera is off · tap the button to take a photo';
+    : cam === 'live'
+      ? found
+        ? 'Receipt found · hold steady and tap'
+        : 'Point at the receipt · Zeno frames it for you'
+      : cam === 'starting'
+        ? 'Starting the camera…'
+        : 'Camera is off · tap the button to take a photo';
 
   return (
-    <div
-      ref={rootRef}
-      className={`scan-cam${longBill ? ' is-long' : ''}${busy ? ' is-busy' : ''}${framing ? ' is-framing' : ''}`}
-    >
+    <div ref={rootRef} className={`scan-cam${busy ? ' is-busy' : ''}`}>
       <video
         ref={video}
         className={`scan-video${camReady ? ' is-ready' : ''}`}
         playsInline
         muted
         aria-hidden="true"
-        hidden={!!framing}
         onPlaying={(e) => {
           // Show the camera only once a full-size frame is painted, so it never
           // flashes zoomed out before filling the screen.
@@ -321,16 +350,6 @@ export function Scan() {
           else setTimeout(() => setCamReady(true), 150);
         }}
       />
-      {framing && (
-        <FrameEditor
-          bitmap={framing.bitmap}
-          url={framing.url}
-          frame={() => frameRef.current?.getBoundingClientRect() ?? null}
-          container={() => rootRef.current?.getBoundingClientRect() ?? null}
-          placement={placement}
-          onPlacement={busy ? () => undefined : setPlacement}
-        />
-      )}
       {still && (
         <img
           className={`scan-still${still.fromCamera ? '' : ' is-file'}`}
@@ -366,7 +385,23 @@ export function Scan() {
         <Steps step={0} onDark />
       </header>
 
-      <div ref={frameRef} className="scan-frame-cam" aria-hidden="true">
+      <div
+        ref={frameRef}
+        className={`scan-frame-cam${found && !busy ? ' is-found' : ''}`}
+        aria-hidden="true"
+        style={
+          found && !busy
+            ? {
+                left: found.left,
+                top: found.top,
+                width: found.width,
+                height: found.height,
+                transform: 'none',
+                minHeight: 0,
+              }
+            : undefined
+        }
+      >
         <svg className="scan-corners" viewBox="0 0 290 460" preserveAspectRatio="none">
           <path
             d="M2 40 V12 a10 10 0 0 1 10 -10 H40 M250 2 H278 a10 10 0 0 1 10 10 V40 M288 420 V448 a10 10 0 0 1 -10 10 H250 M40 458 H12 a10 10 0 0 1 -10 -10 V420"
@@ -377,8 +412,8 @@ export function Scan() {
             vectorEffect="non-scaling-stroke"
           />
         </svg>
-        {((cam === 'live' && !framing) || busy) && <span className="scan-line" />}
-        {cam === 'off' && !busy && !framing && (
+        {(cam === 'live' || busy) && <span className="scan-line" />}
+        {cam === 'off' && !busy && (
           <div className="scan-off">
             <Monkey eyes="open" width={72} height={72} />
             <p>Lay the receipt flat, in good light.</p>
@@ -394,82 +429,30 @@ export function Scan() {
       <div className="scan-bottom">
         <ErrorNote message={error} />
         {error && errorCode && <p className="cam-code">Error code: {errorCode}</p>}
-        {framing ? (
-          <div className="cam-controls">
-            <button
-              type="button"
-              className="cam-side"
-              onClick={() => {
-                endFraming(false);
-                library.current?.click();
-              }}
-              disabled={busy}
-            >
-              <span>
-                <Icon name="gallery" size={22} />
-              </span>
-              Another
-            </button>
-            <button
-              type="button"
-              className="shutter shutter--use"
-              aria-label="Use this part of the photo"
-              onClick={() => void sendFramed()}
-              disabled={busy}
-            >
-              <Icon name="check" size={28} stroke={2.4} />
-            </button>
-            <button type="button" className="cam-side" onClick={() => endFraming(true)} disabled={busy}>
-              <span>
-                <Icon name="close" size={22} />
-              </span>
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <div className="cam-controls">
-            <button
-              type="button"
-              className="cam-side"
-              onClick={() => library.current?.click()}
-              disabled={busy}
-            >
-              <span>
-                <Icon name="gallery" size={22} />
-              </span>
-              Photos
-            </button>
-            <button
-              type="button"
-              className="shutter"
-              aria-label="Take photo"
-              onClick={shutter}
-              disabled={busy || cam === 'starting'}
-            >
-              <span />
-            </button>
-            <button
-              type="button"
-              className="cam-side"
-              aria-pressed={longBill}
-              onClick={() => setLongBill((l) => !l)}
-              disabled={busy}
-            >
-              <span>
-                <Icon name="longbill" size={22} />
-              </span>
-              Long bill
-            </button>
-          </div>
-        )}
-        <p className="cam-note">
-          {longBill
-            ? 'Long bill: step back until the whole receipt fits, top to bottom.'
-            : 'The photo is read, then deleted. Location data is removed first.'}{' '}
-          <button type="button" className="link-btn" onClick={() => manual()}>
+        <div className="cam-controls">
+          <button type="button" className="cam-side" onClick={() => library.current?.click()} disabled={busy}>
+            <span>
+              <Icon name="gallery" size={22} />
+            </span>
+            Photos
+          </button>
+          <button
+            type="button"
+            className="shutter"
+            aria-label="Take photo"
+            onClick={shutter}
+            disabled={busy || cam === 'starting'}
+          >
+            <span />
+          </button>
+          <button type="button" className="cam-side" onClick={() => manual()} disabled={busy}>
+            <span>
+              <Icon name="pencil" size={22} />
+            </span>
             Type it in
           </button>
-        </p>
+        </div>
+        <p className="cam-note">The photo is read, then deleted. Location data is removed first.</p>
       </div>
 
       <input

@@ -524,9 +524,8 @@ function ProfilePhoto() {
 }
 
 const ICON_GROUPS: { title: string; ids: AppIconId[] }[] = [
-  { title: 'Recommended', ids: ['peek', 'onsen'] },
-  { title: 'Night', ids: ['nightPeek', 'nightReceipt', 'moon', 'dusk'] },
-  { title: 'More', ids: ['receipt', 'nap', 'coin', 'halves'] },
+  { title: 'Light', ids: ['peek', 'onsen', 'receipt', 'nap', 'coin', 'halves'] },
+  { title: 'Dark', ids: ['nightPeek', 'nightReceipt', 'moon', 'dusk'] },
 ];
 
 export function AppearanceSettings() {
@@ -535,7 +534,6 @@ export function AppearanceSettings() {
   const [icon, setIcon] = useState<AppIconId>(isAppIcon(saved) ? saved : readLocalIcon());
   const [night, setNight] = useState(readNightIcon());
   const [error, setError] = useState<string | null>(null);
-  const systemDark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
 
   async function chooseIcon(id: AppIconId) {
     setIcon(id);
@@ -580,27 +578,6 @@ export function AppearanceSettings() {
               </button>
             ))}
           </div>
-          <p className="z-muted small">
-            {theme === 'system' ? (
-              <>
-                Following your phone (now {systemDark ? 'dark' : 'light'}).{' '}
-                <button
-                  type="button"
-                  className="link-btn"
-                  onClick={() => setTheme(systemDark ? 'light' : 'dark')}
-                >
-                  Always use {systemDark ? 'light' : 'dark'}
-                </button>
-              </>
-            ) : (
-              <>
-                Always {theme}.{' '}
-                <button type="button" className="link-btn" onClick={() => setTheme('system')}>
-                  Follow my phone
-                </button>
-              </>
-            )}
-          </p>
         </section>
 
         <section className="z-stack" aria-labelledby="icon-h">
@@ -616,9 +593,9 @@ export function AppearanceSettings() {
           </div>
           <div className="switch-row">
             <span id="night-l">
-              Switch to the night icon in dark mode
+              Switch to the dark icon in dark mode
               {!nightOfCurrent && (
-                <span className="z-muted tiny block">{APP_ICONS[icon]} has no night version.</span>
+                <span className="z-muted tiny block">{APP_ICONS[icon]} has no dark version.</span>
               )}
             </span>
             <button

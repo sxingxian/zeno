@@ -28,7 +28,7 @@ import { useInDesk } from '../components/desk';
 import { useDraft } from '../lib/draft';
 import { useSession } from '../lib/session';
 import { CATEGORIES, formatDate } from '../lib/format';
-import { categoryStyle } from '../lib/categories';
+import { categoryLabel, categoryStyle } from '../lib/categories';
 
 /** Charge names; tax uses its local name (GST, VAT, SST, sales tax…). */
 const kindLabels = (tax: string): Record<AdjustmentKind, string> => ({
@@ -293,7 +293,7 @@ export function Check() {
                     onClick={() => update((d) => ({ ...d, category: on ? null : c }))}
                   >
                     <Icon name={st.icon} size={22} />
-                    <span>{c === 'Entertainment' ? 'Fun' : c}</span>
+                    <span>{categoryLabel(c)}</span>
                   </button>
                 );
               })}
@@ -550,7 +550,25 @@ function ItemForm({
   const [qtyText, setQtyText] = useState(String(item.qty));
   const qty = /^\d+$/.test(qtyText) ? Number(qtyText) : 0;
   const qtyOk = qty >= 1 && qty <= LIMITS.maxQty;
+  // Price each × quantity = line total. A scanned line keeps its printed total
+  // until the quantity or price is changed; typing a total works out the price.
   const [total, setTotal] = useState(item.totalCents);
+  const [price, setPrice] = useState(
+    item.unitPriceCents ?? (item.qty > 0 ? Math.round(item.totalCents / item.qty) : item.totalCents),
+  );
+  const changeQty = (text: string) => {
+    setQtyText(text);
+    const n = /^\d+$/.test(text) ? Number(text) : 0;
+    if (n >= 1) setTotal(price * n);
+  };
+  const changePrice = (cents: number) => {
+    setPrice(cents);
+    if (qtyOk) setTotal(cents * qty);
+  };
+  const changeTotal = (cents: number) => {
+    setTotal(cents);
+    if (qtyOk) setPrice(Math.round(cents / qty));
+  };
   return (
     <form
       className="z-stack"
@@ -561,7 +579,7 @@ function ItemForm({
           name: name.trim().slice(0, LIMITS.maxNameLength),
           qty,
           totalCents: total,
-          unitPriceCents: qty > 1 ? Math.round(total / qty) : null,
+          unitPriceCents: qty > 1 ? (price * qty === total ? price : Math.round(total / qty)) : null,
         });
       }}
     >
@@ -593,17 +611,27 @@ function ItemForm({
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => {
               const digits = e.target.value.replace(/\D/g, '').replace(/^0+/, '');
-              setQtyText(digits === '' ? '' : String(Math.min(LIMITS.maxQty, Number(digits))));
+              changeQty(digits === '' ? '' : String(Math.min(LIMITS.maxQty, Number(digits))));
             }}
           />
         </label>
-        <label className="z-field" htmlFor="item-total">
-          Line total ({currency})
-          <MoneyInput id="item-total" cents={total} currency={currency} onChange={setTotal} allowNegative />
+        <label className="z-field" htmlFor="item-price">
+          Price each ({currency})
+          <MoneyInput
+            id="item-price"
+            cents={price}
+            currency={currency}
+            onChange={changePrice}
+            allowNegative
+          />
         </label>
       </div>
+      <label className="z-field" htmlFor="item-total">
+        Line total ({currency})
+        <MoneyInput id="item-total" cents={total} currency={currency} onChange={changeTotal} allowNegative />
+      </label>
       {qtyOk ? (
-        <p className="z-help">The line total is quantity × price, as printed on the receipt.</p>
+        <p className="z-help">Quantity × price each. Or type the line total from the receipt.</p>
       ) : (
         <p id="item-qty-err" className="z-error" role="alert">
           Enter a quantity of 1 or more.

@@ -81,6 +81,8 @@ function toBase64(bytes: Uint8Array): string {
 
 const RULES = `Rules:
 - Copy every purchased line: name, quantity and the line total exactly as printed. Do not invent lines.
+- A line like "2 @ $8.00", "@ 8.00" or "2 x 8.00" under an item is that item's quantity and price each, not
+  an item: give the item that quantity and its line total, and don't list the "@" line on its own.
 - Amounts are decimal strings as printed, e.g. "13.50". Never calculate or round.
 - Put discounts, service charge (e.g. "SVC CHG", "S/C"), tax, tips and rounding lines in the adjustments, never
   in the items. Discounts have a negative amount. Kinds: discount, service, tax, rounding or other (use other

@@ -83,6 +83,27 @@ describe('parseModelReceipt + checkArithmetic', () => {
     });
     expect(out.ok && out.receipt.items[0]!.name).toBe('Laksa');
   });
+
+  it('ignores "@ price" lines read as items, giving the item above its quantity', () => {
+    const out = parseModelReceipt({
+      ...modelOutput,
+      items: [
+        { name: 'Chicken rice', qty: 1, total: '16.00' },
+        { name: '2 @ $8.00', qty: 1, total: '16.00' },
+        { name: 'Kopi @ $1.80', qty: 1, total: '1.80' },
+        { name: '@ 3.50', qty: 1, total: '3.50' },
+      ],
+      subtotal: null,
+      adjustments: [],
+      total: '17.80',
+    });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.receipt.items.map((i) => [i.name, i.qty, i.totalCents, i.unitPriceCents])).toEqual([
+      ['Chicken rice', 2, 1600, 800],
+      ['Kopi', 1, 180, null],
+    ]);
+  });
 });
 
 describe('limit windows (Singapore time)', () => {

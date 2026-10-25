@@ -163,6 +163,42 @@ function normaliseTime(t: string | null | undefined): string | null {
   return `${String(h).padStart(2, '0')}:${m[2]}`;
 }
 
+// "2 @ $8.00", "@ 8.00", "2 x @ 8.00 ea": a quantity and price-each line printed
+// under an item. It's never an item of its own.
+const PRICE_LINE =
+  /^\s*(?:(\d{1,3})\s*(?:x|×)?\s*)?@\s*[A-Z]{0,3}\$?\s*(\d+(?:[.,]\d{1,2})?)\s*(?:ea(?:ch)?|\/?\s*(?:pc|pcs|unit))?\.?\s*$/i;
+// The same thing tacked onto a real item's name: "Kopi @ $1.80".
+const PRICE_TAIL =
+  /\s+(?:\d{1,3}\s*(?:x|×)?\s*)?@\s*[A-Z]{0,3}\$?\s*\d+(?:[.,]\d{1,2})?\s*(?:ea(?:ch)?)?\.?\s*$/i;
+
+/**
+ * Drops "@ price" lines read as items. When one follows an item whose total is
+ * that quantity × price, the item takes the quantity and price each. A price
+ * tacked onto a name is trimmed off the name.
+ */
+export function foldPriceLines(items: Line[], cur: string): void {
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]!;
+    const m = PRICE_LINE.exec(it.name);
+    if (m) {
+      const prev = items[i - 1];
+      const qty = m[1] ? Number(m[1]) : null;
+      const each = toCents(m[2]!.replace(',', '.'), cur);
+      if (prev && each != null && qty && qty >= 1 && prev.totalCents === qty * each) {
+        prev.qty = qty;
+        prev.unitPriceCents = each;
+      }
+      items.splice(i, 1);
+      i--;
+      continue;
+    }
+    if (PRICE_TAIL.test(it.name)) {
+      const trimmed = it.name.replace(PRICE_TAIL, '').trim();
+      if (trimmed) it.name = trimmed;
+    }
+  }
+}
+
 /**
  * Turn the model's loosely typed JSON into a validated ParsedReceipt.
  * Anything malformed is dropped or rejected; nothing from the model is trusted.
@@ -185,6 +221,7 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
       };
     })
     .filter((it) => it.name.length > 0 && it.totalCents != null);
+  foldPriceLines(items, cur);
 
   const adjustments = (Array.isArray(m.adjustments) ? m.adjustments : [])
     .map((a) => {

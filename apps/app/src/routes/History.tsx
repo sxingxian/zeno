@@ -9,11 +9,11 @@ import { formatDate, monthKey, monthLabel, shortDay } from '../lib/format';
 import { listLocalBills, type LocalBill } from '../lib/guest-store';
 import { usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
-import { CATEGORY_STYLE, OTHER_STYLE } from '../lib/categories';
+import { CATEGORY_STYLE, OTHER_STYLE, categorySearchText } from '../lib/categories';
 import { AdSlot, ConsentBanner } from '../lib/ads';
 import { rememberQuota } from '../lib/quota';
 import { EarnScansRow } from '../components/EarnScans';
-import { AccountMenu } from '../components/AccountMenu';
+import { PhotoScanButton } from '../components/PhotoScanButton';
 import type { MyBill, Quota } from '../lib/types';
 import { quotaText } from './Scan';
 import { useCountry } from '../lib/tax';
@@ -141,9 +141,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
     }
     const q = query.trim().toLowerCase();
     return out
-      .filter(
-        (r) => !q || r.merchant.toLowerCase().includes(q) || (r.category ?? '').toLowerCase().includes(q),
-      )
+      .filter((r) => !q || r.merchant.toLowerCase().includes(q) || categorySearchText(r.category).includes(q))
       .sort((a, b) => b.sortKey.localeCompare(a.sortKey));
   }, [bills, local, query, sharedOnly]);
 
@@ -164,7 +162,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
   return (
     <div className="screen with-tabbar">
       <PageHeader title={sharedOnly ? 'Shared with you' : 'History'}>
-        <AccountMenu />
+        {!sharedOnly && <PhotoScanButton />}
       </PageHeader>
       <main className="screen-main history-main">
         {!sharedOnly && <InstallHint />}

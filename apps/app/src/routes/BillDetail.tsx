@@ -12,6 +12,7 @@ import { deleteLocalBill, getLocalBill, type LocalBill } from '../lib/guest-stor
 import type { BillDetail as Detail, Friend } from '../lib/types';
 import { useMyAvatar } from '../lib/session';
 import { useReceiptTax } from '../lib/tax';
+import { categoryLabel } from '../lib/categories';
 
 // Accepted (on Zeno) shows as a tick next to the name instead of words.
 const STATUS: Record<string, string> = {
@@ -157,7 +158,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
           year: 'numeric',
         })}
         {b.receipt_time ? ` · ${b.receipt_time.slice(0, 5)}` : ''}
-        {b.category ? ` · ${b.category}` : ''}
+        {b.category ? ` · ${categoryLabel(b.category)}` : ''}
       </p>
       <ul className="plain-list receipt-lines">
         {bill.items.map((it) => (
@@ -322,7 +323,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
             year: 'numeric',
           }),
           b.receipt_time ? b.receipt_time.slice(0, 5) : null,
-          b.category,
+          categoryLabel(b.category),
           `${bill.participants.length} ${bill.participants.length === 1 ? 'person' : 'people'}`,
         ]
           .filter(Boolean)

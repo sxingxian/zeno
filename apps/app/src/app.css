@@ -979,8 +979,20 @@
   color: #a9c3a7;
   transition: width 300ms var(--z-ease);
 }
-.scan-cam.is-long .scan-frame-cam {
-  width: min(220px, 58vw);
+/* Auto-framing: the frame glides to the receipt it found and turns green. */
+.scan-frame-cam.is-found {
+  color: #b9e2b5;
+  transition:
+    left 280ms var(--z-ease),
+    top 280ms var(--z-ease),
+    width 280ms var(--z-ease),
+    height 280ms var(--z-ease),
+    color 200ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-frame-cam.is-found {
+    transition: color 200ms ease;
+  }
 }
 .scan-corners {
   position: absolute;
@@ -3838,43 +3850,6 @@ html[data-platform='ios'] .tab-scan {
   }
 }
 
-/* Framing a picked photo */
-.frame-edit {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  touch-action: none;
-  cursor: grab;
-  overflow: hidden;
-}
-.frame-edit:active {
-  cursor: grabbing;
-}
-.frame-img {
-  position: absolute;
-  left: 0;
-  top: 0;
-  max-width: none;
-  user-select: none;
-  -webkit-user-drag: none;
-  will-change: transform;
-}
-/* Outside the frame is dimmed, so it's clear only the framed part is sent. */
-.scan-cam.is-framing .scan-frame-cam {
-  pointer-events: none;
-  border-radius: 12px;
-  box-shadow: 0 0 0 100vmax rgba(16, 16, 20, 0.55);
-}
-.shutter--use {
-  display: grid;
-  place-items: center;
-  color: #1f1d1a;
-  background: #fffdf8;
-}
-.shutter--use span {
-  display: none;
-}
-
 /* No page zoom: no double-tap zoom anywhere (pinch is blocked in lib/platform.ts). */
 html {
   touch-action: manipulation;
@@ -4258,105 +4233,6 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
   accent-color: var(--z-primary);
 }
 
-/* Account menu (History) */
-.acct {
-  position: relative;
-}
-.acct-trigger {
-  display: block;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  cursor: pointer;
-}
-.acct-trigger:focus-visible {
-  outline: 2px solid var(--z-ink);
-  outline-offset: 3px;
-}
-.acct-trigger[aria-expanded='true'] .z-avatar {
-  box-shadow:
-    0 0 0 3px var(--z-surface),
-    0 0 0 5px var(--z-line-strong);
-}
-.acct-menu {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  z-index: 40;
-  width: 240px;
-  padding: 6px;
-  border-radius: 18px;
-  background: var(--z-surface);
-  border: 1px solid var(--z-line);
-  box-shadow: var(--z-shadow);
-  transform-origin: top right;
-  animation: acct-in 0.16s var(--z-ease) both;
-}
-@keyframes acct-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(-4px);
-  }
-}
-.acct-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px 10px;
-  border-bottom: 1px solid var(--z-line);
-  margin-bottom: 4px;
-  font-size: 13px;
-  color: var(--z-muted);
-}
-.acct-head strong {
-  font-size: 15px;
-  color: var(--z-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.acct-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 12px;
-  background: none;
-  color: var(--z-ink);
-  font: inherit;
-  font-size: 15px;
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-}
-.acct-item:focus-visible {
-  outline: none;
-  background: var(--z-surface-2);
-}
-@media (hover: hover) {
-  .acct-item:hover {
-    background: var(--z-surface-2);
-  }
-}
-.acct-item--danger {
-  color: var(--z-warn-ink);
-}
-.acct-sep {
-  display: block;
-  height: 1px;
-  margin: 4px 8px;
-  background: var(--z-line);
-}
-@media (prefers-reduced-motion: reduce) {
-  .acct-menu {
-    animation: none;
-  }
-}
-
 /* Add people: previously added */
 .recent-people {
   display: flex;
@@ -4724,4 +4600,22 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
 .totals-incl dd {
   font-size: 13px;
   color: var(--z-muted);
+}
+
+/* Home: scan a receipt straight from the phone's photos */
+.photo-scan-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--z-surface);
+  color: var(--z-ink);
+  box-shadow: 0 0 0 1px var(--z-line);
+  cursor: pointer;
+}
+.photo-scan-btn:focus-visible {
+  outline: 2px solid var(--z-accent);
+  outline-offset: 2px;
 }

@@ -16,7 +16,7 @@ import {
 } from '../components/desk';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, Spinner } from '../components/ui';
-import { categoryStyle } from '../lib/categories';
+import { categoryLabel, categorySearchText, categoryStyle } from '../lib/categories';
 import { api } from '../lib/clients';
 import { emptyReceipt, newDraft, useDraft } from '../lib/draft';
 import { addMonths, downloadBlob, formatDate, maskEmail, shortDay, todaySg } from '../lib/format';
@@ -569,7 +569,7 @@ export function Overview() {
                 return (
                   <li key={name}>
                     <div className="z-between">
-                      <span>{name}</span>
+                      <span>{categoryLabel(name)}</span>
                       <span>
                         <span className="amt">{formatMoney(cents, cur)}</span>{' '}
                         <span className="z-muted small">· {pct}%</span>
@@ -687,7 +687,7 @@ function BillTable({
                     </span>
                   </span>
                 </td>
-                <td className="z-muted">{b.category ?? '—'}</td>
+                <td className="z-muted">{b.category ? categoryLabel(b.category) : '—'}</td>
                 <td className="num">{Number(b.people)}</td>
                 <td className="num amt">{b.my_share_cents != null ? myShare(b) : '—'}</td>
                 <td className="num amt">{billTotal(b)}</td>
@@ -771,7 +771,7 @@ export function Receipts() {
         (b) =>
           (status === 'all' || b.status === status) &&
           (!category || (b.category ?? '') === category) &&
-          (!q || `${b.merchant ?? ''} ${b.category ?? ''}`.toLowerCase().includes(q)),
+          (!q || `${(b.merchant ?? '').toLowerCase()} ${categorySearchText(b.category)}`.includes(q)),
       ),
     [bills, status, category, q],
   );
@@ -816,7 +816,9 @@ export function Receipts() {
         >
           <option value="">All categories</option>
           {categories.map((c) => (
-            <option key={c}>{c}</option>
+            <option key={c} value={c}>
+              {categoryLabel(c)}
+            </option>
           ))}
         </select>
         {q && (
