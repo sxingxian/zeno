@@ -1412,6 +1412,36 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+/* ± beside an amount that can be taken off (some number pads have no minus key). */
+.money-signed {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.money-signed > .z-input {
+  flex: 1;
+  min-width: 0;
+}
+.sign-key {
+  flex: none;
+  width: 48px;
+  min-height: 48px;
+  border-radius: 14px;
+  border: 1.5px solid var(--z-line-strong);
+  background: var(--z-surface-2);
+  color: var(--z-ink);
+  font: 600 20px var(--z-font-body);
+  cursor: pointer;
+}
+.sign-key[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--z-good);
+  color: var(--z-good-ink);
+}
+.sign-key:focus-visible {
+  outline: 2px solid var(--z-accent);
+  outline-offset: 1px;
+}
 .total-input {
   width: 140px;
   font-size: 20px;

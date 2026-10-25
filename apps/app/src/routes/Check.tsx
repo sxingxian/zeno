@@ -805,7 +805,7 @@ function AdjustmentForm({
             onChange={(c) => setAmount(signed ? c : Math.abs(c))}
           />
           {kind === 'discount' && <span className="z-help">Discounts are taken off the bill.</span>}
-          {signed && <span className="z-help">Use a minus sign to take money off, for example -0.02.</span>}
+          {signed && <span className="z-help">Tap ± to take money off, for example −0.02.</span>}
         </label>
       )}
       <div className="btn-pair">
