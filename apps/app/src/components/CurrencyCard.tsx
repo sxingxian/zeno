@@ -275,14 +275,11 @@ export function CurrencyCard({ draft, update }: { draft: Draft; update: (fn: (d:
               <span className="cur-label">
                 Split in <span className="plus-chip">Plus</span>
               </span>
-              <Link
-                to="/settings/plan"
-                className="cur-locked"
-                aria-label={`Split in ${home}: part of Zeno Plus`}
-              >
+              {/* Not a link: the Zeno Plus link in the note below is the way in. */}
+              <span className="cur-locked" aria-label={`Split in ${home}: part of Zeno Plus`}>
                 <Icon name="key" size={16} />
                 {home === from ? 'Other' : home}
-              </Link>
+              </span>
             </>
           )}
         </div>

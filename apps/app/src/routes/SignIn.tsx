@@ -161,7 +161,10 @@ export function SignIn({ mode = 'signin', intro }: { mode?: 'signin' | 'signup';
           variant="screen"
           art={<MailScene />}
           codeTip={codeTip}
-          onExit={() => navigate('/')}
+          // Back returns to where they came from (e.g. a bill being checked), else the start.
+          onExit={() =>
+            ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0 ? navigate(-1) : navigate('/')
+          }
           onSignedIn={afterSignIn}
           termsNote={
             <p>

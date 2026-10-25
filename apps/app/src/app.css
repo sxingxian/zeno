@@ -4724,6 +4724,8 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
   color: var(--z-ink-2);
   font-size: 14px;
   text-decoration: none;
+  cursor: default;
+  user-select: none;
 }
 
 /* Friends list: pick, or remove a friend */
