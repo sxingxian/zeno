@@ -23,6 +23,7 @@ export function Avatar({
   size = 34,
   src,
   onZeno = false,
+  paid = false,
 }: {
   name: string;
   colourIndex: number;
@@ -30,6 +31,8 @@ export function Avatar({
   src?: string | null;
   /** Adds the Zeno badge on the corner: this person has a Zeno account. */
   onZeno?: boolean;
+  /** Adds the card badge on the top-left corner: this person paid the bill. */
+  paid?: boolean;
 }) {
   const [broken, setBroken] = useState<string | null>(null);
   const showImg = !!src && broken !== src;
@@ -61,12 +64,31 @@ export function Avatar({
       )}
     </span>
   );
-  if (!onZeno) return face;
+  if (!onZeno && !paid) return face;
   const badge = Math.round(Math.max(16, size * 0.55));
   return (
     <span className="z-avatar-wrap" style={{ width: size, height: size }}>
       {face}
-      <ZenoBadge size={badge} />
+      {paid && <PaidBadge size={badge} />}
+      {onZeno && <ZenoBadge size={badge} />}
+    </span>
+  );
+}
+
+/**
+ * The little card on the top-left of someone's picture: they paid the bill, so
+ * everyone else owes them. Kept opposite the Zeno badge so the two never clash.
+ */
+export function PaidBadge({ size = 18, inline = false }: { size?: number; inline?: boolean }) {
+  return (
+    <span
+      className={`paid-badge${inline ? ' paid-badge--inline' : ''}`}
+      role="img"
+      aria-label="Paid the bill"
+      title="Paid the bill"
+      style={{ width: size, height: size }}
+    >
+      <Icon name="card" size={Math.round(size * 0.62)} stroke={2.4} />
     </span>
   );
 }

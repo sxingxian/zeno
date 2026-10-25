@@ -1479,7 +1479,8 @@
 .people-row {
   list-style: none;
   margin: 0;
-  padding: 2px 0 4px;
+  /* Room above the chips for the paid badge, which pokes out of the picture. */
+  padding: 6px 0 4px 4px;
   display: flex;
   gap: 8px;
   overflow-x: auto;
@@ -4686,6 +4687,33 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
 .zeno-badge--inline {
   vertical-align: -4px;
   margin-right: 6px;
+}
+/* Paid badge: this person paid the bill (top-left, opposite the Zeno badge) */
+.paid-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--z-ink);
+  color: var(--z-surface);
+  box-shadow: 0 0 0 1.5px var(--z-surface);
+}
+.paid-badge svg {
+  display: block;
+}
+.z-avatar-wrap > .paid-badge {
+  position: absolute;
+  left: -5px;
+  top: -4px;
+}
+.paid-badge--inline {
+  vertical-align: -4px;
+  margin-right: 6px;
+}
+.paid-legend {
+  margin: 2px 4px 0;
 }
 .zeno-badge svg {
   display: block;

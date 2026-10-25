@@ -5,7 +5,7 @@ import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { TotalsSheet } from '../components/TotalsSheet';
 import { useInDesk } from '../components/desk';
-import { Avatar, ErrorNote, FlowHeader, Sheet, initialOf, isOnZeno, tintVar } from '../components/ui';
+import { Avatar, ErrorNote, FlowHeader, Sheet, initialOf, isOnZeno, PaidBadge, tintVar } from '../components/ui';
 import { ApiRequestError } from '@zeno/ui';
 import { api } from '../lib/clients';
 import { titleCaseInput } from '../lib/format';
@@ -92,7 +92,7 @@ export function Split() {
                 className="person-chip"
                 style={{ background: tintVar(s.person.colourIndex) }}
                 onClick={() => setEditing(s.index)}
-                aria-label={`${s.person.name}, ${owed(s)}. Edit`}
+                aria-label={`${s.person.name}${s.index === draft.payerIndex ? ', paid the bill' : ''}, ${owed(s)}. Edit`}
               >
                 <Avatar
                   name={s.person.name}
@@ -100,6 +100,7 @@ export function Split() {
                   size={30}
                   src={s.person.isOwner ? myAvatar : s.person.avatarUrl}
                   onZeno={isOnZeno(s.person)}
+                  paid={s.index === draft.payerIndex}
                 />
                 <span className="person-chip-text">
                   <strong>{s.person.isOwner ? 'You' : s.person.name}</strong>
@@ -116,6 +117,15 @@ export function Split() {
             </li>
           )}
         </ul>
+        {draft.people.length > 1 && (
+          <p className="paid-legend z-muted small">
+            <PaidBadge size={16} inline />
+            {draft.people[draft.payerIndex]?.isOwner
+              ? 'You paid the bill'
+              : `${draft.people[draft.payerIndex]?.name ?? 'Someone'} paid the bill`}{' '}
+            · tap a name to change
+          </p>
+        )}
       </div>
 
       <main className="screen-main with-totals">
@@ -900,6 +910,7 @@ function PersonSheet({
             onClose();
           }}
         >
+          <Icon name="card" size={18} stroke={2} />
           {draft.payerIndex === i ? 'Paid the bill ✓' : `${person.isOwner ? 'I' : person.name} paid the bill`}
         </button>
         {draft.mode === 'items' && unassignedCount > 0 && (

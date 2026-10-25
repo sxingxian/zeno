@@ -44,6 +44,7 @@ const PATHS = {
   basket: 'M4 9h16l-2 10H6z M8 9l3-5 M16 9l-3-5',
   car: 'M5 16V11l2-5h10l2 5v5 M3 16h18 M7 19v-3 M17 19v-3 M7.5 12.5h.01 M16.5 12.5h.01',
   tag: 'M3 12V4h8l10 10-8 8z M7.5 8.5h.01',
+  card: 'M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M3 10h18 M14.5 14.5h3',
 } as const;
 
 export type IconName = keyof typeof PATHS;
