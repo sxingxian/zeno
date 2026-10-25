@@ -617,18 +617,12 @@ function ItemForm({
         </label>
         <label className="z-field" htmlFor="item-price">
           Price each ({currency})
-          <MoneyInput
-            id="item-price"
-            cents={price}
-            currency={currency}
-            onChange={changePrice}
-            allowNegative
-          />
+          <MoneyInput id="item-price" cents={price} currency={currency} onChange={changePrice} />
         </label>
       </div>
       <label className="z-field" htmlFor="item-total">
         Line total ({currency})
-        <MoneyInput id="item-total" cents={total} currency={currency} onChange={changeTotal} allowNegative />
+        <MoneyInput id="item-total" cents={total} currency={currency} onChange={changeTotal} />
       </label>
       {qtyOk ? (
         <p className="z-help">Quantity × price each. Or type the line total from the receipt.</p>
