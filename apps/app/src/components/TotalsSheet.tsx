@@ -26,8 +26,13 @@ function TotalsSheetMobile({ count, children }: { count: number; children: React
     null,
   );
   const collapsedH = useRef(0);
+  const resting = useRef(true); // collapsed and at its natural height
+  resting.current = !open && height == null;
 
-  // Collapsed: cap the list at three rows, and tell the page how much room the sheet takes.
+  // Collapsed: cap the list at three rows, and tell the page how much room the
+  // sheet takes so the last items can scroll clear of it. Re-measured whenever
+  // the sheet's size changes (fonts arriving, converted amounts, more people),
+  // not just on render, or the page's bottom room goes stale and items hide.
   const measure = useCallback(() => {
     const el = sheet.current;
     if (!el) return;
@@ -36,16 +41,25 @@ function TotalsSheetMobile({ count, children }: { count: number; children: React
       const fourth = list.children[3] as HTMLElement | undefined;
       list.style.setProperty('--rows-h', fourth ? `${fourth.offsetTop - list.offsetTop - 4}px` : 'none');
     }
-    if (!open && height == null) {
+    if (resting.current) {
       collapsedH.current = el.offsetHeight;
       document.documentElement.style.setProperty('--totals-h', `${el.offsetHeight}px`);
     }
-  }, [open, height]);
+  }, []);
 
   useLayoutEffect(measure);
   useEffect(() => {
+    const el = sheet.current;
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
+    if (el && ro) {
+      ro.observe(el);
+      const list = el.querySelector('.totals-list');
+      if (list) ro.observe(list);
+    }
     window.addEventListener('resize', measure);
+    void document.fonts?.ready.then(measure);
     return () => {
+      ro?.disconnect();
       window.removeEventListener('resize', measure);
       document.documentElement.style.removeProperty('--totals-h');
     };
@@ -53,14 +67,21 @@ function TotalsSheetMobile({ count, children }: { count: number; children: React
 
   const full = () => window.visualViewport?.height ?? window.innerHeight;
 
+  const settleTimer = useRef<number | undefined>(undefined);
   function settle(toOpen: boolean) {
     const from = sheet.current?.offsetHeight ?? collapsedH.current;
+    const to = toOpen ? full() : collapsedH.current;
+    window.clearTimeout(settleTimer.current);
     setHeight(from);
     requestAnimationFrame(() => {
-      setHeight(toOpen ? full() : collapsedH.current);
+      setHeight(to);
       setOpen(toOpen);
     });
+    // Back to resting even when nothing animates (no height change means no transitionend).
+    if (!toOpen)
+      settleTimer.current = window.setTimeout(() => setHeight(null), Math.abs(to - from) < 2 ? 30 : 420);
   }
+  useEffect(() => () => window.clearTimeout(settleTimer.current), []);
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     const el = sheet.current;

@@ -4065,6 +4065,9 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
   max-height: none;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Amounts keep clear of the scrollbar. */
+  scrollbar-gutter: stable;
+  padding-right: 4px;
 }
 .totals-sheet.is-open .totals-list {
   font-size: 15px;
