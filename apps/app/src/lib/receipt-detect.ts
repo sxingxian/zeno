@@ -146,16 +146,29 @@ export function detectReceipt(src: CanvasImageSource, sw: number, sh: number): R
   // A receipt sits in the picture; a ceiling, wall or table runs off three or more edges.
   const edges = +(best.x0 === 0) + +(best.y0 === 0) + +(best.x1 === w - 1) + +(best.y1 === h - 1);
   if (edges >= 3) return null;
-  // A receipt has printing on it: dark marks inside the light patch, and fine
-  // detail across it. A blank ceiling, wall, sky or white plate has neither.
+  // A receipt is plain, near-grey paper with rows of dark print. A blank
+  // ceiling or wall has no print; a phone or TV screen, a poster or a photo is
+  // colourful, uneven, and its text isn't in rows down the page.
+  const rowMarks = new Uint16Array(best.y1 - best.y0 + 1);
   let marks = 0;
+  let paper = 0;
+  let colour = 0;
+  let paperSum = 0;
+  let paperSq = 0;
   let detail = 0;
   let pairs = 0;
   for (let y = best.y0; y <= best.y1; y++) {
     for (let x = best.x0; x <= best.x1; x++) {
       const i = y * w + x;
       if (seen[i] !== best.id) continue;
-      if (!light[i] && lum[i]! < t - 30) marks++;
+      if (light[i]) {
+        paper++;
+        paperSum += lum[i]!;
+        paperSq += lum[i]! * lum[i]!;
+      } else if (lum[i]! < t - 30) {
+        marks++;
+      }
+      if (sat[i]! > 50) colour++;
       if (x < best.x1 && seen[i + 1] === best.id) {
         detail += Math.abs(lum[i]! - lum[i + 1]!);
         pairs++;
@@ -165,6 +178,40 @@ export function detectReceipt(src: CanvasImageSource, sw: number, sh: number): R
   const markShare = marks / best.count;
   const meanDetail = pairs ? detail / pairs : 0;
   if (markShare < 0.01 || markShare > 0.45 || meanDetail < 3.5) return null;
+  // Mostly paper, hardly any colour, and the paper an even tone.
+  if (paper / best.count < 0.6 || colour / best.count > 0.08) return null;
+  const paperMean = paperSum / Math.max(1, paper);
+  const paperStd = Math.sqrt(Math.max(0, paperSq / Math.max(1, paper) - paperMean * paperMean));
+  if (paperStd > 30) return null;
+  // Lines of print with gaps between them. Looking only well inside the paper
+  // (so the edge against a dark table doesn't count), a row "has print" when
+  // enough of it is clearly darker than the paper; count the runs of such rows.
+  const inside = (i: number, x: number, y: number) =>
+    x >= 4 &&
+    x < w - 4 &&
+    y >= 4 &&
+    y < h - 4 &&
+    seen[i - 4] === best.id &&
+    seen[i + 4] === best.id &&
+    seen[i - 4 * w] === best.id &&
+    seen[i + 4 * w] === best.id;
+  const rowInside = new Uint16Array(best.y1 - best.y0 + 1);
+  for (let y = best.y0; y <= best.y1; y++) {
+    for (let x = best.x0; x <= best.x1; x++) {
+      const i = y * w + x;
+      if (seen[i] !== best.id || !inside(i, x, y)) continue;
+      rowInside[y - best.y0]!++;
+      if (lum[i]! < paperMean - 22) rowMarks[y - best.y0]!++;
+    }
+  }
+  let runs = 0;
+  let inRun = false;
+  for (let r = 0; r < rowMarks.length; r++) {
+    const printed = rowInside[r]! > 0 && rowMarks[r]! / rowInside[r]! > 0.05;
+    if (printed && !inRun) runs++;
+    inRun = printed;
+  }
+  if (runs < 4) return null;
   // A little room around it, so no edge of the print is cut off.
   const m = Math.round(Math.max(bw, bh) * 0.04);
   const x0 = Math.max(0, best.x0 - m);
