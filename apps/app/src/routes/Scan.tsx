@@ -427,7 +427,7 @@ export function Scan() {
           : stage === 'reading'
             ? 'Zeno is reading the receipt…'
             : stage === 'backup'
-              ? 'Taking longer than usual · a second reader is helping'
+              ? 'Taking a little longer than usual…'
               : stage === 'second_pass'
                 ? 'Almost there · taking a closer look'
                 : 'Still reading · long receipts take a little longer'
