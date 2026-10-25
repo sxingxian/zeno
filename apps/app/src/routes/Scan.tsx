@@ -17,6 +17,7 @@ import {
 } from '../lib/receipt-detect';
 import { useSession } from '../lib/session';
 import { CropEditor } from '../components/CropEditor';
+import { saveReceiptPhoto } from '../lib/receipt-photo';
 import { knownQuota, loadQuota, rememberQuota, useManualEntry } from '../lib/quota';
 import type { Quota, ScanResponse } from '../lib/types';
 
@@ -296,7 +297,10 @@ export function Scan() {
       justScanned.current = true;
       rememberQuota(res.quota);
       stopCamera();
-      start(newDraft(res.receipt, res.check, ownerName));
+      const d = newDraft(res.receipt, res.check, ownerName);
+      // Kept on this phone so it can be looked at while checking; deleted with the bill.
+      if (d.scannedAt) await saveReceiptPhoto(image, d.scannedAt);
+      start(d);
       navigate('/check');
     } catch (e) {
       setStill(null);

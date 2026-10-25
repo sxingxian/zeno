@@ -18,11 +18,13 @@ import {
 import { DateField, TimeField, todayIso } from '@zeno/ui';
 import { useReceiptTax } from '../lib/tax';
 import { CurrencyCard } from '../components/CurrencyCard';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { MoneyInput } from '../components/MoneyInput';
 import { FlowHeader, Sheet } from '../components/ui';
+import { PhotoViewer } from '../components/PhotoViewer';
+import { loadReceiptPhoto } from '../lib/receipt-photo';
 import { EarnScansSheet, useRewardOffer } from '../components/EarnScans';
 import { useInDesk } from '../components/desk';
 import { useDraft } from '../lib/draft';
@@ -84,6 +86,24 @@ export function Check() {
   const KIND_LABEL = kindLabels(taxName);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [earnOpen, setEarnOpen] = useState(false);
+  // The receipt photo, if this bill was scanned on this phone (kept until the bill is done).
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [viewingPhoto, setViewingPhoto] = useState(false);
+  const scannedAt = draft?.scannedAt;
+  useEffect(() => {
+    let url: string | null = null;
+    let alive = true;
+    void loadReceiptPhoto(scannedAt).then((blob) => {
+      if (!alive || !blob) return;
+      url = URL.createObjectURL(blob);
+      setPhotoUrl(url);
+    });
+    return () => {
+      alive = false;
+      if (url) URL.revokeObjectURL(url);
+      setPhotoUrl(null);
+    };
+  }, [scannedAt]);
   const [rewardOffer] = useRewardOffer();
   // Plus already has the most scans there are: no upsell when they run out.
   const { me, isGuest } = useSession();
@@ -180,7 +200,16 @@ export function Check() {
         step={1}
         onBack={back}
         action={
-          editingBill || draft.outOfScans || desk ? undefined : (
+          photoUrl ? (
+            <button
+              type="button"
+              className="photo-thumb"
+              aria-label="See the receipt photo"
+              onClick={() => setViewingPhoto(true)}
+            >
+              <img src={photoUrl} alt="" />
+            </button>
+          ) : editingBill || draft.outOfScans || desk ? undefined : (
             <button
               type="button"
               className="z-icon-btn glass"
@@ -192,6 +221,7 @@ export function Check() {
           )
         }
       />
+      {viewingPhoto && photoUrl && <PhotoViewer url={photoUrl} onClose={() => setViewingPhoto(false)} />}
       <Sheet open={confirmLeave} onClose={() => setConfirmLeave(false)} title="Discard your changes?">
         <div className="z-stack">
           <p className="z-muted">

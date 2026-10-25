@@ -1,3 +1,4 @@
+import { deleteReceiptPhoto, keepReceiptPhotoFor } from './receipt-photo';
 import type { ArithmeticResult, Conversion, ParsedReceipt } from '@zeno/core';
 import {
   checkArithmetic,
@@ -260,12 +261,19 @@ export function DraftProvider({ children }: { children: ReactNode }) {
     }
   }, [draft]);
 
-  const start = useCallback((d: Draft) => setDraft(d), []);
+  // The receipt photo lives only as long as the bill it was scanned for.
+  const start = useCallback((d: Draft) => {
+    void keepReceiptPhotoFor(d.scannedAt);
+    setDraft(d);
+  }, []);
   const update = useCallback(
     (fn: (d: Draft) => Draft) => setDraft((d) => (d ? { ...fn(d), dirty: true } : d)),
     [],
   );
-  const clear = useCallback(() => setDraft(null), []);
+  const clear = useCallback(() => {
+    void deleteReceiptPhoto();
+    setDraft(null);
+  }, []);
   const value = useMemo(() => ({ draft, start, update, clear }), [draft, start, update, clear]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
