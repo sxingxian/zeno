@@ -13,7 +13,7 @@ import { CATEGORY_STYLE, OTHER_STYLE, categorySearchText } from '../lib/categori
 import { AdSlot, ConsentBanner } from '../lib/ads';
 import { rememberQuota } from '../lib/quota';
 import { EarnScansRow } from '../components/EarnScans';
-import { PhotoScanButton } from '../components/PhotoScanButton';
+import { AccountMenu } from '../components/AccountMenu';
 import type { MyBill, Quota } from '../lib/types';
 import { quotaText } from './Scan';
 import { useCountry } from '../lib/tax';
@@ -162,7 +162,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
   return (
     <div className="screen with-tabbar">
       <PageHeader title={sharedOnly ? 'Shared with you' : 'History'}>
-        {!sharedOnly && <PhotoScanButton />}
+        <AccountMenu />
       </PageHeader>
       <main className="screen-main history-main">
         {!sharedOnly && <InstallHint />}

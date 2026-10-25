@@ -5,6 +5,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from './Icon';
 import { useDeskTop, useInDesk } from './desk';
 import { knownQuota } from '../lib/quota';
+import { handOverPhoto } from '../lib/receipt-detect';
 import type { Quota } from '../lib/types';
 import { OutOfScansSheet } from './EarnScans';
 
@@ -352,8 +353,10 @@ export function TabBar() {
   const { pathname } = useLocation();
   const desk = useInDesk();
   const [outOfScans, setOutOfScans] = useState<Quota | null>(null);
+  const navigate = useNavigate();
+  const photos = useRef<HTMLInputElement>(null);
   // The glass lens under the current tab (iOS only; hidden elsewhere by CSS).
-  const at = pathname.startsWith('/history') ? 0 : pathname.startsWith('/settings') ? 2 : -1;
+  const at = pathname.startsWith('/history') ? 0 : -1;
   if (desk) return null; // the desktop sidebar is the navigation
   return (
     <nav className="tabbar" aria-label="Main">
@@ -379,7 +382,35 @@ export function TabBar() {
       >
         <Icon name="frame" size={26} stroke={1.9} />
       </Link>
-      <TabLink to="/settings" icon="user" label="Account" />
+      {/* Photos: pick a receipt from the phone and read it straight away. */}
+      <button
+        type="button"
+        className="tab tab-btn"
+        aria-label="Scan a receipt from your photos"
+        onClick={() => {
+          const q = knownQuota();
+          if (q?.remaining === 0) setOutOfScans(q);
+          else photos.current?.click();
+        }}
+      >
+        <Icon name="gallery" size={22} />
+        <span>Photos</span>
+      </button>
+      <input
+        ref={photos}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+        className="z-sr"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          handOverPhoto(file);
+          navigate('/scan');
+        }}
+      />
       <OutOfScansSheet open={!!outOfScans} onClose={() => setOutOfScans(null)} quota={outOfScans} />
     </nav>
   );
