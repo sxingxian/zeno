@@ -43,6 +43,10 @@
   --z-p8: #d6a2cb;
   --z-p9: #b9967a;
   --z-p10: #a4adb8;
+  /* A person colour deep enough to read as text (their initial and outline) on this theme. Light: same hue, darker and richer. Mix is the fallback for browsers without relative colour. */
+  --z-person-ink-mix: 52%;
+  --z-person-ink-l: 0.52;
+  --z-person-ink-c: calc(c * 1.6);
   --z-p1-tint: #f7e3e6;
   --z-p2-tint: #e3e9f3;
   --z-p3-tint: #e6ece5;
@@ -101,6 +105,9 @@
     --z-p8: #ecbfe2;
     --z-p9: #d9b89c;
     --z-p10: #c3cbd6;
+    --z-person-ink-mix: 100%;
+    --z-person-ink-l: l;
+    --z-person-ink-c: c;
   }
 }
 
@@ -137,6 +144,9 @@
   --z-p8: #ecbfe2;
   --z-p9: #d9b89c;
   --z-p10: #c3cbd6;
+  --z-person-ink-mix: 100%;
+  --z-person-ink-l: l;
+  --z-person-ink-c: c;
 }
 
 /* Ruled-paper background used by every surface */

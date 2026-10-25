@@ -1,6 +1,6 @@
 import { PEOPLE_COLOUR_COUNT, personColourVar } from '@zeno/tokens';
 import { formatMoney } from '@zeno/core';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { TotalsSheet } from '../components/TotalsSheet';
@@ -159,7 +159,12 @@ export function Split() {
                             className="toggle-dot"
                             aria-pressed={on}
                             aria-label={`${p.name} ${on ? 'has' : 'does not have'} ${it.name}`}
-                            style={on ? { background: personColourVar(p.colourIndex) } : undefined}
+                            style={
+                              {
+                                '--dot': personColourVar(p.colourIndex),
+                                ...(on ? { background: personColourVar(p.colourIndex) } : {}),
+                              } as CSSProperties
+                            }
                             onClick={() => toggle(i, pi)}
                           >
                             {initialOf(p.name)}

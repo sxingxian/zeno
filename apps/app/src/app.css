@@ -1549,12 +1549,21 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 1.5px dashed var(--z-line-strong);
+  /* Off: a dashed ring and initial in the person's own colour (deepened on paper so it reads). */
+  --dot-ink: color-mix(in oklab, var(--dot, var(--z-muted)) var(--z-person-ink-mix, 100%), var(--z-ink));
+  border: 2px dashed var(--dot-ink);
   background: transparent;
-  color: var(--z-muted);
+  color: var(--dot-ink);
   font: 400 19px var(--z-font-display);
   cursor: pointer;
   transition: transform 120ms var(--z-ease);
+}
+@supports (color: oklch(from red l c h)) {
+  .toggle-dot {
+    --dot-ink: oklch(
+      from var(--dot, var(--z-muted)) var(--z-person-ink-l, l) var(--z-person-ink-c, c) h
+    );
+  }
 }
 .toggle-dot[aria-pressed='true'] {
   border: 0;
