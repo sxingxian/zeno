@@ -159,10 +159,11 @@ export async function encodeReceipt(
   sw: number,
   sh: number,
   rect: Rect | null,
+  maxEdgeOverride?: number,
 ): Promise<Blob> {
   const r = rect ?? { x: 0, y: 0, w: sw, h: sh };
   const tall = Math.max(r.w, r.h) / Math.max(1, Math.min(r.w, r.h)) >= 2.2;
-  const maxEdge = tall ? 2000 : 1400;
+  const maxEdge = maxEdgeOverride ?? (tall ? 2000 : 1400);
   const scale = Math.min(1, maxEdge / Math.max(r.w, r.h));
   const w = Math.max(1, Math.round(r.w * scale));
   const h = Math.max(1, Math.round(r.h * scale));
@@ -181,20 +182,61 @@ export async function encodeReceipt(
   return blob;
 }
 
+/** A photo ready to read: what's sent, a preview of the whole photo, and where the receipt is in it. */
+export interface PreparedPhoto {
+  /** The receipt (or the whole photo), JPEG, no metadata: what's sent. */
+  blob: Blob;
+  /** The whole photo, as seen, for the screen while it's read. */
+  preview: Blob;
+  /** Where the receipt is in the photo, or null when the whole photo is read. */
+  rect: Rect | null;
+  width: number;
+  height: number;
+}
+
+async function previewOf(src: CanvasImageSource, sw: number, sh: number): Promise<Blob> {
+  return encodeReceipt(src, sw, sh, null, 1280);
+}
+
 /** A picked photo, found and trimmed to the receipt. */
-export async function prepareReceiptPhoto(file: File): Promise<Blob> {
+export async function prepareReceiptPhoto(file: File): Promise<PreparedPhoto> {
   if (!file.type.startsWith('image/')) throw new Error('not_an_image');
   if (file.size > 25 * 1024 * 1024) throw new Error('image_too_large');
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   try {
-    return await encodeReceipt(
-      bitmap,
-      bitmap.width,
-      bitmap.height,
-      detectReceipt(bitmap, bitmap.width, bitmap.height),
-    );
+    const { width, height } = bitmap;
+    const rect = detectReceipt(bitmap, width, height);
+    const blob = await encodeReceipt(bitmap, width, height, rect);
+    return { blob, preview: await previewOf(bitmap, width, height), rect, width, height };
   } finally {
     bitmap.close();
+  }
+}
+
+/**
+ * The camera's current frame, frozen: found, trimmed and kept as seen. One
+ * snapshot is used for finding, sending and showing, so they always match.
+ */
+export async function prepareCameraFrame(
+  video: HTMLVideoElement,
+  lastSeen: Rect | null,
+): Promise<PreparedPhoto> {
+  const width = video.videoWidth;
+  const height = video.videoHeight;
+  if (!width || !height) throw new Error('camera_not_ready');
+  const snap = document.createElement('canvas');
+  snap.width = width;
+  snap.height = height;
+  const ctx = snap.getContext('2d', { alpha: false });
+  if (!ctx) throw new Error('canvas_unavailable');
+  ctx.drawImage(video, 0, 0, width, height);
+  try {
+    const rect = detectReceipt(snap, width, height) ?? lastSeen;
+    const blob = await encodeReceipt(snap, width, height, rect);
+    return { blob, preview: await previewOf(snap, width, height), rect, width, height };
+  } finally {
+    snap.width = 0;
+    snap.height = 0;
   }
 }
 

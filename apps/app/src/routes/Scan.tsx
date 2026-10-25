@@ -8,9 +8,10 @@ import { emptyReceipt, newDraft, useDraft } from '../lib/draft';
 import {
   clearHandedPhoto,
   detectReceipt,
-  encodeReceipt,
   peekHandedPhoto,
+  prepareCameraFrame,
   prepareReceiptPhoto,
+  type PreparedPhoto,
   type Rect,
 } from '../lib/receipt-detect';
 import { useSession } from '../lib/session';
@@ -66,6 +67,14 @@ export function Scan() {
     null,
   );
   const lastRect = useRef<Rect | null>(null);
+  // While reading: where the frame sits on the frozen photo (exactly what's sent), or the whole photo.
+  const [reading, setReading] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    whole: boolean;
+  } | null>(null);
   // A photo picked on the home screen: read it straight away, no camera.
   const [handed] = useState(() => peekHandedPhoto());
   const handedSent = useRef(false);
@@ -204,7 +213,34 @@ export function Scan() {
   const ownerName = me?.profile?.display_name?.split(' ')[0] || 'You';
   const outOfScans = quota?.remaining === 0;
 
-  async function upload(getImage: () => Promise<Blob>, showStill = true) {
+  /**
+   * Where the part being read sits on screen. The frozen photo is shown as it
+   * was seen (camera: filling the screen; picked photo: whole, fitted), so the
+   * frame lands on the same spot. Kept between the header and the controls.
+   */
+  function placeReading(pr: PreparedPhoto, fill: 'cover' | 'contain') {
+    const root = rootRef.current;
+    if (!root) return null;
+    const cw = root.clientWidth;
+    const ch = root.clientHeight;
+    const k =
+      fill === 'cover' ? Math.max(cw / pr.width, ch / pr.height) : Math.min(cw / pr.width, ch / pr.height);
+    const ox = (cw - pr.width * k) / 2;
+    const oy = (ch - pr.height * k) / 2;
+    const r = pr.rect ?? { x: 0, y: 0, w: pr.width, h: pr.height };
+    const topLimit = (root.querySelector<HTMLElement>('.scan-top')?.offsetHeight ?? 90) + 8;
+    // Down to the controls: the frame shows all of what's sent (the status pill may sit over its edge).
+    const controlsTop = root.querySelector<HTMLElement>('.cam-controls')?.getBoundingClientRect().top;
+    const bottomLimit = (controlsTop != null ? controlsTop - root.getBoundingClientRect().top : ch - 190) - 10;
+    const left = Math.max(12, r.x * k + ox);
+    const top = Math.max(topLimit, r.y * k + oy);
+    const right = Math.min(cw - 12, (r.x + r.w) * k + ox);
+    const bottom = Math.min(bottomLimit, (r.y + r.h) * k + oy);
+    if (right - left < 40 || bottom - top < 40) return null;
+    return { left, top, width: right - left, height: bottom - top, whole: !pr.rect };
+  }
+
+  async function upload(prepare: () => Promise<PreparedPhoto>, fromCamera: boolean) {
     setError(null);
     setErrorCode(null);
     if (outOfScans) {
@@ -215,9 +251,12 @@ export function Scan() {
     setStage('sending');
     const timers: number[] = [];
     try {
-      const image = await getImage();
-      // Keep the photo on screen while it's read (in memory only; never saved).
-      if (showStill) setStill({ url: URL.createObjectURL(image), fromCamera: cam === 'live' });
+      const pr = await prepare();
+      const image = pr.blob;
+      // Keep the photo on screen while it's read, as it was seen (in memory only;
+      // never saved), with the frame on exactly the part that's sent.
+      setStill({ url: URL.createObjectURL(pr.preview), fromCamera });
+      setReading(placeReading(pr, fromCamera ? 'cover' : 'contain'));
       video.current?.pause();
       timers.push(window.setTimeout(() => setStage((s) => (s === 'sending' ? 'reading' : s)), 900));
       timers.push(window.setTimeout(() => setStage((s) => (s === 'reading' ? 'long' : s)), 12_000));
@@ -237,6 +276,7 @@ export function Scan() {
       navigate('/check');
     } catch (e) {
       setStill(null);
+      setReading(null);
       void video.current?.play().catch(() => undefined);
       if (e instanceof ApiRequestError) {
         if (e.code === 'scan_limit_reached')
@@ -275,8 +315,7 @@ export function Scan() {
     const v = video.current;
     if (cam === 'live' && v && v.videoWidth) {
       // Framed automatically: the receipt as found now, else as last seen, else the whole frame.
-      const rect = detectReceipt(v, v.videoWidth, v.videoHeight) ?? lastRect.current;
-      void upload(() => encodeReceipt(v, v.videoWidth, v.videoHeight, rect));
+      void upload(() => prepareCameraFrame(v, lastRect.current), true);
     } else nativeCamera.current?.click();
   }
 
@@ -291,7 +330,7 @@ export function Scan() {
     if (file.size > 25 * 1024 * 1024) return setError(errorMessage('image_too_large'));
     stopCamera();
     // No framing by hand: the receipt is found and trimmed on the phone (or the whole photo is sent).
-    void upload(() => prepareReceiptPhoto(file));
+    void upload(() => prepareReceiptPhoto(file), false);
   }
 
   async function toggleTorch() {
@@ -315,15 +354,17 @@ export function Scan() {
   }
 
   const status = busy
-    ? stage === 'sending'
-      ? 'Sending the photo…'
-      : stage === 'reading'
-        ? 'Zeno is reading the receipt…'
-        : stage === 'backup'
-          ? 'Taking longer than usual · a second reader is helping'
-          : stage === 'second_pass'
-            ? 'Almost there · taking a closer look'
-            : 'Still reading · long receipts take a little longer'
+    ? reading?.whole && (stage === 'sending' || stage === 'reading')
+      ? 'Reading the whole photo…'
+      : stage === 'sending'
+        ? 'Sending the photo…'
+        : stage === 'reading'
+          ? 'Zeno is reading the receipt…'
+          : stage === 'backup'
+            ? 'Taking longer than usual · a second reader is helping'
+            : stage === 'second_pass'
+              ? 'Almost there · taking a closer look'
+              : 'Still reading · long receipts take a little longer'
     : cam === 'live'
       ? found
         ? 'Receipt found · hold steady and tap'
@@ -332,8 +373,20 @@ export function Scan() {
         ? 'Starting the camera…'
         : 'Camera is off · tap the button to take a photo';
 
+  // The frame: on the part being read while reading, else on the receipt the camera found, else centred.
+  const frameBox = busy ? reading : found;
+  const frameClass = busy
+    ? reading
+      ? reading.whole
+        ? ' is-reading is-whole'
+        : ' is-reading is-found'
+      : ''
+    : found
+      ? ' is-found'
+      : '';
+
   return (
-    <div ref={rootRef} className={`scan-cam${busy ? ' is-busy' : ''}`}>
+    <div ref={rootRef} className={`scan-cam${busy ? ' is-busy' : ''}${busy && reading ? ' is-reading' : ''}`}>
       <video
         ref={video}
         className={`scan-video${camReady ? ' is-ready' : ''}`}
@@ -387,15 +440,15 @@ export function Scan() {
 
       <div
         ref={frameRef}
-        className={`scan-frame-cam${found && !busy ? ' is-found' : ''}`}
+        className={`scan-frame-cam${frameClass}`}
         aria-hidden="true"
         style={
-          found && !busy
+          frameBox
             ? {
-                left: found.left,
-                top: found.top,
-                width: found.width,
-                height: found.height,
+                left: frameBox.left,
+                top: frameBox.top,
+                width: frameBox.width,
+                height: frameBox.height,
                 transform: 'none',
                 minHeight: 0,
               }

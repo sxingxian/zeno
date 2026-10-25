@@ -1001,6 +1001,20 @@
     transition: color 200ms ease;
   }
 }
+/* While reading: the photo stays as seen, everything outside the frame dims. */
+.scan-cam.is-reading .scan-still {
+  filter: none;
+  animation: none;
+}
+.scan-frame-cam.is-reading {
+  border-radius: 14px;
+  box-shadow: 0 0 0 100vmax rgba(16, 16, 20, 0.58);
+  transition: none;
+}
+.scan-frame-cam.is-whole {
+  color: #fffdf8;
+  box-shadow: 0 0 0 100vmax rgba(16, 16, 20, 0.4);
+}
 .scan-corners {
   position: absolute;
   inset: 0;
