@@ -15,7 +15,7 @@ export interface Rect {
   h: number;
 }
 
-const SIZE = 200;
+const SIZE = 280;
 let work: HTMLCanvasElement | null = null;
 
 function workCanvas(w: number, h: number): CanvasRenderingContext2D | null {
@@ -100,16 +100,18 @@ export function detectReceipt(src: CanvasImageSource, sw: number, sh: number): R
       mask[y * w + x] = on;
     }
   }
-  // Biggest light patch.
-  const seen = new Uint8Array(n);
+  // Biggest light patch (each pixel remembers which patch it's in).
+  const seen = new Int32Array(n);
+  let label = 0;
   const queue = new Int32Array(n);
-  let best: { count: number; x0: number; y0: number; x1: number; y1: number } | null = null;
+  let best: { id: number; count: number; x0: number; y0: number; x1: number; y1: number } | null = null;
   for (let s = 0; s < n; s++) {
     if (!mask[s] || seen[s]) continue;
+    const id = ++label;
     let head = 0;
     let tail = 0;
     queue[tail++] = s;
-    seen[s] = 1;
+    seen[s] = id;
     let count = 0;
     let x0 = w;
     let y0 = h;
@@ -127,12 +129,12 @@ export function detectReceipt(src: CanvasImageSource, sw: number, sh: number): R
       const next = [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1];
       for (const q of next) {
         if (q >= 0 && mask[q] && !seen[q]) {
-          seen[q] = 1;
+          seen[q] = id;
           queue[tail++] = q;
         }
       }
     }
-    if (!best || count > best.count) best = { count, x0, y0, x1, y1 };
+    if (!best || count > best.count) best = { id, count, x0, y0, x1, y1 };
   }
   if (!best) return null;
   const bw = best.x1 - best.x0 + 1;
@@ -141,6 +143,28 @@ export function detectReceipt(src: CanvasImageSource, sw: number, sh: number): R
   // Too small to be the receipt, the whole picture (nothing to trim), or not paper-shaped.
   if (best.count < n * 0.06 || boxArea > n * 0.92 || best.count / boxArea < 0.55) return null;
   if (Math.min(bw, bh) < 12) return null;
+  // A receipt sits in the picture; a ceiling, wall or table runs off three or more edges.
+  const edges = +(best.x0 === 0) + +(best.y0 === 0) + +(best.x1 === w - 1) + +(best.y1 === h - 1);
+  if (edges >= 3) return null;
+  // A receipt has printing on it: dark marks inside the light patch, and fine
+  // detail across it. A blank ceiling, wall, sky or white plate has neither.
+  let marks = 0;
+  let detail = 0;
+  let pairs = 0;
+  for (let y = best.y0; y <= best.y1; y++) {
+    for (let x = best.x0; x <= best.x1; x++) {
+      const i = y * w + x;
+      if (seen[i] !== best.id) continue;
+      if (!light[i] && lum[i]! < t - 30) marks++;
+      if (x < best.x1 && seen[i + 1] === best.id) {
+        detail += Math.abs(lum[i]! - lum[i + 1]!);
+        pairs++;
+      }
+    }
+  }
+  const markShare = marks / best.count;
+  const meanDetail = pairs ? detail / pairs : 0;
+  if (markShare < 0.01 || markShare > 0.45 || meanDetail < 3.5) return null;
   // A little room around it, so no edge of the print is cut off.
   const m = Math.round(Math.max(bw, bh) * 0.04);
   const x0 = Math.max(0, best.x0 - m);

@@ -4762,3 +4762,112 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
   font-size: 13px;
   color: var(--z-muted);
 }
+
+/* Cropping a picked photo: the whole photo, a box with corner grips, the rest dimmed. */
+/* Where a picked photo sits, cropping and then reading: same place, so nothing jumps. */
+.photo-area,
+.crop-edit,
+.scan-still.is-file {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(112px + env(safe-area-inset-top));
+  bottom: calc(256px + env(safe-area-inset-bottom));
+}
+.photo-area {
+  pointer-events: none;
+  visibility: hidden;
+}
+.scan-still.is-file {
+  width: 100%;
+  height: calc(100% - 368px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+.crop-edit {
+  z-index: 1;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.crop-img {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+.crop-box {
+  position: absolute;
+  border: 1.5px solid rgba(255, 253, 248, 0.85);
+  border-radius: 6px;
+  box-shadow: 0 0 0 100vmax rgba(16, 16, 20, 0.6);
+  cursor: move;
+  touch-action: none;
+}
+/* 44 px to grab, an L-shaped corner to see. */
+.crop-grip {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  touch-action: none;
+}
+.crop-grip::before {
+  content: '';
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 0 solid #b9e2b5;
+}
+.crop-grip--nw {
+  left: -22px;
+  top: -22px;
+  cursor: nwse-resize;
+}
+.crop-grip--nw::before {
+  left: 20px;
+  top: 20px;
+  border-width: 4px 0 0 4px;
+  border-radius: 8px 0 0 0;
+}
+.crop-grip--ne {
+  right: -22px;
+  top: -22px;
+  cursor: nesw-resize;
+}
+.crop-grip--ne::before {
+  right: 20px;
+  top: 20px;
+  border-width: 4px 4px 0 0;
+  border-radius: 0 8px 0 0;
+}
+.crop-grip--sw {
+  left: -22px;
+  bottom: -22px;
+  cursor: nesw-resize;
+}
+.crop-grip--sw::before {
+  left: 20px;
+  bottom: 20px;
+  border-width: 0 0 4px 4px;
+  border-radius: 0 0 0 8px;
+}
+.crop-grip--se {
+  right: -22px;
+  bottom: -22px;
+  cursor: nwse-resize;
+}
+.crop-grip--se::before {
+  right: 20px;
+  bottom: 20px;
+  border-width: 0 4px 4px 0;
+  border-radius: 0 0 8px 0;
+}
+.shutter--use {
+  display: grid;
+  place-items: center;
+  color: #1f1d1a;
+  background: #fffdf8;
+}
+.shutter--use span {
+  display: none;
+}

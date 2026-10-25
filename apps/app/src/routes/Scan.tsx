@@ -8,6 +8,7 @@ import { emptyReceipt, newDraft, useDraft } from '../lib/draft';
 import {
   clearHandedPhoto,
   detectReceipt,
+  encodeReceipt,
   peekHandedPhoto,
   prepareCameraFrame,
   prepareReceiptPhoto,
@@ -15,6 +16,7 @@ import {
   type Rect,
 } from '../lib/receipt-detect';
 import { useSession } from '../lib/session';
+import { CropEditor } from '../components/CropEditor';
 import { knownQuota, loadQuota, rememberQuota, useManualEntry } from '../lib/quota';
 import type { Quota, ScanResponse } from '../lib/types';
 
@@ -61,8 +63,19 @@ export function Scan() {
   const [still, setStill] = useState<{ url: string; fromCamera: boolean } | null>(null);
   const [stage, setStage] = useState<'sending' | 'reading' | 'long' | 'backup' | 'second_pass'>('sending');
   const frameRef = useRef<HTMLDivElement>(null);
+  // Where a picked photo sits (cropping, then reading), so it doesn't move between the two.
+  const areaRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   // Auto-framing: where the receipt is on screen (the frame moves to it) and in the video (what's sent).
+  // A picked photo being cropped before it's read.
+  const [cropping, setCropping] = useState<{
+    bitmap: ImageBitmap;
+    preview: Blob;
+    url: string;
+    width: number;
+    height: number;
+    rect: Rect;
+  } | null>(null);
   const [found, setFound] = useState<{ left: number; top: number; width: number; height: number } | null>(
     null,
   );
@@ -151,17 +164,19 @@ export function Scan() {
 
   // Auto-framing: a few times a second, find the receipt in the camera view and move the frame to it.
   useEffect(() => {
-    if (cam !== 'live' || busy || !camReady) {
+    if (cam !== 'live' || busy || !camReady || cropping) {
       setFound(null);
       return;
     }
     let misses = 0;
+    let hits = 0;
     const timer = window.setInterval(() => {
       const v = video.current;
       const root = rootRef.current;
       if (!v || !root || !v.videoWidth || document.hidden) return;
       const r = detectReceipt(v, v.videoWidth, v.videoHeight);
       if (!r) {
+        hits = 0;
         if (++misses >= 3) {
           lastRect.current = null;
           setFound(null);
@@ -170,6 +185,8 @@ export function Scan() {
       }
       misses = 0;
       lastRect.current = r;
+      // Only say "found" once it's seen in a couple of frames running.
+      if (++hits < 2) return;
       // The video fills the screen (object-fit: cover): map video pixels to screen pixels.
       const cw = root.clientWidth;
       const ch = root.clientHeight;
@@ -197,7 +214,7 @@ export function Scan() {
       );
     }, 300);
     return () => window.clearInterval(timer);
-  }, [cam, busy, camReady]);
+  }, [cam, busy, camReady, cropping]);
 
   // A photo picked on the home screen: read it as soon as the allowance is known.
   useEffect(() => {
@@ -223,15 +240,22 @@ export function Scan() {
     if (!root) return null;
     const cw = root.clientWidth;
     const ch = root.clientHeight;
+    // Camera: the photo fills the screen. Picked photo: fitted whole in the photo area.
+    const area = fill === 'contain' ? areaRef.current : null;
+    const ax = area?.offsetLeft ?? 0;
+    const ay = area?.offsetTop ?? 0;
+    const aw = area?.clientWidth || cw;
+    const ah = area?.clientHeight || ch;
     const k =
-      fill === 'cover' ? Math.max(cw / pr.width, ch / pr.height) : Math.min(cw / pr.width, ch / pr.height);
-    const ox = (cw - pr.width * k) / 2;
-    const oy = (ch - pr.height * k) / 2;
+      fill === 'cover' ? Math.max(aw / pr.width, ah / pr.height) : Math.min(aw / pr.width, ah / pr.height);
+    const ox = ax + (aw - pr.width * k) / 2;
+    const oy = ay + (ah - pr.height * k) / 2;
     const r = pr.rect ?? { x: 0, y: 0, w: pr.width, h: pr.height };
     const topLimit = (root.querySelector<HTMLElement>('.scan-top')?.offsetHeight ?? 90) + 8;
     // Down to the controls: the frame shows all of what's sent (the status pill may sit over its edge).
     const controlsTop = root.querySelector<HTMLElement>('.cam-controls')?.getBoundingClientRect().top;
-    const bottomLimit = (controlsTop != null ? controlsTop - root.getBoundingClientRect().top : ch - 190) - 10;
+    const bottomLimit =
+      (controlsTop != null ? controlsTop - root.getBoundingClientRect().top : ch - 190) - 10;
     const left = Math.max(12, r.x * k + ox);
     const top = Math.max(topLimit, r.y * k + oy);
     const right = Math.min(cw - 12, (r.x + r.w) * k + ox);
@@ -329,8 +353,44 @@ export function Scan() {
     if (!file.type.startsWith('image/')) return setError(errorMessage('unsupported_image'));
     if (file.size > 25 * 1024 * 1024) return setError(errorMessage('image_too_large'));
     stopCamera();
-    // No framing by hand: the receipt is found and trimmed on the phone (or the whole photo is sent).
-    void upload(() => prepareReceiptPhoto(file), false);
+    // Crop first: the box starts on the receipt Zeno found, or the whole photo.
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const { width, height } = bitmap;
+      const rect = detectReceipt(bitmap, width, height) ?? { x: 0, y: 0, w: width, h: height };
+      const preview = await encodeReceipt(bitmap, width, height, null, 1600);
+      setCropping({ bitmap, preview, url: URL.createObjectURL(preview), width, height, rect });
+    } catch {
+      // A format this browser can't open: read it as it is, no crop.
+      void upload(() => prepareReceiptPhoto(file), false);
+    }
+  }
+
+  function endCrop(): NonNullable<typeof cropping> | null {
+    const c = cropping;
+    if (c) URL.revokeObjectURL(c.url);
+    setCropping(null);
+    return c;
+  }
+
+  function cancelCrop() {
+    endCrop()?.bitmap.close();
+    if (handed) navigate('/history');
+    else void startCamera();
+  }
+
+  function confirmCrop() {
+    const c = endCrop();
+    if (!c) return;
+    const whole = c.rect.x <= 1 && c.rect.y <= 1 && c.rect.w >= c.width - 2 && c.rect.h >= c.height - 2;
+    void upload(async () => {
+      try {
+        const blob = await encodeReceipt(c.bitmap, c.width, c.height, whole ? null : c.rect);
+        return { blob, preview: c.preview, rect: whole ? null : c.rect, width: c.width, height: c.height };
+      } finally {
+        c.bitmap.close();
+      }
+    }, false);
   }
 
   async function toggleTorch() {
@@ -353,25 +413,27 @@ export function Scan() {
     navigate('/check', { replace: !!outOf });
   }
 
-  const status = busy
-    ? reading?.whole && (stage === 'sending' || stage === 'reading')
-      ? 'Reading the whole photo…'
-      : stage === 'sending'
-        ? 'Sending the photo…'
-        : stage === 'reading'
-          ? 'Zeno is reading the receipt…'
-          : stage === 'backup'
-            ? 'Taking longer than usual · a second reader is helping'
-            : stage === 'second_pass'
-              ? 'Almost there · taking a closer look'
-              : 'Still reading · long receipts take a little longer'
-    : cam === 'live'
-      ? found
-        ? 'Receipt found · hold steady and tap'
-        : 'Point at the receipt · Zeno frames it for you'
-      : cam === 'starting'
-        ? 'Starting the camera…'
-        : 'Camera is off · tap the button to take a photo';
+  const status = cropping
+    ? 'Drag the corners to fit the receipt'
+    : busy
+      ? reading?.whole && (stage === 'sending' || stage === 'reading')
+        ? 'Reading the whole photo…'
+        : stage === 'sending'
+          ? 'Sending the photo…'
+          : stage === 'reading'
+            ? 'Zeno is reading the receipt…'
+            : stage === 'backup'
+              ? 'Taking longer than usual · a second reader is helping'
+              : stage === 'second_pass'
+                ? 'Almost there · taking a closer look'
+                : 'Still reading · long receipts take a little longer'
+      : cam === 'live'
+        ? found
+          ? 'Receipt found · hold steady and tap'
+          : 'Point at the receipt · Zeno frames it for you'
+        : cam === 'starting'
+          ? 'Starting the camera…'
+          : 'Camera is off · tap the button to take a photo';
 
   // The frame: on the part being read while reading, else on the receipt the camera found, else centred.
   const frameBox = busy ? reading : found;
@@ -393,6 +455,7 @@ export function Scan() {
         playsInline
         muted
         aria-hidden="true"
+        hidden={!!cropping}
         onPlaying={(e) => {
           // Show the camera only once a full-size frame is painted, so it never
           // flashes zoomed out before filling the screen.
@@ -403,6 +466,16 @@ export function Scan() {
           else setTimeout(() => setCamReady(true), 150);
         }}
       />
+      <div ref={areaRef} className="photo-area" aria-hidden="true" />
+      {cropping && (
+        <CropEditor
+          url={cropping.url}
+          width={cropping.width}
+          height={cropping.height}
+          rect={cropping.rect}
+          onChange={(rect) => setCropping((c) => (c ? { ...c, rect } : c))}
+        />
+      )}
       {still && (
         <img
           className={`scan-still${still.fromCamera ? '' : ' is-file'}`}
@@ -441,6 +514,7 @@ export function Scan() {
       <div
         ref={frameRef}
         className={`scan-frame-cam${frameClass}`}
+        hidden={!!cropping}
         aria-hidden="true"
         style={
           frameBox
@@ -482,29 +556,66 @@ export function Scan() {
       <div className="scan-bottom">
         <ErrorNote message={error} />
         {error && errorCode && <p className="cam-code">Error code: {errorCode}</p>}
-        <div className="cam-controls">
-          <button type="button" className="cam-side" onClick={() => library.current?.click()} disabled={busy}>
-            <span>
-              <Icon name="gallery" size={22} />
-            </span>
-            Photos
-          </button>
-          <button
-            type="button"
-            className="shutter"
-            aria-label="Take photo"
-            onClick={shutter}
-            disabled={busy || cam === 'starting'}
-          >
-            <span />
-          </button>
-          <button type="button" className="cam-side" onClick={() => manual()} disabled={busy}>
-            <span>
-              <Icon name="pencil" size={22} />
-            </span>
-            Type it in
-          </button>
-        </div>
+        {cropping ? (
+          <div className="cam-controls">
+            <button
+              type="button"
+              className="cam-side"
+              onClick={() => {
+                endCrop()?.bitmap.close();
+                library.current?.click();
+              }}
+            >
+              <span>
+                <Icon name="gallery" size={22} />
+              </span>
+              Another
+            </button>
+            <button
+              type="button"
+              className="shutter shutter--use"
+              aria-label="Read this part"
+              onClick={confirmCrop}
+            >
+              <Icon name="check" size={28} stroke={2.4} />
+            </button>
+            <button type="button" className="cam-side" onClick={cancelCrop}>
+              <span>
+                <Icon name="close" size={22} />
+              </span>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <div className="cam-controls">
+            <button
+              type="button"
+              className="cam-side"
+              onClick={() => library.current?.click()}
+              disabled={busy}
+            >
+              <span>
+                <Icon name="gallery" size={22} />
+              </span>
+              Photos
+            </button>
+            <button
+              type="button"
+              className="shutter"
+              aria-label="Take photo"
+              onClick={shutter}
+              disabled={busy || cam === 'starting'}
+            >
+              <span />
+            </button>
+            <button type="button" className="cam-side" onClick={() => manual()} disabled={busy}>
+              <span>
+                <Icon name="pencil" size={22} />
+              </span>
+              Type it in
+            </button>
+          </div>
+        )}
         <p className="cam-note">The photo is read, then deleted. Location data is removed first.</p>
       </div>
 
