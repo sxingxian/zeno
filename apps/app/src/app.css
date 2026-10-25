@@ -1716,8 +1716,11 @@
   gap: 14px;
   align-items: stretch;
 }
+/* The preview keeps the image's own shape. It isn't stretched to the caption's
+   height (iOS Safari then ignored aspect-ratio and cropped the story image). */
 .share-preview {
   flex: none;
+  align-self: flex-start;
   width: 44%;
   max-width: 220px;
   display: grid;
@@ -1731,10 +1734,15 @@
 .share-preview.story {
   aspect-ratio: 1080 / 1920;
 }
+/* Once drawn, the box is exactly the image: nothing can crop it. */
+.share-preview:has(img) {
+  aspect-ratio: auto;
+}
 .share-preview img {
+  grid-area: 1 / 1;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
+  object-fit: contain;
   display: block;
 }
 .share-caption {

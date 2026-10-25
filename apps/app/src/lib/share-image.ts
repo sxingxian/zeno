@@ -195,7 +195,7 @@ export async function ensureShareFonts(): Promise<void> {
 interface Layout {
   /** Scale of everything inside the paper (1 = mockup size). */
   s: number;
-  /** Max item lines shown per person before "+ n more"; 0 shows each person's total only. */
+  /** Max item lines shown per person before "+ n more". */
   maxLines: number;
 }
 
@@ -335,8 +335,8 @@ function paper(
               ]
             : []),
         ];
-    const shown = L.maxLines === 0 ? [] : rows.length > L.maxLines ? rows.slice(0, L.maxLines - 1) : rows;
-    if (L.maxLines > 0 && rows.length > L.maxLines) {
+    const shown = rows.length > L.maxLines ? rows.slice(0, L.maxLines - 1) : rows;
+    if (rows.length > L.maxLines) {
       const rest = rows.slice(L.maxLines - 1);
       const restCents =
         share.lines.slice(L.maxLines - 1).reduce((a, l) => a + l.cents, 0) + share.adjustmentsCents;
@@ -433,8 +433,7 @@ export async function renderShareImage(input: ShareImageInput, sizeName: ShareSi
     const title = input.title ?? input.merchant ?? 'The bill';
     const m = input.merchant && title.endsWith(input.merchant) ? input.merchant : null;
     const lead = m ? title.slice(0, title.length - m.length).trim() : '';
-    // Long lists get a smaller heading, so the list keeps its room.
-    let size = input.shares.length > 5 ? 96 : 120;
+    let size = 120;
     ctx.font = `italic 400 ${size}px ${SERIF}`;
     while (size > 64 && ctx.measureText(m ?? title).width > 840) {
       size -= 4;
@@ -459,23 +458,14 @@ export async function renderShareImage(input: ShareImageInput, sizeName: ShareSi
   const footerSpace = story ? 210 : 110;
   const available = h - paperTop - footerSpace;
 
-  // Readable first: keep text near full size and show fewer item lines per
-  // person (down to totals only) before shrinking anything further.
+  // Largest layout that fits: shrink, then cap lines per person.
+  let L: Layout = { s: 1, maxLines: 8 };
   const height = (l: Layout) => paper(ctx, input, containerX, paperTop, paperW, l, false, story);
-  const READABLE = 0.86;
-  let L: Layout | null = null;
-  for (const maxLines of [8, 6, 5, 4, 3, 2, 0]) {
+  for (const maxLines of [8, 6, 5, 4, 3, 2]) {
     let s = 1;
-    while (s > READABLE && height({ s, maxLines }) > available) s -= 0.02;
-    if (height({ s, maxLines }) <= available) {
-      L = { s, maxLines };
-      break;
-    }
-  }
-  if (!L) {
-    let s = READABLE;
-    while (s > 0.5 && height({ s, maxLines: 0 }) > available) s -= 0.02;
-    L = { s, maxLines: 0 };
+    while (s > 0.6 && height({ s, maxLines }) > available) s -= 0.04;
+    L = { s, maxLines };
+    if (height(L) <= available) break;
   }
   const paperH = Math.min(available, height(L));
 
