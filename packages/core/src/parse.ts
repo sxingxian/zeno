@@ -209,6 +209,34 @@ export function foldPromoLines(items: Line[]): void {
 }
 
 /**
+ * "Unit Promo" lines the reader put with the bill's discounts instead of under
+ * their items: when no item already has a promo, each one goes back to the
+ * next item down the receipt it fits (promos print in the same order as their
+ * items). Only lines that say unit, item or line promo are moved; a plain
+ * "Discount" or "Member 10%" is a bill-wide discount and stays one.
+ */
+export function returnItemPromos(items: Line[], adjustments: Charge[]): Charge[] {
+  if (items.some((it) => it.discountCents)) return adjustments;
+  const kept: Charge[] = [];
+  let next = 0;
+  for (const a of adjustments) {
+    const m = ITEM_PROMO.exec(a.label);
+    const off = a.amountCents == null ? 0 : Math.abs(a.amountCents);
+    const isPromo = m?.[1] && (a.kind === 'discount' || (a.amountCents ?? 0) < 0) && off > 0;
+    const at = isPromo ? items.findIndex((it, i) => i >= next && it.totalCents != null && it.totalCents >= off) : -1;
+    if (at < 0) {
+      kept.push(a);
+      continue;
+    }
+    const it = items[at]!;
+    it.totalCents = it.totalCents! - off;
+    it.discountCents = (it.discountCents ?? 0) + off;
+    next = at + 1;
+  }
+  return kept;
+}
+
+/**
  * Drops "@ price" lines read as items. When one follows an item whose total is
  * that quantity × price, the item takes the quantity and price each. A price
  * tacked onto a name is trimmed off the name.
@@ -270,7 +298,7 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
   }
   foldPromoLines(items);
 
-  const adjustments = (Array.isArray(m.adjustments) ? m.adjustments : [])
+  const read = (Array.isArray(m.adjustments) ? m.adjustments : [])
     .map((a) => {
       const kind = KINDS.has(String(a?.kind)) ? String(a?.kind) : 'other';
       let amountCents = a?.amount != null ? toCents(a.amount, cur) : null;
@@ -287,6 +315,7 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
       };
     })
     .filter((a) => a.amountCents != null && a.amountCents !== 0);
+  const adjustments = returnItemPromos(items, read);
 
   const totalCents = m.total != null ? toCents(m.total, cur) : null;
   if (totalCents == null) return { ok: false, error: 'missing_total' };

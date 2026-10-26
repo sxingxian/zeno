@@ -92,7 +92,7 @@ export function Split() {
                 className="person-chip"
                 style={{ background: tintVar(s.person.colourIndex) }}
                 onClick={() => setEditing(s.index)}
-                aria-label={`${s.person.name}${s.index === draft.payerIndex ? ', paid the bill' : ''}, ${owed(s)}. Edit`}
+                aria-label={`${s.person.name}${s.index === draft.payerIndex ? ', paid the bill' : ''}. Edit`}
               >
                 <Avatar
                   name={s.person.name}
@@ -102,10 +102,8 @@ export function Split() {
                   onZeno={isOnZeno(s.person)}
                   paid={s.index === draft.payerIndex}
                 />
-                <span className="person-chip-text">
-                  <strong>{s.person.isOwner ? 'You' : s.person.name}</strong>
-                  <span>{owed(s)}</span>
-                </span>
+                {/* Amounts are in the totals sheet below, once. */}
+                <span className="person-chip-text">{s.person.isOwner ? 'You' : s.person.name}</span>
               </button>
             </li>
           ))}

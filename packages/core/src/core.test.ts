@@ -400,6 +400,44 @@ describe('item promos', () => {
     expect(r.receipt.adjustments[0]).toMatchObject({ kind: 'discount', amountCents: -180 });
   });
 
+  it('puts Unit Promo discounts read onto the bill back on their items, in order', () => {
+    const r = parseModelReceipt({
+      merchant: '7-Eleven',
+      currency: 'SGD',
+      items: [
+        { name: 'NESCAFE GOLD BLACK CAN', qty: 1, total: '2.60' },
+        { name: 'CHUPA SOUR TUBES', qty: 1, total: '1.30' },
+        { name: 'BCRS Deposit Charge', qty: 1, total: '0.10' },
+      ],
+      adjustments: [
+        { kind: 'discount', label: 'Unit Promo', amount: '-1.60' },
+        { kind: 'discount', label: 'Unit Promo', amount: '-0.30' },
+        { kind: 'tax', label: 'GST AMT', amount: '0.16' },
+      ],
+      total: '2.10',
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.items.map((i) => [i.totalCents, i.discountCents ?? 0])).toEqual([
+      [100, 160],
+      [100, 30],
+      [10, 0],
+    ]);
+    expect(r.receipt.adjustments.map((a) => a.kind)).toEqual(['tax']);
+    expect(r.receipt.inclusive).toEqual(['tax']);
+  });
+
+  it('keeps a plain bill-wide discount on the bill', () => {
+    const r = parseModelReceipt({
+      currency: 'SGD',
+      items: [{ name: 'Laksa', qty: 1, total: '18.00' }],
+      adjustments: [{ kind: 'discount', label: 'Member 10%', amount: '-1.80' }],
+      total: '16.20',
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.items[0]!.discountCents).toBeUndefined();
+    expect(r.receipt.adjustments[0]).toMatchObject({ kind: 'discount', amountCents: -180 });
+  });
+
   it('ignores a promo bigger than the item', () => {
     const r = seven([{ name: 'Can', qty: 1, total: '1.00', promo: '5.00' }]);
     if (!r.ok) throw new Error(r.error);
