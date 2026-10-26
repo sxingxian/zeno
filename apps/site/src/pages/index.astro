@@ -3,29 +3,19 @@ import QRCode from 'qrcode';
 import Base from '../layouts/Base.astro';
 import HeroTitle from '../components/HeroTitle';
 import Amount from '../components/Amount';
-import { API_URL, APP_URL } from '../data/site';
+import { APP_URL } from '../data/site';
+import { faqs } from '../data/faq';
+import { getPlans, scanLimit, sgd } from '../data/plans';
+import { PAGES, appEntity, faqEntity } from '../data/seo';
+import { steps } from '../data/steps';
 
 // Prices and limits are set in the admin portal. Fetched at build time for the
-// first paint, then refreshed in the browser (see scripts/site.ts).
-type Plans = {
-  pwa?: Record<string, { max: number | null; period: string }>;
-  prices?: Record<string, { amountCents: number; currency: string }>;
-};
-let plans: Plans = {};
-try {
-  const r = await fetch(`${API_URL}/v1/public/plans`, { signal: AbortSignal.timeout(4000) });
-  if (r.ok) plans = (await r.json()) as Plans;
-} catch {
-  /* offline build: the browser fills these in */
-}
-const fmt = (p?: { amountCents: number }) =>
-  p ? `S$${(p.amountCents / 100).toFixed(2).replace(/\.00$/, '')}` : '';
-const monthly = fmt(plans.prices?.monthly);
-const yearly = fmt(plans.prices?.yearly);
-const limitText = (tier: string, fallback: string) => {
-  const l = plans.pwa?.[tier];
-  return !l ? fallback : l.max == null ? 'unlimited AI scans' : `${l.max} AI scans a ${l.period}`;
-};
+// first paint (the API rebuilds this site when they change), then refreshed in
+// the browser (see scripts/site.ts).
+const plans = await getPlans();
+const monthly = sgd(plans.prices?.monthly);
+const yearly = sgd(plans.prices?.yearly);
+const limitText = (tier: string, fallback: string) => scanLimit(plans, tier, fallback);
 
 const qr = await QRCode.toString(APP_URL, {
   type: 'svg',
@@ -59,37 +49,6 @@ const tape = [
   ['GST 9%', 'p4'],
 ];
 
-const steps = [
-  {
-    num: '01',
-    label: 'SNAP THE RECEIPT',
-    end: 'SNAP',
-    title: 'Snap the receipt',
-    body: 'Point at any printed receipt. Zeno reads every line, then the photo is discarded.',
-  },
-  {
-    num: '02',
-    label: 'CHECK EVERY LINE',
-    end: 'CHECK',
-    title: 'Check every line',
-    body: 'Anything unclear glows amber. Fix it with a tap, and Zeno checks that the lines add up to the total.',
-  },
-  {
-    num: '03',
-    label: 'TAP WHO HAD WHAT',
-    end: 'TAP',
-    title: 'Tap who had what',
-    body: 'Tap friends onto dishes. Shared plates divide themselves, and the cents always add up.',
-  },
-  {
-    num: '04',
-    label: 'SEND THE SPLIT',
-    end: 'SEND',
-    title: 'Send the split',
-    body: 'One tidy, itemised picture for the group chat. Friends see what they owe without installing anything.',
-  },
-];
-
 const people = [
   { name: 'Alicia', initial: 'A', fair: 5593, even: 4317, cap: 'laksa, fish and her shares', cls: 'p1' },
   { name: 'Ben', initial: 'B', fair: 3651, even: 4316, cap: 'chicken rice and his shares', cls: 'p2' },
@@ -97,51 +56,14 @@ const people = [
 ];
 const money = (c: number) => `S$${(c / 100).toFixed(2)}`;
 
-const faqs: { q: string; a: string; link?: boolean }[] = [
-  {
-    q: 'Do I need an account?',
-    a: 'No. Open Zeno on your phone and start as a guest. A free account keeps your history if you change phones.',
-  },
-  {
-    q: 'Do my friends need Zeno?',
-    a: 'No. They get a picture of who owes what and why, and settle up with you however your group usually does.',
-  },
-  {
-    q: 'What happens to my receipt photos?',
-    a: 'They are read by our AI and then discarded. We never store the image, only the items and amounts you confirm. Location data is removed on your phone before upload.',
-  },
-  {
-    q: 'Can I add friends who use Zeno?',
-    a: "Yes. With an account, add anyone by name, or add a friend's Zeno account. They choose whether to accept; then their share appears in their own history, and on their computer too if they're on Plus.",
-  },
-  {
-    q: 'How is my data protected?',
-    a: "Everything is encrypted in transit and at rest, and kept in Singapore. We follow Singapore's Personal Data Protection Act, and you can download or delete your account and history yourself at any time.",
-    link: true,
-  },
-  {
-    q: 'How do I keep my account secure?',
-    a: 'Each sign-in is confirmed with a code sent to your email. For extra protection, add an authenticator app in Account › Security.',
-  },
-  {
-    q: 'Do I pay my friends through Zeno?',
-    a: 'No. Zeno never handles money or payment details. Everyone settles their own way, and you mark people as paid.',
-  },
-  {
-    q: 'Why is the computer version only on Plus?',
-    a: 'Scanning and splitting happen best on your phone. On a computer, Zeno is built for looking back: your dashboard, insights and reports.',
-  },
-];
+const schema = [appEntity(plans), faqEntity()];
 ---
 
-<Base>
+<Base page={PAGES.home} schema={schema}>
   <section class="hero" aria-labelledby="hero-title">
     <div class="wrap hero-grid">
       <div>
-        <p class="eyebrow" data-reveal>Itemised, not averaged</p>
-        <div id="hero-title">
-          <HeroTitle client:load />
-        </div>
+        <HeroTitle client:load />
         <p class="hero-copy" data-reveal>
           Snap any receipt. Zeno reads every line, shares the <span data-tax>GST</span>, service charge and
           discounts by what each person ordered, and sends everyone their part.

@@ -328,8 +328,24 @@ p {
   align-items: center;
 }
 .hero-title {
-  margin-top: 18px;
   font-size: clamp(54px, 8.4vw, 116px);
+}
+/* "The itemised bill splitter": part of the <h1> for search, styled as the eyebrow. */
+.hero-title .hero-kicker {
+  display: block;
+  margin-bottom: 18px;
+  font-weight: 400;
+  font-style: normal;
+  line-height: 1.5;
+}
+.js .hero-kicker {
+  animation: kicker 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes kicker {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
 }
 .hero-title .split-parent {
   display: block !important;
@@ -1579,6 +1595,7 @@ p {
     opacity: 1;
     transform: none;
   }
+  .js .hero-kicker,
   .tape-track,
   .r-lines li,
   .r-lines .dot,

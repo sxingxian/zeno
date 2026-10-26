@@ -3,19 +3,35 @@ import '../styles/site.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 
-interface Props {
-  title?: string;
-  description?: string;
-  path?: string;
-}
 import { TAX_BY_COUNTRY, TAX_ZONES } from '@zeno/core';
+import {
+  DEFAULT_DESCRIPTION,
+  DEFAULT_TITLE,
+  OG_IMAGE,
+  SITE_NAME,
+  absolute,
+  graph,
+  jsonLd,
+  webPage,
+  type PageInfo,
+} from '../data/seo';
 
-const {
-  title = 'Zeno — split the bill, item by item',
-  description = 'Snap a receipt and Zeno splits it fairly: every item, discount, service charge and tax shared by what each person ordered.',
-  path = '/',
-} = Astro.props;
-const url = new URL(path, Astro.site).toString();
+interface Props {
+  /** An indexable page from PAGES in data/seo.ts. */
+  page?: PageInfo;
+  /** Pages outside PAGES (404): their title, kept out of search. */
+  title?: string;
+  /** Extra structured data nodes for this page (the site's own are always added). */
+  schema?: unknown[];
+}
+
+const { page, schema = [] } = Astro.props;
+const noindex = !page;
+const title = page?.title ?? Astro.props.title ?? DEFAULT_TITLE;
+const description = page?.description ?? DEFAULT_DESCRIPTION;
+const url = page ? absolute(page.path) : null;
+const image = absolute(OG_IMAGE.path);
+const structured = page ? jsonLd(graph([webPage(page), ...schema])) : null;
 ---
 
 <!doctype html>
@@ -25,20 +41,45 @@ const url = new URL(path, Astro.site).toString();
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <link rel="canonical" href={url} />
+    {
+      noindex ? (
+        <meta name="robots" content="noindex, follow" />
+      ) : (
+        <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+      )
+    }
+    {url && <link rel="canonical" href={url} />}
+    <meta name="application-name" content={SITE_NAME} />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#F6F1E7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#121216" media="(prefers-color-scheme: dark)" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
+
+    <!-- Link previews (chat apps, social) -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Zeno" />
+    <meta property="og:site_name" content={SITE_NAME} />
+    <meta property="og:locale" content="en_SG" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta property="og:url" content={url} />
-    <meta property="og:image" content={new URL('/icon-512.png', Astro.site).toString()} />
-    <meta name="twitter:card" content="summary" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    {url && <meta property="og:url" content={url} />}
+    <meta property="og:image" content={image} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content={String(OG_IMAGE.width)} />
+    <meta property="og:image:height" content={String(OG_IMAGE.height)} />
+    <meta property="og:image:alt" content={OG_IMAGE.alt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={image} />
+    <meta name="twitter:image:alt" content={OG_IMAGE.alt} />
+
+    <!-- Icons: search results need a multiple of 48 px -->
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="Zeno for AI assistants" />
+    {structured && <script is:inline type="application/ld+json" set:html={structured} />}
     <script is:inline>
       // Apply the saved theme before first paint (no flash). Hash-allowed by the CSP.
       (function () {

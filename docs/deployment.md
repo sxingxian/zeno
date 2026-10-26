@@ -177,18 +177,19 @@ Deploy `zeno-api` first.
 
 `zeno-api` → Settings → Variables and secrets (runtime). `keep_vars` stops deploys from wiping them. Never put these in the repository or a build variable.
 
-| Name                                                   | Type             | Value                                                                                                                          |
-| ------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `SUPABASE_URL`                                         | Text             | `https://<project-ref>.supabase.co`                                                                                            |
-| `SUPABASE_PUBLISHABLE_KEY`                             | Text             | Settings → API keys → Publishable key                                                                                          |
-| `SUPABASE_SERVICE_ROLE_KEY`                            | Secret           | Settings → API keys → Secret key                                                                                               |
-| `STRIPE_SECRET_KEY_LIVE`, `STRIPE_WEBHOOK_SECRET_LIVE` | Secret           | Section 1c                                                                                                                     |
-| `STRIPE_SECRET_KEY_TEST`, `STRIPE_WEBHOOK_SECRET_TEST` | Secret           | Section 1c                                                                                                                     |
-| `RESEND_API_KEY`                                       | Secret           | Section 1b                                                                                                                     |
-| `IP_HASH_SECRET`                                       | Secret           | 32+ random characters (`openssl rand -base64 32`); changing it resets guest per-network limits                                 |
-| `TURNSTILE_SECRET_KEY`                                 | Secret           | The Turnstile widget's secret key (section 3). Needed for sign-in codes                                                        |
-| `CODE_HMAC_SECRET`                                     | Secret, optional | 32+ random characters. Keys the sign-in code hashes; if not set, derived from `IP_HASH_SECRET`, else from the service-role key |
-| `SUPABASE_JWT_SECRET`                                  | Secret, optional | Only for projects still on the legacy HS256 secret. New projects use JWKS automatically                                        |
+| Name                                                   | Type             | Value                                                                                                                             |
+| ------------------------------------------------------ | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `SUPABASE_URL`                                         | Text             | `https://<project-ref>.supabase.co`                                                                                               |
+| `SUPABASE_PUBLISHABLE_KEY`                             | Text             | Settings → API keys → Publishable key                                                                                             |
+| `SUPABASE_SERVICE_ROLE_KEY`                            | Secret           | Settings → API keys → Secret key                                                                                                  |
+| `STRIPE_SECRET_KEY_LIVE`, `STRIPE_WEBHOOK_SECRET_LIVE` | Secret           | Section 1c                                                                                                                        |
+| `STRIPE_SECRET_KEY_TEST`, `STRIPE_WEBHOOK_SECRET_TEST` | Secret           | Section 1c                                                                                                                        |
+| `RESEND_API_KEY`                                       | Secret           | Section 1b                                                                                                                        |
+| `IP_HASH_SECRET`                                       | Secret           | 32+ random characters (`openssl rand -base64 32`); changing it resets guest per-network limits                                    |
+| `TURNSTILE_SECRET_KEY`                                 | Secret           | The Turnstile widget's secret key (section 3). Needed for sign-in codes                                                           |
+| `CODE_HMAC_SECRET`                                     | Secret, optional | 32+ random characters. Keys the sign-in code hashes; if not set, derived from `IP_HASH_SECRET`, else from the service-role key    |
+| `SUPABASE_JWT_SECRET`                                  | Secret, optional | Only for projects still on the legacy HS256 secret. New projects use JWKS automatically                                           |
+| `SITE_DEPLOY_HOOK_URL`                                 | Secret, optional | Deploy hook of the `zeno-site` Worker (section 8). Rebuilds the landing page when an owner saves Plus prices or the Lifetime sale |
 
 Workers AI and the Rate Limiting bindings come from `wrangler.jsonc`; nothing to set. Exchange rates for currency conversion (`/v1/fx`) need no key either: reference rates from Frankfurter (central banks, by receipt date), falling back to ExchangeRate-API's daily market rate. Only the two currency codes and a date are sent, and answers are cached at the edge.
 
@@ -216,6 +217,7 @@ New migration: `pnpm db:new <name>`, write SQL in `supabase/migrations/`, add ch
 1. Sign in to the admin portal and set the Plus prices (section 1c step 6).
 2. Check scan limits under **Scan limits and settings** (web app, iPhone and Android are separate).
 3. Choose the Stripe mode. Rehearse with **Test → Staff only** and a test card (4242 4242 4242 4242), then switch to **Live**.
+4. Set up search and AI visibility (section 8).
 
 ## 7. Local development
 
@@ -231,6 +233,34 @@ bash supabase/tests/run.sh                             # database tests on a thr
 ```
 
 Local emails (codes) appear in the mail viewer at http://127.0.0.1:54324.
+
+## 8. Search engines and AI assistants
+
+Only the landing site is meant to be found. `zeno.midnightpoetry.studio` has titles, descriptions, link-preview cards, structured data (JSON-LD), `sitemap.xml`, `robots.txt` and `llms.txt`. The app (`zenoapp…`), API (`zenoapi…`) and `/admin` send `X-Robots-Tag: noindex`. Every site build runs `apps/site/scripts/seo-check.mjs` and fails if any of this is missing or inconsistent.
+
+**What the site allows (`apps/site/public/robots.txt`).** Search engines and AI search/answer assistants (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot and others) may read the public pages. AI model training crawlers (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot and others) may not. Blocking Google-Extended and Applebot-Extended does not affect Google Search, AI Overviews or Apple's search.
+
+**Cloudflare (do this first).** Cloudflare's crawler settings can override `robots.txt`.
+
+1. Security → Bots (AI crawl control) for `midnightpoetry.studio`: allow **Search**. Blocking **Training** is fine and matches `robots.txt`, but check that Googlebot, Bingbot and Applebot are not blocked. Cloudflare's defaults from 15 September 2026 can block crawlers that do both search and training when training is blocked.
+2. Turn **off** Cloudflare's managed `robots.txt`; the site ships its own.
+3. If Bot Fight Mode is on, check that verified search crawlers still get through: Security → Events should show no challenges for Googlebot or Bingbot.
+4. Caching → Configuration → **Crawler Hints**: on. This tells Bing and other IndexNow search engines when pages change.
+
+**Search consoles.** Add `zeno.midnightpoetry.studio` (or the whole `midnightpoetry.studio` domain) to [Google Search Console](https://search.google.com/search-console) and [Bing Webmaster Tools](https://www.bing.com/webmasters), verified with a DNS TXT record in Cloudflare (no code change), then submit `https://zeno.midnightpoetry.studio/sitemap.xml`. Bing's index feeds several AI assistants, so don't skip it.
+
+**Prices stay current (deploy hook).** The landing page reads Plus prices when it is built.
+
+1. Cloudflare → Workers & Pages → `zeno-site` → Settings → Builds → Deploy Hooks: create one named `Prices changed` on branch `main`, and copy the URL.
+2. Add it to `zeno-api` as the secret `SITE_DEPLOY_HOOK_URL`.
+
+The API calls it after an owner saves prices or the Lifetime sale. The URL is a credential: anyone with it can start builds. If it leaks, delete the hook and make a new one.
+
+**When you edit a page,** update its `updated` date in `apps/site/src/data/seo.ts`. The privacy policy and terms show that date, and the sitemap uses it. New public pages go in `PAGES` there too.
+
+**The link-preview image** (`apps/site/public/og-image.png`, 1200×630) is drawn from `apps/site/scripts/og/og-image.html`; the command to regenerate it is at the top of that file.
+
+**Checking.** After a deploy, paste the site link into a chat to see the preview, and run the home page through Google's Rich Results Test and the Schema.org validator.
 
 ## Troubleshooting
 

@@ -125,6 +125,8 @@ const PAGE_HEADERS: Record<string, string> = {
   'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cache-Control': 'no-cache',
+  // The app is for people, not search results: the public pages are on zeno.midnightpoetry.studio.
+  'X-Robots-Tag': 'noindex',
 };
 
 export default {

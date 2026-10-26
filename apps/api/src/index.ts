@@ -62,6 +62,14 @@ export function createApp(
     c.set('ipHash', (await hmacHex(salt, ip)).slice(0, 32));
     await next();
     if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
+    // An API is never a search result (or AI answer source).
+    c.header('X-Robots-Tag', 'noindex, nofollow');
+  });
+
+  // Crawlers: nothing here to read. The public pages are on zeno.midnightpoetry.studio.
+  app.get('/robots.txt', (c) => {
+    c.header('Cache-Control', 'public, max-age=86400');
+    return c.text('User-agent: *\nDisallow: /\n');
   });
 
   // A missing Worker setting gets a clear 503 naming it (names only, never values),
