@@ -198,6 +198,7 @@ export function buildBillPayload(b: BillInput) {
       qty: it.qty,
       totalCents: it.totalCents,
       unitPriceCents: it.unitPriceCents ?? null,
+      discountCents: it.discountCents ?? 0,
     })),
     participants: b.participants.map((p, position) => ({
       position,
@@ -299,9 +300,10 @@ export function billRoutes() {
     const { data: bill } = await db.from('bills').select('*').eq('id', id.data).maybeSingle();
     if (!bill) throw notFound();
     const [items, participants] = await Promise.all([
+      // Every item column (incl. discount_cents): reads the same before and after a column is added.
       db
         .from('bill_items')
-        .select('id, position, name, qty, total_cents, unit_price_cents')
+        .select('*')
         .eq('bill_id', id.data)
         .order('position'),
       db

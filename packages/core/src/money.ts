@@ -43,7 +43,9 @@ export function toCents(value: string | number, currency = 'SGD'): Cents | null 
     if (!Number.isFinite(value)) return null;
     return Math.round(value * 10 ** digits);
   }
-  const cleaned = value.replace(/[\s,]/g, '').replace(/^[^\d.-]+/, '');
+  let cleaned = value.replace(/[\s,]/g, '').replace(/^[^\d.-]+/, '');
+  // Receipts often print a minus after the amount: "1.60-".
+  if (/^\d*\.?\d+-$/.test(cleaned)) cleaned = `-${cleaned.slice(0, -1)}`;
   if (!/^-?\d*(\.\d+)?$/.test(cleaned) || cleaned === '' || cleaned === '-' || cleaned === '.') return null;
   const negative = cleaned.startsWith('-');
   const [whole = '0', fraction = ''] = cleaned.replace('-', '').split('.');

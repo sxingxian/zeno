@@ -19,6 +19,7 @@ export function MoneyInput({
   className = 'z-input money-input',
   label,
   disabled = false,
+  describedBy,
 }: {
   id: string;
   cents: number;
@@ -28,6 +29,8 @@ export function MoneyInput({
   className?: string;
   label?: string;
   disabled?: boolean;
+  /** Id of the help text that explains this field. */
+  describedBy?: string;
 }) {
   // The digits as typed (no sign) and the sign on its own.
   const [text, setText] = useState(clean(cents, currency));
@@ -52,6 +55,7 @@ export function MoneyInput({
       ref={input}
       id={id}
       aria-label={label}
+      aria-describedby={describedBy}
       className={className}
       inputMode="decimal"
       autoComplete="off"

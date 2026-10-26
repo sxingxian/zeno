@@ -26,6 +26,12 @@ export const ReceiptItemSchema = z.object({
   /** Line total in cents (qty × unit price, after any line-level discount). */
   totalCents: amount,
   unitPriceCents: amount.nullable().optional(),
+  /**
+   * A promo or discount printed under this item ("Unit Promo 1.60-"), in
+   * cents off. Already taken out of totalCents, so it only goes to whoever
+   * had the item. Absent or 0 when there's none.
+   */
+  discountCents: z.number().int().min(0).max(LIMITS.maxAmountCents).optional(),
   /** OCR confidence 0–1 for this line, when the extractor provides one. */
   confidence: z.number().min(0).max(1).optional(),
 });
@@ -112,6 +118,10 @@ export const RECEIPT_JSON_SCHEMA = {
           qty: { type: 'integer' },
           total: { type: 'string', description: 'line total as printed, e.g. "13.50"' },
           unitPrice: { type: ['string', 'null'] },
+          promo: {
+            type: ['string', 'null'],
+            description: 'promo or discount printed under this item, amount off, e.g. "1.60"',
+          },
         },
         required: ['name', 'qty', 'total'],
       },
@@ -140,3 +150,13 @@ export const RECEIPT_JSON_SCHEMA = {
   },
   required: ['merchant', 'items', 'total'],
 } as const;
+
+/** What an item cost before its own promo, as printed on the receipt. */
+export function itemPriceBeforePromo(it: Pick<ReceiptItem, 'totalCents' | 'discountCents'>): number {
+  return it.totalCents + (it.discountCents ?? 0);
+}
+
+/** All the promos taken off single items (not the bill-wide discount). */
+export function itemPromosCents(items: readonly Pick<ReceiptItem, 'discountCents'>[]): number {
+  return items.reduce((n, it) => n + (it.discountCents ?? 0), 0);
+}

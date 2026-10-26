@@ -19,7 +19,7 @@ insert into t select public.save_bill('00000000-0000-0000-0000-00000000000a', '{
   "subtotalCents": 12000, "totalCents": 12949, "adjustments": [], "splitMode": "items",
   "items": [
     {"position": 0, "name": "Laksa", "qty": 1, "totalCents": 1800},
-    {"position": 1, "name": "Chicken rice", "qty": 1, "totalCents": 1400}
+    {"position": 1, "name": "Chicken rice", "qty": 1, "totalCents": 1400, "discountCents": 200}
   ],
   "participants": [
     {"position": 0, "name": "Alicia", "isOwner": true, "isPayer": true, "shareCents": 7000, "itemsCents": 1800, "adjustmentsCents": 5200},
@@ -30,6 +30,7 @@ insert into t select public.save_bill('00000000-0000-0000-0000-00000000000a', '{
 
 select pg_temp.ok((select count(*) from public.bill_items where bill_id = (select id from t)) = 2, 'save_bill inserts items');
 select pg_temp.ok((select count(*) from public.bill_allocations) = 2, 'save_bill inserts allocations');
+select pg_temp.ok((select array_agg(discount_cents order by position) from public.bill_items where bill_id = (select id from t)) = '{0,200}', 'save_bill keeps item promos (0 when none)');
 select pg_temp.ok((select p.display_name from public.bills b join public.bill_participants p on p.id = b.payer_participant_id where b.id = (select id from t)) = 'Alicia', 'payer recorded');
 select pg_temp.ok((select user_id from public.bill_participants where position = 0) = '00000000-0000-0000-0000-00000000000a', 'owner linked as participant');
 

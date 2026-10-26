@@ -157,6 +157,7 @@ export function withCurrency(r: ParsedReceipt, currency: string): ParsedReceipt 
       ...it,
       totalCents: scale(it.totalCents),
       unitPriceCents: it.unitPriceCents == null ? it.unitPriceCents : scale(it.unitPriceCents),
+      ...(it.discountCents ? { discountCents: scale(it.discountCents) } : {}),
     })),
     adjustments: r.adjustments.map((a) => ({ ...a, amountCents: scale(a.amountCents) })),
     subtotalCents: r.subtotalCents == null ? null : scale(r.subtotalCents),
@@ -187,6 +188,7 @@ export function fromBillDetail(b: BillDetail): Draft {
         qty: it.qty,
         totalCents: Number(it.total_cents),
         unitPriceCents: it.unit_price_cents == null ? null : Number(it.unit_price_cents),
+        ...(Number(it.discount_cents) > 0 ? { discountCents: Number(it.discount_cents) } : {}),
       })),
       subtotalCents: b.bill.subtotal_cents == null ? null : Number(b.bill.subtotal_cents),
       adjustments: b.bill.adjustments.map((a) => ({

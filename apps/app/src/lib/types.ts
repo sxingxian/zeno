@@ -141,6 +141,8 @@ export interface BillDetail {
     qty: number;
     total_cents: number;
     unit_price_cents: number | null;
+    /** Promo taken off this item; absent on bills saved before item promos. */
+    discount_cents?: number | null;
   }[];
   participants: {
     id: string;

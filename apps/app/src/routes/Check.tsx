@@ -11,6 +11,8 @@ import {
   LIMITS,
   includedLabel,
   isIncludedCharge,
+  itemPriceBeforePromo,
+  itemPromosCents,
   recalcReceipt,
   sum,
   type FeeKind,
@@ -140,6 +142,7 @@ export function Check() {
     else leave();
   }
   const itemsTotal = sum(r.items.map((i) => i.totalCents));
+  const promos = itemPromosCents(r.items);
   // The amount to split: items plus the charges that count.
   const splitTotal = countedTotal(r);
   const flaggedCount = draft.flagged.length;
@@ -360,6 +363,11 @@ export function Check() {
                   <span className="qty">{it.qty}×</span>
                   <span className="item-name">
                     {it.name || <em className="z-muted">Unnamed item</em>}
+                    {!!it.discountCents && (
+                      <span className="promo-note">
+                        {formatMoney(itemPriceBeforePromo(it), cur)} − {formatMoney(it.discountCents, cur)} promo
+                      </span>
+                    )}
                     {draft.flagged.includes(i) && (
                       <span className="flag-note">{draft.flagNotes?.[i] ?? 'Check the name and price'}</span>
                     )}
@@ -392,6 +400,14 @@ export function Check() {
 
         <section className="z-card totals-card" aria-label="Totals check">
           <dl className="totals">
+            {promos > 0 && (
+              <>
+                <dt>Items before promos</dt>
+                <dd>{formatMoney(itemsTotal + promos, cur)}</dd>
+                <dt>Item promos</dt>
+                <dd className="good-ink">−{formatMoney(promos, cur)}</dd>
+              </>
+            )}
             <dt>Items subtotal</dt>
             <dd>{formatMoney(itemsTotal, cur)}</dd>
             {r.adjustments.map((a, i) => {
@@ -582,34 +598,47 @@ function ItemForm({
   const qtyOk = qty >= 1 && qty <= LIMITS.maxQty;
   // Price each × quantity = line total. A scanned line keeps its printed total
   // until the quantity or price is changed; typing a total works out the price.
+  // A promo printed under the item comes off this item only: line total =
+  // quantity × price each − promo. Typing a total keeps the promo and works
+  // out the price each.
+  const [promo, setPromo] = useState(item.discountCents ?? 0);
   const [total, setTotal] = useState(item.totalCents);
   const [price, setPrice] = useState(
-    item.unitPriceCents ?? (item.qty > 0 ? Math.round(item.totalCents / item.qty) : item.totalCents),
+    item.unitPriceCents ??
+      (item.qty > 0 ? Math.round(itemPriceBeforePromo(item) / item.qty) : itemPriceBeforePromo(item)),
   );
   const changeQty = (text: string) => {
     setQtyText(text);
     const n = /^\d+$/.test(text) ? Number(text) : 0;
-    if (n >= 1) setTotal(price * n);
+    if (n >= 1) setTotal(price * n - promo);
   };
   const changePrice = (cents: number) => {
     setPrice(cents);
-    if (qtyOk) setTotal(cents * qty);
+    if (qtyOk) setTotal(cents * qty - promo);
+  };
+  const changePromo = (cents: number) => {
+    const off = Math.max(0, cents);
+    setPromo(off);
+    if (qtyOk) setTotal(price * qty - off);
   };
   const changeTotal = (cents: number) => {
     setTotal(cents);
-    if (qtyOk) setPrice(Math.round(cents / qty));
+    if (qtyOk) setPrice(Math.round((cents + promo) / qty));
   };
+  const promoOk = total >= 0 || promo === 0;
   return (
     <form
       className="z-stack"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!name.trim() || !qtyOk) return;
+        if (!name.trim() || !qtyOk || !promoOk) return;
+        const before = total + promo;
         onSave({
           name: name.trim().slice(0, LIMITS.maxNameLength),
           qty,
           totalCents: total,
-          unitPriceCents: qty > 1 ? (price * qty === total ? price : Math.round(total / qty)) : null,
+          unitPriceCents: qty > 1 ? (price * qty === before ? price : Math.round(before / qty)) : null,
+          ...(promo > 0 ? { discountCents: promo } : {}),
         });
       }}
     >
@@ -650,15 +679,36 @@ function ItemForm({
           <MoneyInput id="item-price" cents={price} currency={currency} onChange={changePrice} />
         </label>
       </div>
+      <label className="z-field" htmlFor="item-promo">
+        Promo on this item ({currency})
+        <MoneyInput
+          id="item-promo"
+          cents={promo}
+          currency={currency}
+          onChange={changePromo}
+          describedBy="item-promo-help"
+        />
+      </label>
+      <p id="item-promo-help" className="z-help">
+        Optional. Comes off this item only, so whoever had it gets the saving.
+      </p>
       <label className="z-field" htmlFor="item-total">
         Line total ({currency})
         <MoneyInput id="item-total" cents={total} currency={currency} onChange={changeTotal} />
       </label>
-      {qtyOk ? (
-        <p className="z-help">Quantity × price each. Or type the line total from the receipt.</p>
-      ) : (
+      {!qtyOk ? (
         <p id="item-qty-err" className="z-error" role="alert">
           Enter a quantity of 1 or more.
+        </p>
+      ) : !promoOk ? (
+        <p className="z-error" role="alert">
+          The promo can’t be more than the item costs.
+        </p>
+      ) : (
+        <p className="z-help">
+          {promo > 0
+            ? 'Quantity × price each, less the promo. Or type the line total from the receipt.'
+            : 'Quantity × price each. Or type the line total from the receipt.'}
         </p>
       )}
       <div className={onDelete ? 'btn-pair' : undefined}>
@@ -667,7 +717,7 @@ function ItemForm({
             Remove item
           </button>
         )}
-        <button className="z-btn z-btn--block" disabled={!name.trim() || !qtyOk}>
+        <button className="z-btn z-btn--block" disabled={!name.trim() || !qtyOk || !promoOk}>
           Save item
         </button>
       </div>
@@ -873,6 +923,7 @@ function FeesCard({
 }) {
   const cur = r.currency;
   const taxLabel = useReceiptTax(cur).label;
+  const promos = itemPromosCents(r.items);
   const find = (k: FeeKind) => r.adjustments.findIndex((a) => feeKind(a) === k);
   const idx: Record<FeeKind, number> = {
     discount: find('discount'),
@@ -960,7 +1011,7 @@ function FeesCard({
     return String(snapped);
   };
   const hint: Record<FeeKind, string> = {
-    discount: 'Off the items',
+    discount: promos > 0 ? 'On the whole bill' : 'Off the items',
     service: 'After discounts',
     tax: 'On items + service charge',
     tip: 'On the items, after discounts',
@@ -1034,6 +1085,15 @@ function FeesCard({
       <h2 id="fees-head" className="card-title">
         Discount, service charge, {taxLabel} and tip
       </h2>
+      {promos > 0 && (
+        <p className="z-note z-note--good promo-summary">
+          <Icon name="tag" size={18} />
+          <span>
+            <strong>Item promos −{formatMoney(promos, cur)}</strong>
+            <span>Already taken off those items</span>
+          </span>
+        </p>
+      )}
       <div className="fee-rows">
         {row('discount', discountLabel(adj('discount')))}
         {row('service', 'Service charge')}

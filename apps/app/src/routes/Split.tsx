@@ -146,6 +146,12 @@ export function Split() {
                       <span className="assign-name">
                         {it.qty > 1 ? `${it.qty}× ` : ''}
                         {it.name}
+                        {!!it.discountCents && (
+                          <span className="promo-note">
+                            {formatMoney(it.totalCents + it.discountCents, cur)} −{' '}
+                            {formatMoney(it.discountCents, cur)} promo
+                          </span>
+                        )}
                       </span>
                       <span className="amt strong">{formatMoney(it.totalCents, cur)}</span>
                     </div>

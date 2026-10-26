@@ -1,6 +1,15 @@
-import { formatMoney, formatRate, includedLabel, isCounted, isIncludedCharge, sum } from '@zeno/core';
+import {
+  formatMoney,
+  formatRate,
+  includedLabel,
+  isCounted,
+  isIncludedCharge,
+  itemPriceBeforePromo,
+  itemPromosCents,
+  sum,
+} from '@zeno/core';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, FlowHeader, isOnZeno, PaidTick, Sheet, Spinner } from '../components/ui';
@@ -94,6 +103,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
       ? formatMoney(Number(p.fx_share_cents), fxCur)
       : formatMoney(Number(p.share_cents), cur);
   const itemsTotal = sum(bill.items.map((i) => Number(i.total_cents)));
+  const savedOnItems = sum(bill.items.map((i) => Number(i.discount_cents ?? 0)));
   const whoHad = (itemId: string) =>
     bill.allocations
       .filter((a) => a.bill_item_id === itemId)
@@ -161,16 +171,27 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
         {b.category ? ` · ${categoryLabel(b.category)}` : ''}
       </p>
       <ul className="plain-list receipt-lines">
-        {bill.items.map((it) => (
-          <li key={it.id}>
-            <span>
-              {it.qty > 1 ? `${it.qty} ` : ''}
-              {it.name}
-              {b.split_mode === 'items' && <span className="receipt-who">{whoHad(it.id)}</span>}
-            </span>
-            <span>{formatMoney(Number(it.total_cents), cur, { symbol: false })}</span>
-          </li>
-        ))}
+        {bill.items.map((it) => {
+          const off = Number(it.discount_cents ?? 0);
+          return (
+            <Fragment key={it.id}>
+              <li>
+                <span>
+                  {it.qty > 1 ? `${it.qty} ` : ''}
+                  {it.name}
+                  {b.split_mode === 'items' && <span className="receipt-who">{whoHad(it.id)}</span>}
+                </span>
+                <span>{formatMoney(Number(it.total_cents) + off, cur, { symbol: false })}</span>
+              </li>
+              {off > 0 && (
+                <li className="receipt-promo">
+                  <span>Promo</span>
+                  <span>{formatMoney(-off, cur, { symbol: false })}</span>
+                </li>
+              )}
+            </Fragment>
+          );
+        })}
       </ul>
       <ul className="plain-list receipt-lines receipt-sub">
         <li>
@@ -205,6 +226,12 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
               <span>{formatMoney(Math.abs(Number(a.amountCents)), cur, { symbol: false })}</span>
             </li>
           ))}
+        {savedOnItems > 0 && (
+          <li className="receipt-saved">
+            <span>You saved</span>
+            <span>{formatMoney(savedOnItems, cur, { symbol: false })}</span>
+          </li>
+        )}
         {fxCur && b.fx_rate != null && (
           <li className="receipt-conv">
             <span>
@@ -629,13 +656,21 @@ export function LocalBillDetail() {
           </p>
           <ul className="plain-list receipt-lines">
             {d.receipt.items.map((it, i) => (
-              <li key={i}>
-                <span>
-                  {it.qty > 1 ? `${it.qty} ` : ''}
-                  {it.name}
-                </span>
-                <span>{formatMoney(it.totalCents, cur, { symbol: false })}</span>
-              </li>
+              <Fragment key={i}>
+                <li>
+                  <span>
+                    {it.qty > 1 ? `${it.qty} ` : ''}
+                    {it.name}
+                  </span>
+                  <span>{formatMoney(itemPriceBeforePromo(it), cur, { symbol: false })}</span>
+                </li>
+                {!!it.discountCents && (
+                  <li className="receipt-promo">
+                    <span>Promo</span>
+                    <span>{formatMoney(-it.discountCents, cur, { symbol: false })}</span>
+                  </li>
+                )}
+              </Fragment>
             ))}
           </ul>
           <ul className="plain-list receipt-lines receipt-sub">
@@ -669,6 +704,12 @@ export function LocalBillDetail() {
                   <span>{formatMoney(Math.abs(a.amountCents), cur, { symbol: false })}</span>
                 </li>
               ))}
+            {itemPromosCents(d.receipt.items) > 0 && (
+              <li className="receipt-saved">
+                <span>You saved</span>
+                <span>{formatMoney(itemPromosCents(d.receipt.items), cur, { symbol: false })}</span>
+              </li>
+            )}
             {fx && (
               <li className="receipt-conv">
                 <span>

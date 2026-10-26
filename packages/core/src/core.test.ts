@@ -13,6 +13,7 @@ describe('money', () => {
     expect(toCents('abc')).toBeNull();
     expect(toCents('')).toBeNull();
     expect(toCents(4.5)).toBe(450);
+    expect(toCents('1.60-')).toBe(-160);
   });
   it('formats', () => {
     expect(formatMoney(12949)).toBe('S$129.49');
@@ -337,5 +338,72 @@ describe('charges: order, switches and totals', () => {
     expect(includedLabel({ kind: 'service', label: 'SVC CHG 10% INCL', amountCents: 500 }, sg)).toBe(
       'Service charge 10% included',
     );
+  });
+});
+
+describe('item promos', () => {
+  const seven = (items: unknown[]) =>
+    parseModelReceipt({
+      merchant: '7-Eleven',
+      currency: 'SGD',
+      items,
+      adjustments: [{ kind: 'tax', label: 'GST AMT', amount: '0.16' }],
+      total: '2.10',
+    });
+
+  it('takes a promo given with its item off that item only', () => {
+    const r = seven([
+      { name: 'NESCAFE GOLD BLACK CAN', qty: 1, total: '2.60', promo: '1.60' },
+      { name: 'CHUPA SOUR TUBES', qty: 1, total: '1.30', promo: '0.30-' },
+      { name: 'BCRS Deposit Charge', qty: 1, total: '0.10' },
+    ]);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.items.map((i) => [i.totalCents, i.discountCents])).toEqual([
+      [100, 160],
+      [100, 30],
+      [10, undefined],
+    ]);
+    // Items now add up to the total, so the GST is read as already in the prices.
+    expect(r.receipt.inclusive).toEqual(['tax']);
+    expect(checkArithmetic(r.receipt).ok).toBe(true);
+  });
+
+  it('folds a promo line read as an item into the item above it', () => {
+    const r = seven([
+      { name: 'NESCAFE GOLD BLACK CAN', qty: 1, total: '2.60' },
+      { name: 'Unit Promo', qty: 1, total: '1.60-' },
+      { name: 'CHUPA SOUR TUBES', qty: 1, total: '1.30' },
+      { name: 'Unit Promo', qty: 1, total: '-0.30' },
+      { name: 'BCRS Deposit Charge', qty: 1, total: '0.10' },
+    ]);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.items.map((i) => [i.name, i.totalCents, i.discountCents ?? 0])).toEqual([
+      ['NESCAFE GOLD BLACK CAN', 100, 160],
+      ['CHUPA SOUR TUBES', 100, 30],
+      ['BCRS Deposit Charge', 10, 0],
+    ]);
+    expect(r.receipt.adjustments.some((a) => a.kind === 'discount')).toBe(false);
+  });
+
+  it('leaves a bill-wide discount with a rate for the whole bill', () => {
+    const r = parseModelReceipt({
+      currency: 'SGD',
+      items: [
+        { name: 'Laksa', qty: 1, total: '18.00' },
+        { name: 'Discount 10%', qty: 1, total: '-1.80' },
+      ],
+      total: '16.20',
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.items).toHaveLength(1);
+    expect(r.receipt.items[0]!.discountCents).toBeUndefined();
+    expect(r.receipt.adjustments[0]).toMatchObject({ kind: 'discount', amountCents: -180 });
+  });
+
+  it('ignores a promo bigger than the item', () => {
+    const r = seven([{ name: 'Can', qty: 1, total: '1.00', promo: '5.00' }]);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.items[0]).toMatchObject({ totalCents: 100 });
+    expect(r.receipt.items[0]!.discountCents).toBeUndefined();
   });
 });

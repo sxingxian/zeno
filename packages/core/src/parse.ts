@@ -12,6 +12,8 @@ export interface ModelReceipt {
     qty?: number | string;
     total?: string | number;
     unitPrice?: string | number | null;
+    /** Promo or discount printed under the item, as an amount off. */
+    promo?: string | number | null;
   }>;
   subtotal?: string | number | null;
   adjustments?: Array<{
@@ -44,7 +46,14 @@ export function isTaxLabel(label: string): boolean {
   return TAX_LABEL.test(label) && !/tax\s*invoice|tax\s*id|tax\s*no|tax\s*reg/i.test(label);
 }
 
-type Line = { name: string; qty: number; totalCents: number | null; unitPriceCents: number | null };
+type Line = {
+  name: string;
+  qty: number;
+  totalCents: number | null;
+  unitPriceCents: number | null;
+  /** Promo already taken out of totalCents. */
+  discountCents?: number;
+};
 type Charge = { kind: string; label: string; ratePercent: number | null; amountCents: number | null };
 export type Inclusive = 'service' | 'tax';
 
@@ -171,6 +180,34 @@ const PRICE_LINE =
 const PRICE_TAIL =
   /\s+(?:\d{1,3}\s*(?:x|×)?\s*)?@\s*[A-Z]{0,3}\$?\s*\d+(?:[.,]\d{1,2})?\s*(?:ea(?:ch)?)?\.?\s*$/i;
 
+// "Unit Promo", "Item disc", "Promo", "Discount", "Less": a promo printed under
+// one item. A bill-wide discount ("Member 10%", "Discount 10%") prints a rate.
+const ITEM_PROMO =
+  /^\s*(?:(unit|item|line|instant)\s*)?(?:promo(?:tion)?|disc(?:ount)?|offer|mark\s*down|price\s*off|less|savings?)\b/i;
+
+/**
+ * A promo line read as an item of its own ("Unit Promo 1.60-") right under
+ * the item it's for becomes that item's promo: the item gets cheaper and the
+ * saving only goes to whoever had it. Anything that doesn't fit (no item above
+ * it, or more off than the item costs) is left for the bill-wide discount.
+ */
+export function foldPromoLines(items: Line[]): void {
+  for (let i = 1; i < items.length; i++) {
+    const it = items[i]!;
+    const m = ITEM_PROMO.exec(it.name);
+    if (!m || it.totalCents == null || it.totalCents === 0) continue;
+    if (!m[1] && /%/.test(it.name)) continue;
+    const prev = items[i - 1]!;
+    if (prev.totalCents == null || ITEM_PROMO.test(prev.name)) continue;
+    const off = Math.abs(it.totalCents);
+    if (off > prev.totalCents) continue;
+    prev.totalCents -= off;
+    prev.discountCents = (prev.discountCents ?? 0) + off;
+    items.splice(i, 1);
+    i--;
+  }
+}
+
 /**
  * Drops "@ price" lines read as items. When one follows an item whose total is
  * that quantity × price, the item takes the quantity and price each. A price
@@ -210,18 +247,28 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
   const cur = /^[A-Z]{3}$/.test(currency) ? currency : 'SGD';
 
   const items = (Array.isArray(m.items) ? m.items : [])
-    .map((it) => {
+    .map((it): Line & { promo: number } => {
       const totalCents = it?.total != null ? toCents(it.total, cur) : null;
       const qtyNum = Math.round(Number(it?.qty ?? 1));
+      const promo = it?.promo != null && it.promo !== '' ? toCents(it.promo, cur) : null;
       return {
         name: String(it?.name ?? '').trim(),
         qty: Number.isFinite(qtyNum) && qtyNum >= 1 ? Math.min(qtyNum, 999) : 1,
         totalCents,
         unitPriceCents: it?.unitPrice != null ? toCents(it.unitPrice, cur) : null,
+        promo: promo == null ? 0 : Math.abs(promo),
       };
     })
     .filter((it) => it.name.length > 0 && it.totalCents != null);
   foldPriceLines(items, cur);
+  // The item's printed price, then its promo underneath: the item costs the difference.
+  for (const it of items) {
+    if (it.promo > 0 && it.totalCents != null && it.promo <= it.totalCents) {
+      it.totalCents -= it.promo;
+      it.discountCents = it.promo;
+    }
+  }
+  foldPromoLines(items);
 
   const adjustments = (Array.isArray(m.adjustments) ? m.adjustments : [])
     .map((a) => {
@@ -251,7 +298,10 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
     date: normaliseDate(m.date ?? null),
     time: normaliseTime(m.time ?? null),
     currency: cur,
-    items: fixed.items,
+    items: fixed.items.map(({ discountCents, ...it }) => {
+      delete (it as { promo?: number }).promo;
+      return discountCents ? { ...it, discountCents } : it;
+    }),
     subtotalCents: m.subtotal != null ? toCents(m.subtotal, cur) : null,
     adjustments: fixed.adjustments,
     totalCents,

@@ -254,6 +254,40 @@ describe('currency conversion', () => {
     expect((await send('POST', '/v1/bills')).status).toBe(403);
   });
 
+  it('keeps each item\'s promo when saving a bill', async () => {
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    routes['GET /rest/v1/entitlements'] = () => null;
+    let sent: { p_bill?: { items?: unknown[] } } = {};
+    routes['POST /rest/v1/rpc/save_bill'] = (_u, init) => {
+      sent = JSON.parse(String(init.body));
+      return 'b1';
+    };
+    const res = await createApp().request(
+      '/v1/bills',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          merchant: '7-Eleven',
+          items: [
+            { name: 'Nescafe can', totalCents: 100, discountCents: 160 },
+            { name: 'Deposit', totalCents: 10 },
+          ],
+          totalCents: 110,
+          participants: [{ name: 'Alicia', isOwner: true, isPayer: true }],
+          allocations: [[0], [0]],
+        }),
+      },
+      env(),
+      ctx,
+    );
+    expect(res.status).toBe(201);
+    expect(sent.p_bill?.items).toMatchObject([
+      { name: 'Nescafe can', totalCents: 100, discountCents: 160 },
+      { name: 'Deposit', totalCents: 10, discountCents: 0 },
+    ]);
+  });
+
   it('serves exchange rates and says when none can be found', async () => {
     const seen: string[] = [];
     const app = createApp({
@@ -399,6 +433,14 @@ describe('ocr speed', () => {
     expect(phases).toEqual(['reading']);
     // The named-field answer still works too.
     expect(expandCompact({ merchant: 'X', items: [] })).toEqual({ merchant: 'X', items: [] });
+    expect(
+      (expandCompact({ m: '7-Eleven', i: [['Can', 1, '2.60', '1.60'], ['Candy', 1, '1.30']], T: '2.90' }) as {
+        items: unknown[];
+      }).items,
+    ).toEqual([
+      { name: 'Can', qty: 1, total: '2.60', promo: '1.60' },
+      { name: 'Candy', qty: 1, total: '1.30', promo: null },
+    ]);
   });
 
   it('says when the backup reader starts, for the progress shown while streaming', async () => {
