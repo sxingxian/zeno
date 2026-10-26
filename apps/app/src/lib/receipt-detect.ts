@@ -77,66 +77,264 @@ export function detectReceipt(src: CanvasImageSource, sw: number, sh: number): R
     sat[i] = Math.max(r, g, b) - Math.min(r, g, b);
     hist[lum[i]!] = hist[lum[i]!]! + 1;
   }
+  const base = { lum, sat, w, h, n, scale };
   const t = Math.max(otsu(hist, n), 105);
+  const first = findAt(t, base);
+  // Paper is usually the brightest thing in view. When it lies on something
+  // light too (a pale desk, a tablecloth), the two can read as one patch, so
+  // split the light part again at a higher level and see if the paper stands
+  // alone. Its own box wins only when what it leaves out has no print on it
+  // (the desk), so a receipt in shade never loses its darker part.
+  // A patch clear of the picture's edges is the receipt on its own already.
+  if (first && first.box.x0 > 0 && first.box.y0 > 0 && first.box.x1 < w - 1 && first.box.y1 < h - 1) {
+    return first.rect;
+  }
+  const lightHist = new Uint32Array(256);
+  let lightCount = 0;
+  for (let i = 0; i < n; i++) {
+    if (lum[i]! >= t && sat[i]! < 70) {
+      lightHist[lum[i]!]!++;
+      lightCount++;
+    }
+  }
+  const t2 = lightCount ? otsu(lightHist, lightCount) : 0;
+  const second = t2 > t + 8 ? findAt(t2, base) : null;
+  if (second && (!first || (inside(second.box, first.box) && plainOutside(first, second.box, base)))) {
+    return second.rect;
+  }
+  return first?.rect ?? null;
+}
+
+interface Base {
+  lum: Uint8Array;
+  sat: Uint8Array;
+  w: number;
+  h: number;
+  n: number;
+  scale: number;
+}
+
+interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+interface Found {
+  rect: Rect;
+  box: Box;
+  id: number;
+  seen: Int32Array;
+  t: number;
+}
+
+const inside = (a: Box, b: Box) => a.x0 >= b.x0 && a.y0 >= b.y0 && a.x1 <= b.x1 && a.y1 <= b.y1;
+
+/** Nothing printed on the part of `f`'s patch outside `box`: it's background, not more receipt. */
+function plainOutside(f: Found, box: Box, { lum, w, h }: Base): boolean {
+  let count = 0;
+  let marks = 0;
+  for (let y = f.box.y0; y <= f.box.y1; y++) {
+    for (let x = f.box.x0; x <= f.box.x1; x++) {
+      if (x >= box.x0 - 2 && x <= box.x1 + 2 && y >= box.y0 - 2 && y <= box.y1 + 2) continue;
+      const i = y * w + x;
+      // Well inside the patch only: its rim is the dark edge around it, not print.
+      if (x < 3 || y < 3 || x >= w - 3 || y >= h - 3) continue;
+      if ([i, i - 3, i + 3, i - 3 * w, i + 3 * w].some((j) => f.seen[j] !== f.id)) continue;
+      count++;
+      if (lum[i]! < f.t - 30) marks++;
+    }
+  }
+  return count > 0 && marks / count < 0.01;
+}
+
+/** The receipt among the patches lighter than `t`, if there is one. */
+function findAt(t: number, { lum, sat, w, h, n, scale }: Base): Found | null {
   // Light and not strongly coloured: paper, white or cream.
   const light = new Uint8Array(n);
   for (let i = 0; i < n; i++) light[i] = lum[i]! >= t && sat[i]! < 70 ? 1 : 0;
-  // Close the gaps left by the printing (grow, then the patch keeps its outline).
-  const mask = new Uint8Array(n);
+  // Close the gaps left by the printing: light within 2 px of any light pixel
+  // (a 5×5 window, done as a row pass then a column pass).
+  const across = new Uint8Array(n);
   for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let last = -99;
     for (let x = 0; x < w; x++) {
-      let on = 0;
-      for (let dy = -2; dy <= 2 && !on; dy++) {
-        const yy = y + dy;
-        if (yy < 0 || yy >= h) continue;
-        for (let dx = -2; dx <= 2; dx++) {
-          const xx = x + dx;
-          if (xx >= 0 && xx < w && light[yy * w + xx]) {
-            on = 1;
-            break;
-          }
-        }
-      }
-      mask[y * w + x] = on;
+      if (light[row + x]) last = x;
+      if (x - last <= 2) across[row + x] = 1;
+    }
+    last = w + 99;
+    for (let x = w - 1; x >= 0; x--) {
+      if (light[row + x]) last = x;
+      if (last - x <= 2) across[row + x] = 1;
     }
   }
-  // Biggest light patch (each pixel remembers which patch it's in).
+  const mask = new Uint8Array(n);
+  for (let x = 0; x < w; x++) {
+    let last = -99;
+    for (let y = 0; y < h; y++) {
+      if (across[y * w + x]) last = y;
+      if (y - last <= 2) mask[y * w + x] = 1;
+    }
+    last = h + 99;
+    for (let y = h - 1; y >= 0; y--) {
+      if (across[y * w + x]) last = y;
+      if (last - y <= 2) mask[y * w + x] = 1;
+    }
+  }
+  // A receipt often touches something else light (a desk edge, a sleeve, a
+  // napkin) only by a thin bridge. Shrink the light area so such bridges break,
+  // find the patches, grow each back, and check the biggest few in turn: a
+  // wide bridge first, then a narrow one, then the patches as they are.
+  const parts = { light, lum, sat, t, w, h, n, scale };
+  for (const shrink of [6, 3, 0]) {
+    const found = pickReceipt(splitPatches(mask, w, h, shrink), parts);
+    if (found) return found;
+  }
+  return null;
+}
+
+interface Patch {
+  id: number;
+  count: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+interface Parts {
+  light: Uint8Array;
+  lum: Uint8Array;
+  sat: Uint8Array;
+  t: number;
+  w: number;
+  h: number;
+  n: number;
+  scale: number;
+}
+
+/** Light patches: which patch each pixel is in, and each patch's size and box. */
+function splitPatches(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  shrink: number,
+): { seen: Int32Array; patches: Patch[] } {
+  const n = w * h;
+  // Shrink: a pixel stays only if everything within `shrink` of it is light
+  // (a square window, done as a row pass then a column pass).
+  let core = mask;
+  if (shrink > 0) {
+    const across = new Uint8Array(n);
+    for (let y = 0; y < h; y++) {
+      let run = 0;
+      const row = y * w;
+      // run = light pixels in a row up to x; a window is all light when its run covers it.
+      const ends = new Int32Array(w);
+      for (let x = 0; x < w; x++) {
+        run = mask[row + x] ? run + 1 : 0;
+        ends[x] = run;
+      }
+      for (let x = shrink; x < w - shrink; x++) across[row + x] = ends[x + shrink]! > 2 * shrink ? 1 : 0;
+    }
+    core = new Uint8Array(n);
+    for (let x = 0; x < w; x++) {
+      let run = 0;
+      const ends = new Int32Array(h);
+      for (let y = 0; y < h; y++) {
+        run = across[y * w + x] ? run + 1 : 0;
+        ends[y] = run;
+      }
+      for (let y = shrink; y < h - shrink; y++) core[y * w + x] = ends[y + shrink]! > 2 * shrink ? 1 : 0;
+    }
+  }
   const seen = new Int32Array(n);
-  let label = 0;
   const queue = new Int32Array(n);
-  let best: { id: number; count: number; x0: number; y0: number; x1: number; y1: number } | null = null;
+  let label = 0;
   for (let s = 0; s < n; s++) {
-    if (!mask[s] || seen[s]) continue;
+    if (!core[s] || seen[s]) continue;
     const id = ++label;
     let head = 0;
     let tail = 0;
     queue[tail++] = s;
     seen[s] = id;
-    let count = 0;
-    let x0 = w;
-    let y0 = h;
-    let x1 = 0;
-    let y1 = 0;
     while (head < tail) {
       const p = queue[head++]!;
       const x = p % w;
-      const y = (p - x) / w;
-      count++;
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      if (y > y1) y1 = y;
-      const next = [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1];
-      for (const q of next) {
-        if (q >= 0 && mask[q] && !seen[q]) {
-          seen[q] = id;
-          queue[tail++] = q;
+      if (x > 0 && core[p - 1] && !seen[p - 1]) {
+        seen[p - 1] = id;
+        queue[tail++] = p - 1;
+      }
+      if (x < w - 1 && core[p + 1] && !seen[p + 1]) {
+        seen[p + 1] = id;
+        queue[tail++] = p + 1;
+      }
+      if (p >= w && core[p - w] && !seen[p - w]) {
+        seen[p - w] = id;
+        queue[tail++] = p - w;
+      }
+      if (p + w < n && core[p + w] && !seen[p + w]) {
+        seen[p + w] = id;
+        queue[tail++] = p + w;
+      }
+    }
+  }
+  // Grow each patch back over the light pixels the shrinking took off it: up
+  // to `shrink` steps out from the patch, over light pixels only.
+  if (shrink > 0) {
+    let tail = 0;
+    for (let i = 0; i < n; i++) if (seen[i]) queue[tail++] = i;
+    let head = 0;
+    for (let step = 0; step < shrink; step++) {
+      const end = tail;
+      while (head < end) {
+        const p = queue[head++]!;
+        const x = p % w;
+        const id = seen[p]!;
+        for (let dy = -w; dy <= w; dy += w) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if ((dx < 0 && x === 0) || (dx > 0 && x === w - 1)) continue;
+            const q = p + dy + dx;
+            if (q < 0 || q >= n || !mask[q] || seen[q]) continue;
+            seen[q] = id;
+            queue[tail++] = q;
+          }
         }
       }
     }
-    if (!best || count > best.count) best = { id, count, x0, y0, x1, y1 };
   }
-  if (!best) return null;
+  const byId = new Map<number, Patch>();
+  for (let i = 0; i < n; i++) {
+    const id = seen[i]!;
+    if (!id) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    const p = byId.get(id);
+    if (!p) byId.set(id, { id, count: 1, x0: x, y0: y, x1: x, y1: y });
+    else {
+      p.count++;
+      if (x < p.x0) p.x0 = x;
+      if (x > p.x1) p.x1 = x;
+      if (y < p.y0) p.y0 = y;
+      if (y > p.y1) p.y1 = y;
+    }
+  }
+  return { seen, patches: [...byId.values()].sort((a, b) => b.count - a.count) };
+}
+
+/** The biggest of the first few patches that looks like a receipt, as a box in source pixels. */
+function pickReceipt(found: { seen: Int32Array; patches: Patch[] }, parts: Parts): Found | null {
+  for (const p of found.patches.slice(0, 5)) {
+    if (p.count < parts.n * 0.06) break;
+    const rect = receiptBox(p, found.seen, parts);
+    if (rect) return { rect, box: p, id: p.id, seen: found.seen, t: parts.t };
+  }
+  return null;
+}
+
+function receiptBox(best: Patch, seen: Int32Array, { light, lum, sat, t, w, h, n, scale }: Parts): Rect | null {
   const bw = best.x1 - best.x0 + 1;
   const bh = best.y1 - best.y0 + 1;
   const boxArea = bw * bh;
