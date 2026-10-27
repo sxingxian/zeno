@@ -12,6 +12,8 @@ import { burst, clientIp } from './lib/limits';
 import { lifetimeSale, loadPrices, publicPrices } from './lib/pricing';
 import { serviceClient, supabaseOrigin } from './lib/supabase';
 import { adminRoutes } from './routes/admin';
+import { adminLegalRoutes, meLegalRoutes, publicLegalRoutes, resendWebhook } from './routes/legal';
+import { legalTick } from './lib/legal';
 import { billingRoutes, stripeWebhook } from './routes/billing';
 import { billRoutes, participantRoutes } from './routes/bills';
 import { meRoutes } from './routes/me';
@@ -136,6 +138,8 @@ export function createApp(
       emailSignInsOn: settings?.ok ? settings.email : null,
       signingKeys: signingKeys.length ? signingKeys : 'none published (project uses the legacy JWT secret)',
       legacyJwtSecretSet: !!env.SUPABASE_JWT_SECRET,
+      siteDeployHookSet: !!env.SITE_DEPLOY_HOOK_URL?.trim(),
+      resendWebhookSecretSet: !!env.RESEND_WEBHOOK_SECRET?.trim(),
       missingSettings: missingSettings(env, '/v1/scans'),
       signInCodes: {
         turnstileSecretSet: !!env.TURNSTILE_SECRET_KEY?.trim(),
@@ -243,6 +247,15 @@ export function createApp(
     }),
   );
   app.use(
+    '/v1/webhooks/resend',
+    bodyLimit({
+      maxSize: 64 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
+  app.use(
     '/v1/admin/*',
     bodyLimit({
       maxSize: 64 * 1024,
@@ -252,8 +265,10 @@ export function createApp(
     }),
   );
 
+  app.route('/v1/public', publicLegalRoutes());
   app.route('/v1/scans', deps.scans ?? scanRoutes());
   app.route('/v1/auth', authRoutes());
+  app.route('/v1/me/legal', meLegalRoutes());
   app.route('/v1/me', meRoutes());
   app.route('/v1/bills', billRoutes());
   app.route('/v1/fx', deps.fx ?? fxRoutes());
@@ -262,6 +277,8 @@ export function createApp(
   app.route('/v1/billing', billingRoutes());
   app.route('/v1/webhooks/stripe', stripeWebhook());
   app.route('/v1/reports', reportRoutes());
+  app.route('/v1/webhooks/resend', resendWebhook());
+  app.route('/v1/admin', adminLegalRoutes());
   app.route('/v1/admin', adminRoutes());
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
@@ -349,6 +366,11 @@ export default {
       ctx.waitUntil(sendMonthlyReports(env).then((n) => console.warn('reports_sent', n)));
       return;
     }
+    // Every 10 minutes: legal notice emails, and a site rebuild when a new version starts.
+    ctx.waitUntil(legalTick(env).catch((e) => console.error('legal_tick_failed', (e as Error).message)));
+    // Once a day, 03:10 Singapore time (19:10 UTC): retention purge.
+    const at = new Date(controller.scheduledTime);
+    if (!(at.getUTCHours() === 19 && at.getUTCMinutes() === 10)) return;
     ctx.waitUntil(
       (async () => {
         const svc = serviceClient(env);

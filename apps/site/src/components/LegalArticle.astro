@@ -1,0 +1,158 @@
+---
+/**
+ * A legal page (terms of use or privacy policy) as published in the admin
+ * portal. The Markdown is turned into HTML by the shared renderer in
+ * @zeno/core, which escapes everything and allows only https, mailto and
+ * same-site links, so it is safe to insert with set:html.
+ */
+import { diffMarkdown, LEGAL_PATH, LEGAL_TITLE, renderMarkdown, type LegalDoc } from '@zeno/core';
+import Base from '../layouts/Base.astro';
+import { getLegal, sgDay, type LegalVersion } from '../data/content';
+import { PAGES, longDate } from '../data/seo';
+
+interface Props {
+  doc: LegalDoc;
+  /** A specific version (its own page, kept out of search); the version in effect when not given. */
+  version?: string;
+  /** Show what changed from the version before it. */
+  changes?: boolean;
+}
+
+const { doc, version, changes = false } = Astro.props;
+const content = await getLegal(doc);
+const { current, upcoming, versions } = content;
+const title = LEGAL_TITLE[doc];
+const path = LEGAL_PATH[doc];
+const shown: LegalVersion = version ? versions.find((v) => v.version === version)! : current;
+const index = versions.indexOf(shown);
+const previous = versions[index + 1] ?? null;
+const next = versions[index - 1] ?? null;
+
+const day = (iso: string) => longDate(sgDay(iso));
+/** The day before the next version starts, as "11 November 2026". */
+const until = (iso: string) => {
+  const d = new Date(`${sgDay(iso)}T12:00:00+08:00`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return longDate(d.toISOString().slice(0, 10));
+};
+const status =
+  shown === current
+    ? 'current'
+    : upcoming && shown === upcoming
+      ? 'upcoming'
+      : Date.parse(shown.effectiveAt) > Date.now()
+        ? 'upcoming'
+        : 'past';
+
+const lead = `${status === 'upcoming' ? 'starts' : status === 'past' && next ? 'in effect' : 'in effect since'} `;
+const tail = status === 'past' && next ? ` – ${until(next.effectiveAt)}` : '';
+
+const rows = versions.map((v, i) => {
+  const after = versions[i - 1];
+  const when =
+    Date.parse(v.effectiveAt) > Date.now()
+      ? `from ${day(v.effectiveAt)} · upcoming`
+      : after && Date.parse(after.effectiveAt) <= Date.now()
+        ? `${day(v.effectiveAt)} – ${until(after.effectiveAt)}`
+        : `from ${day(v.effectiveAt)} · in effect`;
+  return { version: v.version, href: `${path}/v/${v.version}`, here: v === shown, when };
+});
+const note =
+  status === 'current'
+    ? 'This is the version in effect now.'
+    : status === 'upcoming'
+      ? `This version starts on ${day(shown.effectiveAt)}. Until then, the current ${title.toLowerCase()} apply.`
+      : 'This is an earlier version, kept for reference.';
+
+const html =
+  changes && previous ? diffMarkdown(previous.bodyMd, shown.bodyMd).html : renderMarkdown(shown.bodyMd);
+const page = version ? undefined : { ...PAGES[doc], updated: sgDay(current.effectiveAt) };
+const pageTitle = version
+  ? `${title}, Version ${shown.version}${changes ? ' (changes)' : ''} · Zeno`
+  : undefined;
+---
+
+<Base page={page} title={pageTitle}>
+  <section class="legal">
+    <div class="wrap">
+      <article>
+        <h1>{title}</h1>
+        <p class="updated">
+          Version {shown.version} · {lead}
+          <time datetime={sgDay(shown.effectiveAt)}>{day(shown.effectiveAt)}</time>{tail}
+        </p>
+
+        {
+          !version && upcoming && (
+            <aside class="legal-box legal-box--upcoming" aria-labelledby="upcoming-title">
+              <h2 id="upcoming-title">
+                {doc === 'terms' ? 'These terms change' : 'This policy changes'} on{' '}
+                {day(upcoming.effectiveAt)}
+              </h2>
+              {upcoming.summary.length > 0 && (
+                <ul>
+                  {upcoming.summary.map((s) => (
+                    <li>{s}</li>
+                  ))}
+                </ul>
+              )}
+              <p class="legal-box-links">
+                <a href={`${path}/v/${upcoming.version}`}>Read Version {upcoming.version}</a>
+                <a href={`${path}/v/${upcoming.version}/changes`}>See what’s changed</a>
+              </p>
+            </aside>
+          )
+        }
+
+        {
+          version && (
+            <aside class="legal-box" aria-label="About this version">
+              <p>
+                {note} {status !== 'current' && <a href={path}>Read the current {title.toLowerCase()}</a>}
+              </p>
+              {shown.summary.length > 0 && (
+                <ul>
+                  {shown.summary.map((s) => (
+                    <li>{s}</li>
+                  ))}
+                </ul>
+              )}
+              {previous && (
+                <p class="legal-box-links">
+                  {changes ? (
+                    <a href={`${path}/v/${shown.version}`}>Show Version {shown.version} without markings</a>
+                  ) : (
+                    <a href={`${path}/v/${shown.version}/changes`}>
+                      See what changed from Version {previous.version}
+                    </a>
+                  )}
+                </p>
+              )}
+              {changes && previous && (
+                <p class="legal-key">
+                  Compared with Version {previous.version}: <ins>added words</ins>, <del>removed words</del>.
+                </p>
+              )}
+            </aside>
+          )
+        }
+
+        <div class={`legal-body${changes ? ' legal-body--changes' : ''}`} set:html={html} />
+
+        <section class="legal-versions" aria-labelledby="versions-title">
+          <h2 id="versions-title">All versions</h2>
+          <ul>
+            {
+              rows.map((r) => (
+                <li>
+                  {r.here ? <strong>Version {r.version}</strong> : <a href={r.href}>Version {r.version}</a>}
+                  <span>{r.when}</span>
+                </li>
+              ))
+            }
+          </ul>
+        </section>
+      </article>
+    </div>
+  </section>
+</Base>

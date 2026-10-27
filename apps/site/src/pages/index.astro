@@ -4,7 +4,8 @@ import Base from '../layouts/Base.astro';
 import HeroTitle from '../components/HeroTitle';
 import Amount from '../components/Amount';
 import { APP_URL } from '../data/site';
-import { faqs } from '../data/faq';
+import { renderInline } from '@zeno/core';
+import { getFaqs } from '../data/content';
 import { getPlans, scanLimit, sgd } from '../data/plans';
 import { PAGES, appEntity, faqEntity } from '../data/seo';
 import { steps } from '../data/steps';
@@ -56,7 +57,9 @@ const people = [
 ];
 const money = (c: number) => `S$${(c / 100).toFixed(2)}`;
 
-const schema = [appEntity(plans), faqEntity()];
+// The FAQ is edited in the admin portal (Legal and FAQ) and published to this page.
+const faqs = await getFaqs();
+const schema = [appEntity(plans), faqEntity(faqs)];
 ---
 
 <Base page={PAGES.home} schema={schema}>
@@ -458,8 +461,8 @@ const schema = [appEntity(plans), faqEntity()];
             <details open={i === 2}>
               <summary>{f.q}</summary>
               <div class="answer">
-                <p>{f.a}</p>
-                {f.link && (
+                <p set:html={renderInline(f.a)} />
+                {f.privacyLink && (
                   <p class="more-link">
                     <a href="/privacy">Read the privacy policy</a>
                   </p>

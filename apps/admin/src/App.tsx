@@ -2,6 +2,7 @@ import { Monkey } from '@zeno/ui';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AdminProvider, can, useAdmin } from './lib/admin';
 import { CompliancePage } from './pages/Compliance';
+import { LegalPage } from './pages/Legal';
 import { Layout } from './pages/Layout';
 import { LimitsPage } from './pages/Limits';
 import { AdsPage } from './pages/Ads';
@@ -30,6 +31,7 @@ function Gate() {
         <Route path="pricing" element={<PricingPage />} />
         <Route path="limits" element={<LimitsPage />} />
         <Route path="ads" element={<AdsPage />} />
+        <Route path="legal" element={<LegalPage />} />
         {can(role, 'owner', 'support', 'compliance') && <Route path="users" element={<UsersPage />} />}
         {can(role, 'owner', 'support', 'viewer') && <Route path="promos" element={<PromosPage />} />}
         {can(role, 'owner', 'compliance') && <Route path="compliance" element={<CompliancePage />} />}

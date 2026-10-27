@@ -49,6 +49,8 @@ export interface Env {
    * Plus prices or the Lifetime sale, so the landing page and its search data show them.
    */
   SITE_DEPLOY_HOOK_URL?: string;
+  /** Resend webhook signing secret (whsec_…), for bounces of legal notice emails. Optional. */
+  RESEND_WEBHOOK_SECRET?: string;
 }
 
 export interface AuthUser {
@@ -56,6 +58,8 @@ export interface AuthUser {
   email: string | null;
   aal: 'aal1' | 'aal2';
   isAnonymous: boolean;
+  /** When an authenticator code was last entered in this session (seconds), if ever. */
+  totpAt: number | null;
   /** Raw access token, used to make RLS-enforced calls on the user's behalf. */
   token: string;
 }

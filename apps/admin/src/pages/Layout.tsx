@@ -76,6 +76,7 @@ export function Layout() {
     { to: '/pricing', label: 'Plus pricing', icon: 'card', show: true },
     { to: '/limits', label: 'Scan limits and settings', icon: 'sliders', show: true },
     { to: '/ads', label: 'Ads', icon: 'ad', show: true },
+    { to: '/legal', label: 'Legal and FAQ', icon: 'doc', show: true },
     { to: '/compliance', label: 'PDPA and audit log', icon: 'shield', show: seesPdpa, count: openPdpa },
     { to: '/staff', label: 'Staff', icon: 'team', show: can(role, 'owner') },
   ];

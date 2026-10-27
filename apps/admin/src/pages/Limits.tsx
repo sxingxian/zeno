@@ -60,6 +60,13 @@ const SETTINGS: { key: string; label: string; help: string; unit: string; fallba
     help: 'Extra ceiling across all guest sessions on one network (hashed IP).',
     unit: 'scans',
   },
+  {
+    fallback: 50,
+    key: 'legal_email_daily_cap',
+    label: 'Terms and privacy notice emails per day',
+    help: "Stay under your Resend plan's daily limit, leaving room for sign-in codes.",
+    unit: 'emails',
+  },
 ];
 
 const key = (r: { platform: Platform; tier: Tier }) => `${r.platform}:${r.tier}`;

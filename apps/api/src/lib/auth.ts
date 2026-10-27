@@ -2,6 +2,7 @@ import type { MiddlewareHandler } from 'hono';
 import { createRemoteJWKSet, decodeProtectedHeader, errors, jwtVerify, type JWTPayload } from 'jose';
 import type { AppEnv, AuthUser, Env } from '../env';
 import { ApiError, forbidden, unauthorized } from './http';
+import { assertTermsAccepted, termsExempt } from './legal-gate';
 import { serviceClient, supabaseOrigin, userClient } from './supabase';
 
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
@@ -21,6 +22,8 @@ interface SupabaseClaims extends JWTPayload {
   role?: string;
   aal?: string;
   is_anonymous?: boolean;
+  /** How and when the session was confirmed, e.g. [{ method: 'totp', timestamp: 1730000000 }]. */
+  amr?: { method?: string; timestamp?: number }[];
 }
 
 /**
@@ -65,11 +68,15 @@ export async function verifyAccessToken(env: Env, token: string): Promise<AuthUs
     throw unauthorized(tokenFailure(e, alg));
   }
   if (!payload.sub || payload.role !== 'authenticated') throw unauthorized('invalid_token');
+  const totp = (Array.isArray(payload.amr) ? payload.amr : [])
+    .filter((a) => a?.method === 'totp' && Number.isFinite(a.timestamp))
+    .map((a) => a.timestamp as number);
   return {
     id: payload.sub,
     email: payload.email ?? null,
     aal: payload.aal === 'aal2' ? 'aal2' : 'aal1',
     isAnonymous: payload.is_anonymous === true,
+    totpAt: totp.length ? Math.max(...totp) : null,
     token,
   };
 }
@@ -87,9 +94,21 @@ export function requireUser(opts: { allowGuest?: boolean } = {}): MiddlewareHand
     if (!token) throw unauthorized('missing_token');
     const user = await verifyAccessToken(c.env, token);
     if (user.isAnonymous && !opts.allowGuest) throw forbidden('account_required');
+    if (!user.isAnonymous && !termsExempt(c.req.method, c.req.path))
+      await assertTermsAccepted(c.env, user.id);
     c.set('user', user);
     await next();
   };
+}
+
+/**
+ * Staff actions that change legal pages need an authenticator code entered in
+ * the last few minutes, not just an AAL2 session from earlier in the day.
+ */
+export function assertRecentTotp(user: AuthUser, maxAgeSeconds = 300): void {
+  const now = Math.floor(Date.now() / 1000);
+  if (!user.totpAt || now - user.totpAt > maxAgeSeconds || user.totpAt > now + 60)
+    throw new ApiError(403, 'step_up_required');
 }
 
 /**

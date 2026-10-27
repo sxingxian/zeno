@@ -3,7 +3,8 @@
  * (JSON-LD) that tells search engines and AI assistants what Zeno is.
  * One source for the pages, the sitemap and llms.txt, so they never disagree.
  */
-import { faqs } from './faq';
+import { plainInline } from '@zeno/core';
+import type { FaqEntry } from './content';
 import type { Plans } from './plans';
 import { APP_URL, CONTACT_EMAIL } from './site';
 
@@ -28,7 +29,10 @@ export interface PageInfo {
   path: string;
   title: string;
   description: string;
-  /** Last real content change, YYYY-MM-DD (Singapore). Shown on legal pages and used as the sitemap lastmod. */
+  /**
+   * Last real content change, YYYY-MM-DD (Singapore), used as the sitemap lastmod. For the privacy
+   * policy and terms it is replaced at build time by the start date of the version in effect.
+   */
   updated: string;
   changefreq: 'weekly' | 'monthly' | 'yearly';
   priority: number;
@@ -214,14 +218,15 @@ export function appEntity(plans: Plans) {
   };
 }
 
-export function faqEntity() {
+/** The FAQ as shown on the page (the admin portal's published, visible questions). */
+export function faqEntity(faqs: FaqEntry[]) {
   return {
     '@type': 'FAQPage',
     '@id': `${SITE_URL}/#faq`,
     mainEntity: faqs.map((f) => ({
       '@type': 'Question',
       name: f.q,
-      acceptedAnswer: { '@type': 'Answer', text: f.a },
+      acceptedAnswer: { '@type': 'Answer', text: plainInline(f.a) },
     })),
   };
 }

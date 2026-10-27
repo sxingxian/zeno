@@ -26,7 +26,7 @@ import { loadAdSettings, PLACEMENTS } from './ads';
 
 const Reason = z.string().trim().min(3).max(500);
 
-async function audit(
+export async function audit(
   env: Env,
   e: {
     actor_id: string;
@@ -56,7 +56,7 @@ function maskEmail(email: string | null | undefined): string | null {
  * Emails of staff and other actors, for the staff list and audit log (owner and
  * compliance only). Few distinct people, so looked up one by one, capped.
  */
-async function emailsFor(env: Env, ids: (string | null)[]): Promise<Map<string, string>> {
+export async function emailsFor(env: Env, ids: (string | null)[]): Promise<Map<string, string>> {
   const unique = [...new Set(ids.filter((x): x is string => !!x))].slice(0, 25);
   const svc = serviceClient(env);
   const out = new Map<string, string>();
@@ -384,7 +384,7 @@ export function adminRoutes() {
 
   app.put('/settings/:key', requireAdmin(['owner']), async (c) => {
     const key = z
-      .enum(['history_days_free', 'history_days_paid', 'guest_ip_daily_scans'])
+      .enum(['history_days_free', 'history_days_paid', 'guest_ip_daily_scans', 'legal_email_daily_cap'])
       .parse(c.req.param('key'));
     const body = await parseJson(c, z.object({ value: z.number().int().min(1).max(36500), reason: Reason }));
     await audit(c.env, {

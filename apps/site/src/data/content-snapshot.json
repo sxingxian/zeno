@@ -1,0 +1,110 @@
+{
+  "//": "Offline copy of the legal pages and FAQ (Version 1, as seeded in supabase/migrations/20261027000100_legal_faq.sql). Used only when the API cannot be reached and ZENO_CONTENT_REQUIRED is not set (CI, local builds). Production builds read the admin portal content from the API.",
+  "legal": {
+    "docs": {
+      "terms": {
+        "current": {
+          "id": null,
+          "version": "1",
+          "kind": "initial",
+          "effectiveAt": "2026-10-22T16:00:00.000Z",
+          "publishedAt": "2026-10-27T00:00:00.000Z",
+          "summary": [],
+          "requireAcceptance": false,
+          "bodyMd": "These terms apply when you use Zeno, an app by Midnight Poetry Studio in Singapore. By using Zeno you agree to them.\n\n## What Zeno does\n\nZeno reads receipts and works out who owes what. It does not move money, hold payments or collect debts. You and your friends settle up yourselves. Please check the amounts Zeno reads before you share them; the AI can make mistakes, and you are responsible for the bills you send.\n\n## Your account\n\n- Keep access to your email (and authenticator app, if you use one) safe. You are responsible for activity on your account.\n- You can delete your account at any time.\n- Only add people to a bill if they were actually part of it.\n\n## Fair use\n\nScans are limited by plan and by platform. Don't misuse Zeno: no automated scanning, attempts to get around limits or security, or uploading anything that isn't a receipt. We may suspend accounts that do.\n\n## Zeno Plus\n\nPlus is a subscription billed monthly or yearly through Stripe on the web, or through the App Store or Google Play in our apps. It renews automatically until you cancel. You can cancel at any time; Plus stays on until the end of the period you paid for. Deleting your account cancels a Stripe subscription straight away, with no further charges and no refund for the rest of the period. When we offer Lifetime Plus, it is a single payment, available only during the sale period shown, that gives Plus for as long as Zeno offers Plus; it does not renew, and a refunded payment ends it. Prices are in Singapore dollars and include any GST, VAT or other sales tax that applies.\n\n## Promo codes\n\nPromo codes have no cash value, can be used once per account, and may expire.\n\n## Liability\n\nZeno is provided as is. To the extent the law allows, we are not liable for indirect losses, or for disagreements between people about a bill. Nothing in these terms limits rights you have under Singapore law that cannot be limited.\n\n## Changes\n\nWe may update these terms. If a change is important, we'll tell you in the app or by email before it takes effect.\n\n## Contact\n\nQuestions? Email [zeno-support@app.midnightpoetry.studio](mailto:zeno-support@app.midnightpoetry.studio). These terms are governed by the laws of Singapore.\n"
+        },
+        "upcoming": null,
+        "versions": [
+          {
+            "id": null,
+            "version": "1",
+            "kind": "initial",
+            "effectiveAt": "2026-10-22T16:00:00.000Z",
+            "publishedAt": "2026-10-27T00:00:00.000Z",
+            "summary": [],
+            "requireAcceptance": false,
+            "bodyMd": "These terms apply when you use Zeno, an app by Midnight Poetry Studio in Singapore. By using Zeno you agree to them.\n\n## What Zeno does\n\nZeno reads receipts and works out who owes what. It does not move money, hold payments or collect debts. You and your friends settle up yourselves. Please check the amounts Zeno reads before you share them; the AI can make mistakes, and you are responsible for the bills you send.\n\n## Your account\n\n- Keep access to your email (and authenticator app, if you use one) safe. You are responsible for activity on your account.\n- You can delete your account at any time.\n- Only add people to a bill if they were actually part of it.\n\n## Fair use\n\nScans are limited by plan and by platform. Don't misuse Zeno: no automated scanning, attempts to get around limits or security, or uploading anything that isn't a receipt. We may suspend accounts that do.\n\n## Zeno Plus\n\nPlus is a subscription billed monthly or yearly through Stripe on the web, or through the App Store or Google Play in our apps. It renews automatically until you cancel. You can cancel at any time; Plus stays on until the end of the period you paid for. Deleting your account cancels a Stripe subscription straight away, with no further charges and no refund for the rest of the period. When we offer Lifetime Plus, it is a single payment, available only during the sale period shown, that gives Plus for as long as Zeno offers Plus; it does not renew, and a refunded payment ends it. Prices are in Singapore dollars and include any GST, VAT or other sales tax that applies.\n\n## Promo codes\n\nPromo codes have no cash value, can be used once per account, and may expire.\n\n## Liability\n\nZeno is provided as is. To the extent the law allows, we are not liable for indirect losses, or for disagreements between people about a bill. Nothing in these terms limits rights you have under Singapore law that cannot be limited.\n\n## Changes\n\nWe may update these terms. If a change is important, we'll tell you in the app or by email before it takes effect.\n\n## Contact\n\nQuestions? Email [zeno-support@app.midnightpoetry.studio](mailto:zeno-support@app.midnightpoetry.studio). These terms are governed by the laws of Singapore.\n"
+          }
+        ]
+      },
+      "privacy": {
+        "current": {
+          "id": null,
+          "version": "1",
+          "kind": "initial",
+          "effectiveAt": "2026-10-22T16:00:00.000Z",
+          "publishedAt": "2026-10-27T00:00:00.000Z",
+          "summary": [],
+          "requireAcceptance": false,
+          "bodyMd": "Zeno is a bill-splitting app by Midnight Poetry Studio, based in Singapore. This policy explains what personal data we collect, why, and the choices you have. We follow Singapore's Personal Data Protection Act 2012 (PDPA).\n\n## Receipt photos\n\nWhen you scan a receipt in the web app, your phone first removes location and device details from the photo. The photo is then sent to our servers, read by an AI model running on Cloudflare, and discarded straight away. We never store receipt images. We keep only the items and amounts you confirm.\n\nIn our iPhone and Android apps, receipts are read on your phone, and only the text you confirm is sent to us.\n\n## What we collect\n\n- **Account:** your email address, the name and username you choose, your profile photo if you add one, and your settings. The photo is cropped and shrunk on your phone (removing location and camera details), stored privately in Singapore, and shown only to your Zeno friends and people on bills you share, through links that expire within hours. Removing it or deleting your account deletes it.\n- **Bills:** merchant, date, items, amounts, the names you give people on a bill, and who has paid.\n- **Friends on Zeno:** when someone accepts a bill you added them to, we record that you are connected.\n- **Plan:** your subscription status. Payments are handled by Stripe, Apple or Google; we never see your card number.\n- **Security and abuse prevention:** sign-in events, a one-way hash of your network address, and scan counts.\n\nGuests' bills stay on their own phone and are not sent to us, except the receipt photo while it is being read. Ending a guest session deletes them from the phone.\n\nTo keep free guest scans to one allowance per device, a guest's scan requests include the screen size and time zone. We combine them with a one-way hash of the network address and the type of device (for example iPhone or Android) into a single hashed key; we don't store the screen size, time zone or address themselves, and the key is used only to count free scans.\n\n## How we use it\n\n- To read receipts, calculate fair shares and show your history.\n- To send sign-in codes, bill requests you or a friend start, and the monthly report if you turn it on.\n- To keep the service secure, prevent abuse and enforce scan limits.\n\nWe don't sell personal data, use it for advertising, or let our AI providers train on your receipts.\n\n## Who we share it with\n\nPeople on a bill see that bill only. Our service providers process data for us under contract: Supabase (database and sign-in, Singapore region), Cloudflare (hosting and AI receipt reading), Resend (email), Stripe (payments), and, only if you allow personalised ads, Google (advertising). Some providers may process data outside Singapore; when they do, we make sure it is protected to a standard comparable to the PDPA.\n\n## Ads on the free plan {#ads}\n\nFree and guest users may see one small sponsored card, in History or after sharing a bill. By default it is Zeno’s own promotion and uses no ad cookies. If we switch on Google AdSense, we first ask whether you allow personalised ads; only if you agree (and confirm you are 18 or older) does Google’s ad code load, and Google may then use cookies to choose ads. Your receipts, bills, names and amounts are never shared with advertisers. We count how many ads are shown per day, without linking them to you, and we keep a record of your choice. You can change it any time in Account › Ad choices. Plus has no ads.\n\n## How long we keep it\n\nFree accounts keep bill history for 90 days, and Plus accounts for up to 5 years. Older bills are deleted automatically every night. When you delete your account, we delete your data, except bills other people own, where you remain by name only.\n\n## Your choices and rights\n\n- Download a copy of your data at any time in Account › Your data.\n- Delete your account and history yourself in Account › Your data.\n- Ask us to correct your data, explain how it's used, or withdraw consent, from Account › Your data or by email.\n\nWe reply to requests within 30 days.\n\n## Security\n\nData is encrypted in transit and at rest. Every sign-in is confirmed with an email code, and you can add an authenticator app. Staff access is limited by role, requires an authenticator, and every action is logged.\n\n## Contact our Data Protection Officer {#contact}\n\nEmail [zeno-support@app.midnightpoetry.studio](mailto:zeno-support@app.midnightpoetry.studio) with \"PDPA\" in the subject.\n"
+        },
+        "upcoming": null,
+        "versions": [
+          {
+            "id": null,
+            "version": "1",
+            "kind": "initial",
+            "effectiveAt": "2026-10-22T16:00:00.000Z",
+            "publishedAt": "2026-10-27T00:00:00.000Z",
+            "summary": [],
+            "requireAcceptance": false,
+            "bodyMd": "Zeno is a bill-splitting app by Midnight Poetry Studio, based in Singapore. This policy explains what personal data we collect, why, and the choices you have. We follow Singapore's Personal Data Protection Act 2012 (PDPA).\n\n## Receipt photos\n\nWhen you scan a receipt in the web app, your phone first removes location and device details from the photo. The photo is then sent to our servers, read by an AI model running on Cloudflare, and discarded straight away. We never store receipt images. We keep only the items and amounts you confirm.\n\nIn our iPhone and Android apps, receipts are read on your phone, and only the text you confirm is sent to us.\n\n## What we collect\n\n- **Account:** your email address, the name and username you choose, your profile photo if you add one, and your settings. The photo is cropped and shrunk on your phone (removing location and camera details), stored privately in Singapore, and shown only to your Zeno friends and people on bills you share, through links that expire within hours. Removing it or deleting your account deletes it.\n- **Bills:** merchant, date, items, amounts, the names you give people on a bill, and who has paid.\n- **Friends on Zeno:** when someone accepts a bill you added them to, we record that you are connected.\n- **Plan:** your subscription status. Payments are handled by Stripe, Apple or Google; we never see your card number.\n- **Security and abuse prevention:** sign-in events, a one-way hash of your network address, and scan counts.\n\nGuests' bills stay on their own phone and are not sent to us, except the receipt photo while it is being read. Ending a guest session deletes them from the phone.\n\nTo keep free guest scans to one allowance per device, a guest's scan requests include the screen size and time zone. We combine them with a one-way hash of the network address and the type of device (for example iPhone or Android) into a single hashed key; we don't store the screen size, time zone or address themselves, and the key is used only to count free scans.\n\n## How we use it\n\n- To read receipts, calculate fair shares and show your history.\n- To send sign-in codes, bill requests you or a friend start, and the monthly report if you turn it on.\n- To keep the service secure, prevent abuse and enforce scan limits.\n\nWe don't sell personal data, use it for advertising, or let our AI providers train on your receipts.\n\n## Who we share it with\n\nPeople on a bill see that bill only. Our service providers process data for us under contract: Supabase (database and sign-in, Singapore region), Cloudflare (hosting and AI receipt reading), Resend (email), Stripe (payments), and, only if you allow personalised ads, Google (advertising). Some providers may process data outside Singapore; when they do, we make sure it is protected to a standard comparable to the PDPA.\n\n## Ads on the free plan {#ads}\n\nFree and guest users may see one small sponsored card, in History or after sharing a bill. By default it is Zeno’s own promotion and uses no ad cookies. If we switch on Google AdSense, we first ask whether you allow personalised ads; only if you agree (and confirm you are 18 or older) does Google’s ad code load, and Google may then use cookies to choose ads. Your receipts, bills, names and amounts are never shared with advertisers. We count how many ads are shown per day, without linking them to you, and we keep a record of your choice. You can change it any time in Account › Ad choices. Plus has no ads.\n\n## How long we keep it\n\nFree accounts keep bill history for 90 days, and Plus accounts for up to 5 years. Older bills are deleted automatically every night. When you delete your account, we delete your data, except bills other people own, where you remain by name only.\n\n## Your choices and rights\n\n- Download a copy of your data at any time in Account › Your data.\n- Delete your account and history yourself in Account › Your data.\n- Ask us to correct your data, explain how it's used, or withdraw consent, from Account › Your data or by email.\n\nWe reply to requests within 30 days.\n\n## Security\n\nData is encrypted in transit and at rest. Every sign-in is confirmed with an email code, and you can add an authenticator app. Staff access is limited by role, requires an authenticator, and every action is logged.\n\n## Contact our Data Protection Officer {#contact}\n\nEmail [zeno-support@app.midnightpoetry.studio](mailto:zeno-support@app.midnightpoetry.studio) with \"PDPA\" in the subject.\n"
+          }
+        ]
+      }
+    }
+  },
+  "faq": {
+    "items": [
+      {
+        "id": "account",
+        "q": "Do I need an account?",
+        "a": "No. Open Zeno on your phone and start as a guest. A free account keeps your history if you change phones.",
+        "privacyLink": false
+      },
+      {
+        "id": "friends",
+        "q": "Do my friends need Zeno?",
+        "a": "No. They get a picture of who owes what and why, and settle up with you however your group usually does.",
+        "privacyLink": false
+      },
+      {
+        "id": "photos",
+        "q": "What happens to my receipt photos?",
+        "a": "They are read by our AI and then discarded. We never store the image, only the items and amounts you confirm. Location data is removed on your phone before upload.",
+        "privacyLink": false
+      },
+      {
+        "id": "zenofriends",
+        "q": "Can I add friends who use Zeno?",
+        "a": "Yes. With an account, add anyone by name, or add a friend's Zeno account. They choose whether to accept; then their share appears in their own history, and on their computer too if they're on Plus.",
+        "privacyLink": false
+      },
+      {
+        "id": "dataprotect",
+        "q": "How is my data protected?",
+        "a": "Everything is encrypted in transit and at rest, and kept in Singapore. We follow Singapore's Personal Data Protection Act, and you can download or delete your account and history yourself at any time.",
+        "privacyLink": true
+      },
+      {
+        "id": "security",
+        "q": "How do I keep my account secure?",
+        "a": "Each sign-in is confirmed with a code sent to your email. For extra protection, add an authenticator app in Account › Security.",
+        "privacyLink": false
+      },
+      {
+        "id": "paying",
+        "q": "Do I pay my friends through Zeno?",
+        "a": "No. Zeno never handles money or payment details. Everyone settles their own way, and you mark people as paid.",
+        "privacyLink": false
+      },
+      {
+        "id": "computer",
+        "q": "Why is the computer version only on Plus?",
+        "a": "Scanning and splitting happen best on your phone. On a computer, Zeno is built for looking back: your dashboard, insights and reports.",
+        "privacyLink": false
+      }
+    ],
+    "publishedAt": "2026-10-27T00:00:00.000Z"
+  }
+}

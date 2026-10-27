@@ -1581,9 +1581,7 @@
 }
 @supports (color: oklch(from red l c h)) {
   .toggle-dot {
-    --dot-ink: oklch(
-      from var(--dot, var(--z-muted)) var(--z-person-ink-l, l) var(--z-person-ink-c, c) h
-    );
+    --dot-ink: oklch(from var(--dot, var(--z-muted)) var(--z-person-ink-l, l) var(--z-person-ink-c, c) h);
   }
 }
 .toggle-dot[aria-pressed='true'] {
@@ -5042,4 +5040,69 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+/* Terms and privacy changes: notice sheet and accept screen */
+.legal-peek {
+  display: flex;
+  margin-bottom: -6px;
+}
+.legal-eyebrow {
+  color: var(--z-accent);
+}
+.legal-points {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--z-surface-2);
+}
+.legal-points.z-card {
+  background: var(--z-surface);
+  box-shadow: var(--z-shadow);
+}
+.legal-points h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.legal-points ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.legal-points a {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--z-ink);
+}
+.legal-leave {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--z-surface) 80%, transparent);
+}
+.legal-leave .btn-pair {
+  margin-top: 4px;
+}
+.danger-ink {
+  color: var(--z-warn-ink);
+}
+
+.legal-art {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 120px;
+}
+.legal-leave p {
+  margin: 0;
 }

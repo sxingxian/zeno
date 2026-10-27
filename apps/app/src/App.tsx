@@ -4,6 +4,7 @@ import { UpdatePrompt } from './components/UpdatePrompt';
 import { Spinner } from './components/ui';
 import { DraftProvider } from './lib/draft';
 import { DESKTOP_QUERY, useMediaQuery } from './lib/format';
+import { AcceptTerms, LegalNotices } from './lib/legal';
 import { SessionProvider, useSession } from './lib/session';
 import { BillDetail, LocalBillDetail } from './routes/BillDetail';
 import { Check } from './routes/Check';
@@ -82,6 +83,10 @@ function AppRoutes() {
     );
   }
 
+  // The terms changed and must be accepted before carrying on (switched on per version in the admin portal).
+  // First, because the API refuses everything else (choosing a username too) until then.
+  if (signedIn && me?.legal?.acceptRequired.length) return <AcceptTerms pending={me.legal.acceptRequired} />;
+
   // Every account picks a username once (new accounts after their first sign-in, existing ones on their next visit).
   if (signedIn && me && !me.guest && me.profile && !me.profile.username) return <ChooseUsername />;
 
@@ -159,6 +164,7 @@ export function App() {
           <Suspense fallback={<Spinner />}>
             <AppRoutes />
           </Suspense>
+          <LegalNotices />
           <UpdatePrompt />
         </BrowserRouter>
       </DraftProvider>

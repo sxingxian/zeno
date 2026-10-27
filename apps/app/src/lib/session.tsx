@@ -64,6 +64,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => mq.removeEventListener('change', on);
   }, [appIcon, theme]);
 
+  // An API call refused because the terms must be accepted first: reload, so the accept screen shows.
+  useEffect(() => {
+    const on = () => void refreshMe();
+    window.addEventListener('zeno:terms-required', on);
+    return () => window.removeEventListener('zeno:terms-required', on);
+  }, [refreshMe]);
+
   useEffect(() => {
     applyTheme(theme);
     let alive = true;
