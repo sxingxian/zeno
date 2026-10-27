@@ -72,6 +72,7 @@ describe('legal markdown', () => {
     );
     expect(renderInline('[mail](mailto:a@b.co)')).toBe('<a href="mailto:a@b.co">mail</a>');
     expect(renderInline('[bad](javascript:x)')).toBe('[bad](javascript:x)');
+    expect(renderInline('[x](HTTPS://stripe.com)')).toContain('rel="noopener noreferrer"');
   });
 
   it('flags things that would show as plain text', () => {

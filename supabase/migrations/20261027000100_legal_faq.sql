@@ -298,11 +298,13 @@ declare
   v_covered boolean;
 begin
   foreach v_doc in array array['terms', 'privacy']::public.legal_doc[] loop
-    -- Must the latest "accept to continue" version be accepted now?
+    -- Must the latest "accept to continue" version already in effect be accepted now?
+    -- (A later one that hasn't started yet doesn't switch it off.)
     select * into v_r from public.legal_versions
     where doc = v_doc and status = 'published' and kind = 'material' and require_acceptance
+      and effective_at <= now()
     order by seq desc limit 1;
-    if v_r.id is not null and v_r.effective_at <= now() then
+    if v_r.id is not null then
       select exists (
         select 1 from public.legal_acknowledgements a join public.legal_versions v on v.id = a.version_id
         where a.user_id = p_user and v.doc = v_doc and v.seq >= v_r.seq and a.action in ('agreed', 'accepted')
@@ -411,7 +413,12 @@ declare
   v_used integer;
   v_take integer;
 begin
-  update public.legal_notice_emails e set status = 'queued', updated_at = now()
+  -- One claim at a time (the cron and a send started from the admin portal can overlap),
+  -- so the daily cap holds.
+  perform pg_advisory_xact_lock(hashtext('legal_email_claim'));
+
+  update public.legal_notice_emails e
+  set status = case when e.attempts >= 3 then 'failed' else 'queued' end, updated_at = now()
   where e.status = 'sending' and e.claimed_at < now() - interval '15 minutes';
 
   -- Accounts deleted, unconfirmed or blocked since publishing: not sent.
@@ -470,6 +477,18 @@ language sql security definer set search_path = '' as $$
   update public.legal_notice_emails set status = 'bounced', updated_at = now()
   where provider_id = p_provider_id and status = 'sent'
   returning true;
+$$;
+
+/** Addresses a notice email didn't reach (bounced or failed), for the admin portal's export. */
+create or replace function public.legal_undelivered(p_version uuid)
+returns table (email text, status text, attempts smallint, updated_at timestamptz)
+language sql stable security definer set search_path = '' as $$
+  select coalesce(u.email::text, '(deleted)'), e.status, e.attempts, e.updated_at
+  from public.legal_notice_emails e
+  left join auth.users u on u.id = e.user_id
+  where e.version_id = p_version and e.status in ('bounced', 'failed')
+  order by e.updated_at
+  limit 5000;
 $$;
 
 /** Numbers for the admin portal: emails by status, and how many account holders have seen it. */
@@ -541,6 +560,7 @@ revoke execute on function public.legal_email_claim(integer) from public, anon, 
 revoke execute on function public.legal_email_mark(jsonb) from public, anon, authenticated;
 revoke execute on function public.legal_email_bounced(text) from public, anon, authenticated;
 revoke execute on function public.legal_notice_stats(uuid) from public, anon, authenticated;
+revoke execute on function public.legal_undelivered(uuid) from public, anon, authenticated;
 revoke execute on function public.faq_publish(uuid, timestamptz) from public, anon, authenticated;
 revoke execute on function public.legal_versions_guard() from public, anon, authenticated;
 revoke execute on function public.faq_revisions_guard() from public, anon, authenticated;
@@ -554,6 +574,7 @@ grant execute on function public.legal_email_claim(integer) to service_role;
 grant execute on function public.legal_email_mark(jsonb) to service_role;
 grant execute on function public.legal_email_bounced(text) to service_role;
 grant execute on function public.legal_notice_stats(uuid) to service_role;
+grant execute on function public.legal_undelivered(uuid) to service_role;
 grant execute on function public.faq_publish(uuid, timestamptz) to service_role;
 
 -- ---------------------------------------------------------------------------

@@ -83,11 +83,12 @@ function AppRoutes() {
     );
   }
 
+  // The terms changed and must be accepted before carrying on (switched on per version in the admin portal).
+  // First, because the API refuses everything else (choosing a username too) until then.
+  if (signedIn && me?.legal?.acceptRequired.length) return <AcceptTerms pending={me.legal.acceptRequired} />;
+
   // Every account picks a username once (new accounts after their first sign-in, existing ones on their next visit).
   if (signedIn && me && !me.guest && me.profile && !me.profile.username) return <ChooseUsername />;
-
-  // The terms changed and must be accepted before carrying on (switched on per version in the admin portal).
-  if (signedIn && me?.legal?.acceptRequired.length) return <AcceptTerms pending={me.legal.acceptRequired} />;
 
   if (desktop) {
     if (signedIn && me?.tier === 'paid') {

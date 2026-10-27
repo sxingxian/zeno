@@ -176,7 +176,7 @@ export function renderInline(text: string): string {
     const href = safeHref(m[2]!);
     const label = emphasis(escapeHtml(m[1]!));
     if (href) {
-      const external = href.startsWith('https://');
+      const external = /^https:/i.test(href);
       out += `<a href="${escapeHtml(href)}"${external ? ' rel="noopener noreferrer"' : ''}>${label}</a>`;
     } else {
       out += escapeHtml(m[0]);

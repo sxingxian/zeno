@@ -11,7 +11,7 @@ import {
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env';
-import { assertRecentTotp, requireAdmin, requireUser } from '../lib/auth';
+import { assertMfa, assertRecentTotp, requireAdmin, requireUser } from '../lib/auth';
 import { ApiError, badRequest, notFound, parseJson } from '../lib/http';
 import {
   publicVersion,
@@ -32,6 +32,7 @@ const Id = z.string().uuid();
 const EDIT_LEGAL = ['owner', 'compliance'] as const;
 const EDIT_FAQ = ['owner', 'compliance', 'support'] as const;
 const READ = ['owner', 'support', 'compliance', 'viewer'] as const;
+const SEES_STAFF: string[] = ['owner', 'compliance'];
 
 function dbError(where: string, error: { code?: string; message?: string }): never {
   console.error(where, error.code, error.message);
@@ -143,6 +144,7 @@ export function meLegalRoutes() {
   const app = new Hono<AppEnv>();
 
   app.get('/', requireUser(), async (c) => {
+    await assertMfa(c.env, c.get('user'));
     const { data, error } = await serviceClient(c.env).rpc('legal_pending', { p_user: c.get('user').id });
     if (error) dbError('legal_pending_failed', error);
     return c.json(data);
@@ -158,6 +160,8 @@ export function meLegalRoutes() {
       }),
     );
     const user = c.get('user');
+    // Recording acceptance speaks for the person: the same sign-in strength as the rest of their account.
+    await assertMfa(c.env, user);
     const { error } = await serviceClient(c.env).rpc('legal_acknowledge', {
       p_user: user.id,
       p_version: id,
@@ -165,9 +169,14 @@ export function meLegalRoutes() {
       p_platform: body.platform,
     });
     if (error) dbError('legal_ack_failed', error);
-    if (body.action === 'accepted') markTermsAccepted(user.id);
     const { data } = await serviceClient(c.env).rpc('legal_pending', { p_user: user.id });
-    return c.json(data ?? { notices: [], acceptRequired: [] });
+    const pending = (data as { notices: unknown[]; acceptRequired: unknown[] } | null) ?? {
+      notices: [],
+      acceptRequired: [],
+    };
+    // Let them straight through only when nothing is left to accept (accepting an old version doesn't count).
+    if (body.action === 'accepted' && data && pending.acceptRequired.length === 0) markTermsAccepted(user.id);
+    return c.json(pending);
   });
 
   return app;
@@ -203,10 +212,13 @@ export function adminLegalRoutes() {
         stats.set(v.id, data);
       }),
     );
-    const emails = await emailsFor(
-      c.env,
-      rows.flatMap((r) => [r.published_by, r.updated_by]),
-    );
+    // Staff emails only for owners and compliance (as in the audit log and staff list).
+    const emails = SEES_STAFF.includes(c.get('adminRole'))
+      ? await emailsFor(
+          c.env,
+          rows.flatMap((r) => [r.published_by, r.updated_by]),
+        )
+      : new Map<string, string>();
     const view = (r: VersionRow) => ({
       id: r.id,
       status: r.status,
@@ -438,10 +450,14 @@ export function adminLegalRoutes() {
     });
   }
 
-  /** Addresses that bounced or failed, for follow-up. Personal data: owner and compliance, logged. */
+  /**
+   * Addresses that bounced or failed, for follow-up. A bulk export of personal data: owners and
+   * compliance, with a fresh authenticator code, and logged.
+   */
   app.get('/legal/notices/:id/undelivered.csv', requireAdmin([...EDIT_LEGAL]), async (c) => {
     const id = Id.parse(c.req.param('id'));
     const user = c.get('user');
+    assertRecentTotp(user);
     await audit(c.env, {
       actor_id: user.id,
       actor_role: c.get('adminRole'),
@@ -450,32 +466,14 @@ export function adminLegalRoutes() {
       target_id: id,
       ip_hash: c.get('ipHash'),
     });
-    const svc = serviceClient(c.env);
-    const { data, error } = await svc
-      .from('legal_notice_emails')
-      .select('user_id, status, attempts, updated_at')
-      .eq('version_id', id)
-      .in('status', ['bounced', 'failed'])
-      .limit(1000);
+    const { data, error } = await serviceClient(c.env).rpc('legal_undelivered', { p_version: id });
     if (error) dbError('legal_undelivered_failed', error);
-    const rows = (data ?? []) as { user_id: string; status: string; attempts: number; updated_at: string }[];
-    const emails = new Map<string, string>();
-    for (let i = 0; i < rows.length; i += 20) {
-      await Promise.all(
-        rows.slice(i, i + 20).map(async (r) => {
-          const { data: u } = await svc.auth.admin.getUserById(r.user_id).catch(() => ({ data: null }));
-          if (u?.user?.email) emails.set(r.user_id, u.user.email);
-        }),
-      );
-    }
-    const cell = (s: string) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""');
+    const rows = (data ?? []) as { email: string; status: string; attempts: number; updated_at: string }[];
+    // Spreadsheet apps run cells starting with = + - @ as formulas.
+    const cell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
     const csv = [
       'email,status,attempts,updated_at',
-      ...rows.map((r) =>
-        [emails.get(r.user_id) ?? '(deleted)', r.status, String(r.attempts), r.updated_at]
-          .map((v) => `"${cell(v)}"`)
-          .join(','),
-      ),
+      ...rows.map((r) => [r.email, r.status, String(r.attempts), r.updated_at].map(cell).join(',')),
     ].join('\n');
     c.header('Content-Type', 'text/csv; charset=utf-8');
     c.header('Content-Disposition', 'attachment; filename="zeno-undelivered-notices.csv"');
@@ -496,7 +494,9 @@ export function adminLegalRoutes() {
       svc.from('faq_revisions').select('items, updated_at, updated_by').eq('status', 'draft').maybeSingle(),
     ]);
     if (pub.error) dbError('faq_admin_load_failed', pub.error);
-    const emails = await emailsFor(c.env, [pub.data?.published_by ?? null, draft.data?.updated_by ?? null]);
+    const emails = SEES_STAFF.includes(c.get('adminRole'))
+      ? await emailsFor(c.env, [pub.data?.published_by ?? null, draft.data?.updated_by ?? null])
+      : new Map<string, string>();
     return c.json({
       published: pub.data
         ? {

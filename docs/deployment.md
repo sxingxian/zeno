@@ -153,6 +153,8 @@ Every Worker: **Root directory** `/` (repository root), production branch `main`
 - **Build variables:** `NODE_VERSION=22`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_API_URL=https://zenoapi.midnightpoetry.studio`, `VITE_TURNSTILE_SITE_KEY`
 - **Watch paths:** `apps/site/*`, `apps/admin/*`, `packages/*`, `scripts/*`, `pnpm-lock.yaml`
 
+The site build reads the terms, privacy policy and FAQ from the API (`/v1/public/legal`, `/v1/public/faq`). If the API can't be reached, the build **fails on purpose** and Cloudflare keeps the last good site live, so outdated legal pages are never shipped. Don't set `ZENO_CONTENT_OFFLINE` here; it is only for CI and offline builds, which then use `apps/site/src/data/content-snapshot.json` (Version 1).
+
 `scripts/assemble-site.mjs` copies the admin build into `/admin` and writes its security headers (`_headers`) and page links (`_redirects`).
 
 ### `zeno-app` (PWA)
@@ -189,7 +191,8 @@ Deploy `zeno-api` first.
 | `TURNSTILE_SECRET_KEY`                                 | Secret           | The Turnstile widget's secret key (section 3). Needed for sign-in codes                                                           |
 | `CODE_HMAC_SECRET`                                     | Secret, optional | 32+ random characters. Keys the sign-in code hashes; if not set, derived from `IP_HASH_SECRET`, else from the service-role key    |
 | `SUPABASE_JWT_SECRET`                                  | Secret, optional | Only for projects still on the legacy HS256 secret. New projects use JWKS automatically                                           |
-| `SITE_DEPLOY_HOOK_URL`                                 | Secret, optional | Deploy hook of the `zeno-site` Worker (section 8). Rebuilds the landing page when an owner saves Plus prices or the Lifetime sale |
+| `SITE_DEPLOY_HOOK_URL`                                 | Secret, optional | Deploy hook of the `zeno-site` Worker (section 8). Rebuilds the landing page when an owner saves Plus prices or the Lifetime sale, publishes the terms, privacy policy or FAQ, and when a scheduled version starts |
+| `RESEND_WEBHOOK_SECRET`                                | Secret, optional | Signing secret (`whsec_…`) of a Resend webhook for bounces of terms and privacy notice emails (section 9)                         |
 
 Workers AI and the Rate Limiting bindings come from `wrangler.jsonc`; nothing to set. Exchange rates for currency conversion (`/v1/fx`) need no key either: reference rates from Frankfurter (central banks, by receipt date), falling back to ExchangeRate-API's daily market rate. Only the two currency codes and a date are sent, and answers are cached at the edge.
 
@@ -254,13 +257,31 @@ Only the landing site is meant to be found. `zeno.midnightpoetry.studio` has tit
 1. Cloudflare → Workers & Pages → `zeno-site` → Settings → Builds → Deploy Hooks: create one named `Prices changed` on branch `main`, and copy the URL.
 2. Add it to `zeno-api` as the secret `SITE_DEPLOY_HOOK_URL`.
 
-The API calls it after an owner saves prices or the Lifetime sale. The URL is a credential: anyone with it can start builds. If it leaks, delete the hook and make a new one.
+The API calls it after an owner saves prices or the Lifetime sale, after the terms, privacy policy or FAQ are published, and (from the 10-minute cron) when a scheduled legal version starts. The URL is a credential: anyone with it can start builds. If it leaks, delete the hook and make a new one.
 
-**When you edit a page,** update its `updated` date in `apps/site/src/data/seo.ts`. The privacy policy and terms show that date, and the sitemap uses it. New public pages go in `PAGES` there too.
+**When you edit a page,** update its `updated` date in `apps/site/src/data/seo.ts`; the sitemap uses it. The privacy policy and terms are edited in the admin portal instead (section 9), and their date is the start date of the version in effect. New public pages go in `PAGES` there too.
 
 **The link-preview image** (`apps/site/public/og-image.png`, 1200×630) is drawn from `apps/site/scripts/og/og-image.html`; the command to regenerate it is at the top of that file.
 
 **Checking.** After a deploy, paste the site link into a chat to see the preview, and run the home page through Google's Rich Results Test and the Schema.org validator.
+
+## 9. Terms, privacy policy and FAQ
+
+Edited in the admin portal under **Legal and FAQ** (owners and Compliance for the terms and privacy policy; owners, Compliance and Support for the FAQ; Viewers read only). Each tab autosaves a draft only staff can see.
+
+**Publishing.** Choose **Small fix** (typos and wording: live straight away, version 2 → 2.1, nobody told) or **Important change** (new version with a start date at 00:00 Singapore time and up to three plain-language points). Important changes need at least 14 days' notice; a shorter one asks for a reason, kept with the version and in the audit log. Publishing asks for a fresh authenticator code. Published versions can never be edited or deleted; every one stays readable at `/terms/v/<version>` and `/privacy/v/<version>`, with `/changes` showing what changed (kept out of search). While a change is scheduled, `/terms` shows the current version with a box linking to the new one, and edits (small fixes too) apply to the scheduled version; the version in effect can't be changed until it starts.
+
+**Telling people.** For an important change, tick any of:
+
+- **Notice in the app**: a sheet the next time someone opens Zeno (account holders and guests; not during a scan or split). Account holders' "Got it" is recorded; guests' is remembered on the phone.
+- **Email account holders**: every account with a confirmed email gets a service message from `zeno-noreply@app.midnightpoetry.studio`. Emails go out in batches every 10 minutes within **Scan limits and settings › Terms and privacy notice emails per day** (default 50). That limit is separate from sign-in codes but shares your Resend quota, so keep it under your Resend plan's daily limit with room to spare. Progress, pausing and the undelivered list (a fresh authenticator code, and logged) are under **Version history › Notice details**.
+- **Ask account holders to accept** (terms only): from the start date, account holders must tap Accept before using Zeno; the API answers other requests with `428 terms_acceptance_required`. Reading their data, exporting it, deleting the account and the Stripe billing portal still work. Never used for the privacy policy: a new purpose that needs consent gets its own consent step.
+
+New accounts are recorded as agreeing to the versions in effect when they sign up. Acknowledgements are in each person's data export and are deleted with the account.
+
+**Bounces (optional).** Resend → Webhooks → add `https://zenoapi.midnightpoetry.studio/v1/webhooks/resend` for `email.bounced` and `email.complained`, and set its signing secret as `RESEND_WEBHOOK_SECRET` on `zeno-api`. Without it, bounces aren't counted.
+
+**Deploy order for this feature:** run **Deploy Supabase** (migration `20261027000100_legal_faq.sql` seeds today's terms, privacy policy and FAQ as Version 1), then let `zeno-api` deploy, then retry the `zeno-site` build if it ran first and failed. The API's cron now runs every 10 minutes (`*/10 * * * *`); the daily purge still runs at 03:10 Singapore time from the same trigger.
 
 ## Troubleshooting
 

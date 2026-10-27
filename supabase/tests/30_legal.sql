@@ -166,6 +166,7 @@ select public.legal_acknowledge('00000000-0000-0000-0000-0000000000a1',
   (select id from public.legal_versions where doc = 'terms' and version = '2'), 'accepted', 'pwa');
 select pg_temp.ok(jsonb_array_length(public.legal_pending('00000000-0000-0000-0000-0000000000a1')->'acceptRequired') = 0,
   'accepted');
+
 -- Someone who signs up now agrees to 2.1, which covers 2
 reset role;
 insert into auth.users (id, email, is_anonymous, email_confirmed_at) values
@@ -173,6 +174,14 @@ insert into auth.users (id, email, is_anonymous, email_confirmed_at) values
 set local role service_role;
 select pg_temp.ok(public.legal_pending('00000000-0000-0000-0000-0000000000d1') =
   '{"notices": [], "acceptRequired": []}'::jsonb, 'new accounts have nothing pending');
+-- Scheduling another "accept" version doesn't switch off the one in force for people who haven't accepted
+select pg_temp.ok(jsonb_array_length(public.legal_pending('00000000-0000-0000-0000-0000000000b1')->'acceptRequired') = 1,
+  'ben still has to accept version 2');
+insert into public.legal_versions (doc, body_md) values ('terms', 'Terms version four');
+select public.legal_publish('terms', 'material', '{"Another change"}', now() + interval '20 days', true, false, true, null, null,
+  (select updated_at from public.legal_versions where doc = 'terms' and status = 'draft'));
+select pg_temp.ok(jsonb_array_length(public.legal_pending('00000000-0000-0000-0000-0000000000b1')->'acceptRequired') = 1,
+  'a scheduled accept version leaves the one in force required');
 
 -- Notice emails: daily cap, pause, retries, bounces
 update public.app_settings set value = '2'::jsonb where key = 'legal_email_daily_cap';
@@ -184,6 +193,9 @@ select public.legal_email_mark((select jsonb_agg(jsonb_build_object('versionId',
 select pg_temp.ok((select count(*) from public.legal_notice_emails where status = 'sent') = 1, 'sent marked');
 select pg_temp.ok((select count(*) from public.legal_notice_emails where status = 'queued') = 2, 'failure goes back to the queue');
 select pg_temp.ok(public.legal_email_bounced('re_ali'), 'bounce recorded');
+select pg_temp.ok((select email from public.legal_undelivered(
+  (select id from public.legal_versions where doc = 'terms' and version = '2'))) = 'alicia@example.com',
+  'undelivered list has the bounced address');
 select pg_temp.ok((public.legal_notice_stats((select id from public.legal_versions where doc = 'terms' and version = '2'))
   ->'emails'->>'bounced')::int = 1, 'stats count the bounce');
 update public.app_settings set value = '100'::jsonb where key = 'legal_email_daily_cap';
@@ -197,6 +209,15 @@ select pg_temp.ok((select count(*) from public.legal_email_claim(10)) = 1, 'unco
 select pg_temp.ok((select count(*) from public.legal_notice_emails where status = 'skipped') = 1, 'and marked skipped');
 select pg_temp.ok((select (s->>'accountHolders')::int from public.legal_notice_stats(
   (select id from public.legal_versions where doc = 'terms' and version = '2')) s) = 5, 'stats count account holders');
+
+-- A send stuck after its last try is marked failed, not left queued
+reset role;
+update public.legal_notice_emails set status = 'sending', attempts = 3, claimed_at = now() - interval '1 hour'
+where user_id = '00000000-0000-0000-0000-0000000000e1';
+set local role service_role;
+select count(*) from public.legal_email_claim(10);
+select pg_temp.ok((select status from public.legal_notice_emails where user_id = '00000000-0000-0000-0000-0000000000e1') = 'failed',
+  'stuck after 3 tries is failed');
 
 -- FAQ: one draft, permanent once published
 reset role;

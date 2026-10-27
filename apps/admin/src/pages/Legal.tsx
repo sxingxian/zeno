@@ -1196,9 +1196,17 @@ function NoticeDialog({
       setBusy(false);
     }
   }
+  const [askCode, setAskCode] = useState(false);
+  const [code, setCode] = useState('');
   async function download() {
     setError(null);
     try {
+      if (!(await stepUp(code))) {
+        setError('That code didn’t work. Use the newest code in your authenticator app.');
+        return;
+      }
+      setAskCode(false);
+      setCode('');
       const blob = await api.download(`/v1/admin/legal/notices/${version.id}/undelivered.csv`);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1238,9 +1246,35 @@ function NoticeDialog({
             {e?.paused && <span className="z-chip z-chip--warn">Paused</span>}
           </dd>
         </dl>
+        {askCode && (
+          <form
+            className="z-row wrap"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              download();
+            }}
+          >
+            <label className="z-field code-field">
+              Authenticator code
+              <input
+                className="z-input"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="6-digit code"
+                value={code}
+                onChange={(ev) => setCode(ev.target.value.replace(/\D/g, '').slice(0, 6))}
+                autoFocus
+              />
+            </label>
+            <button className="z-btn" disabled={code.length !== 6}>
+              Download
+            </button>
+          </form>
+        )}
         <div className="z-row modal-actions wrap">
-          {canEdit && e && e.bounced + e.failed > 0 && (
-            <button type="button" className="z-btn z-btn--quiet" onClick={download}>
+          {canEdit && e && e.bounced + e.failed > 0 && !askCode && (
+            <button type="button" className="z-btn z-btn--quiet" onClick={() => setAskCode(true)}>
               Download undelivered list
             </button>
           )}

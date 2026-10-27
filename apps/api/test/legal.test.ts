@@ -284,6 +284,34 @@ describe('admin: publishing legal pages', () => {
     expect(((await res.json()) as { error: string }).error).toBe('draft_changed');
   });
 
+  it('shows staff emails to owners and compliance only', async () => {
+    routes['GET /rest/v1/legal_versions'] = () => [row({})];
+    routes['GET /rest/v1/app_settings'] = () => ({ value: 50 });
+    routes['POST /rest/v1/rpc/legal_notice_stats'] = () => null;
+    routes[`GET /auth/v1/admin/users/${STAFF}`] = () => ({ id: STAFF, email: 'jamie@example.com' });
+    routes['GET /rest/v1/admin_roles'] = () => ({ role: 'viewer' });
+    expect(
+      JSON.stringify(await (await call('GET', '/v1/admin/legal', { auth: await staffToken() })).json()),
+    ).not.toContain('jamie@example.com');
+    routes['GET /rest/v1/admin_roles'] = () => ({ role: 'compliance' });
+    expect(
+      JSON.stringify(await (await call('GET', '/v1/admin/legal', { auth: await staffToken() })).json()),
+    ).toContain('jamie@example.com');
+  });
+
+  it('exports undelivered addresses only with a fresh code, safe for spreadsheets', async () => {
+    routes['GET /rest/v1/admin_roles'] = () => ({ role: 'owner' });
+    routes['POST /rest/v1/audit_log'] = () => null;
+    routes['POST /rest/v1/rpc/legal_undelivered'] = () => [
+      { email: '=cmd@example.com', status: 'bounced', attempts: 1, updated_at: '2026-10-27T00:00:00Z' },
+    ];
+    const path = `/v1/admin/legal/notices/${V2}/undelivered.csv`;
+    expect((await call('GET', path, { auth: await staffToken(600) })).status).toBe(403);
+    const res = await call('GET', path, { auth: await staffToken() });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain(`"'=cmd@example.com","bounced"`);
+  });
+
   it('rejects FAQ drafts that are too long or malformed', async () => {
     routes['GET /rest/v1/admin_roles'] = () => ({ role: 'support' });
     const item = (i: number) => ({ id: `item${String(i).padStart(3, '0')}`, q: 'Question?', a: 'Answer.' });
@@ -336,6 +364,7 @@ describe('accept to continue', () => {
       accepted = true;
       return true;
     };
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
     const auth = await token();
     const res = await call('POST', `/v1/me/legal/${V2}`, { auth, body: { action: 'accepted' } });
     expect(res.status).toBe(200);
@@ -345,6 +374,30 @@ describe('accept to continue', () => {
       p_action: 'accepted',
       p_platform: 'pwa',
     });
+  });
+
+  it('accepting an old version does not open the gate', async () => {
+    routes['GET /rest/v1/legal_versions'] = () => [{ id: V2 }];
+    routes['POST /rest/v1/rpc/legal_pending'] = () => ({ notices: [], acceptRequired: [{ id: V2 }] });
+    routes['POST /rest/v1/rpc/legal_acknowledge'] = () => true;
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    const auth = await token();
+    await call('POST', '/v1/me/legal/00000000-0000-4000-8000-000000000001', {
+      auth,
+      body: { action: 'accepted' },
+    });
+    expect((await call('GET', '/v1/bills', { auth })).status).toBe(428);
+  });
+
+  it('needs the authenticator to record acceptance when one is set up', async () => {
+    routes['GET /rest/v1/legal_versions'] = () => [];
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => false;
+    const res = await call('POST', `/v1/me/legal/${V2}`, {
+      auth: await token(),
+      body: { action: 'accepted' },
+    });
+    expect(res.status).toBe(403);
+    expect(calls.some((c) => c.key.includes('legal_acknowledge'))).toBe(false);
   });
 
   it('does nothing when no version asks for acceptance', async () => {
