@@ -1,0 +1,19 @@
+---
+// Every published version of the terms and privacy policy stays readable at
+// /terms/v/<version> and /privacy/v/<version> (kept out of search results).
+import type { GetStaticPaths } from 'astro';
+import type { LegalDoc } from '@zeno/core';
+import LegalArticle from '../../../components/LegalArticle.astro';
+import { getAllLegal } from '../../../data/content';
+
+export const getStaticPaths = (async () => {
+  const all = await getAllLegal();
+  return Object.entries(all).flatMap(([doc, c]) =>
+    c.versions.map((v) => ({ params: { doc, version: v.version } })),
+  );
+}) satisfies GetStaticPaths;
+
+const { doc, version } = Astro.params as { doc: LegalDoc; version: string };
+---
+
+<LegalArticle doc={doc} version={version} />

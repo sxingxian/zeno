@@ -1,4 +1,4 @@
-import { ApiRequestError, createApi, createBrowserSupabase } from '@zeno/ui';
+import { ApiRequestError, createApi, createBrowserSupabase, type ApiClient } from '@zeno/ui';
 import { config } from './config';
 
 export const supabase = createBrowserSupabase(config.supabaseUrl, config.supabaseKey, 'zeno-app-auth');
@@ -21,7 +21,7 @@ function deviceHint(): string {
   }
 }
 
-export const api = createApi(
+const base = createApi(
   config.apiUrl,
   async () => {
     const { data } = await supabase.auth.getSession();
@@ -33,6 +33,26 @@ export const api = createApi(
       ? { 'X-Zeno-Device': deviceHint() }
       : {},
 );
+
+/** When the API says the updated terms must be accepted first, tell the app (it shows the accept screen). */
+function watchTerms<T>(p: Promise<T>): Promise<T> {
+  return p.catch((e: unknown) => {
+    if (e instanceof ApiRequestError && e.status === 428 && e.code === 'terms_acceptance_required')
+      window.dispatchEvent(new Event('zeno:terms-required'));
+    throw e;
+  });
+}
+
+export const api: ApiClient = {
+  get: (p) => watchTerms(base.get(p)),
+  post: (p, b) => watchTerms(base.post(p, b)),
+  put: (p, b) => watchTerms(base.put(p, b)),
+  patch: (p, b) => watchTerms(base.patch(p, b)),
+  del: (p, b) => watchTerms(base.del(p, b)),
+  upload: (p, f) => watchTerms(base.upload(p, f)),
+  putFile: (p, f) => watchTerms(base.putFile(p, f)),
+  download: (p) => watchTerms(base.download(p)),
+};
 
 export type ScanPhase = 'reading' | 'backup' | 'second_pass';
 
@@ -60,7 +80,10 @@ export async function scanReceipt<T>(form: FormData, onPhase: (p: ScanPhase) => 
   // Refused before reading started (limit, sign-in, bad photo): a plain JSON error.
   if (!type.includes('application/x-ndjson')) {
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) throw new ApiRequestError(res.status, String(payload.error ?? 'request_failed'), payload);
+    if (!res.ok) {
+      if (res.status === 428) window.dispatchEvent(new Event('zeno:terms-required'));
+      throw new ApiRequestError(res.status, String(payload.error ?? 'request_failed'), payload);
+    }
     return payload as T;
   }
   const reader = res.body?.getReader();

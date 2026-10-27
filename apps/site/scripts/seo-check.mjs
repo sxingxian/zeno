@@ -81,6 +81,27 @@ for (const file of pages) {
   }
 }
 
+// Older and upcoming legal versions (/terms/v/2, /privacy/v/1/changes…): readable, but kept out of search.
+const nested = (dir) =>
+  readdirSync(join(DIST, dir), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? nested(join(dir, e.name)) : e.name.endsWith('.html') ? [join(dir, e.name)] : [],
+  );
+let versionPages = 0;
+for (const dir of ['terms', 'privacy']) {
+  if (!existsSync(join(DIST, dir))) {
+    fail(`${dir}/`, 'no version pages (expected at least Version 1)');
+    continue;
+  }
+  for (const file of nested(dir)) {
+    versionPages++;
+    const html = readFileSync(join(DIST, file), 'utf8');
+    if (!(meta(html, 'robots') ?? '').includes('noindex')) fail(file, 'version pages must be noindex');
+    if (/rel="canonical"/.test(html)) fail(file, 'version pages must not have a canonical URL');
+    if ((html.match(/<h1[\s>]/g) ?? []).length !== 1) fail(file, 'needs exactly one <h1>');
+    if (!/<html lang="en-SG"/.test(html)) fail(file, 'missing lang="en-SG"');
+  }
+}
+
 // Sitemap: exactly the indexable pages.
 const sitemap = existsSync(join(DIST, 'sitemap.xml')) ? readFileSync(join(DIST, 'sitemap.xml'), 'utf8') : '';
 const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
@@ -124,4 +145,6 @@ if (problems.length) {
   console.error(`seo-check: ${problems.length} problem(s)\n  ${problems.join('\n  ')}`);
   process.exit(1);
 }
-console.log(`seo-check: ${indexable.size} indexable pages, sitemap, robots.txt, images and llms.txt OK`);
+console.log(
+  `seo-check: ${indexable.size} indexable pages, ${versionPages} legal version pages, sitemap, robots.txt, images and llms.txt OK`,
+);

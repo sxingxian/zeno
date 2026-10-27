@@ -75,6 +75,62 @@ export function ReasonDialog({
   );
 }
 
+/** A yes/no question before something that can't be undone. */
+export function ConfirmDialog({
+  open,
+  title,
+  confirm,
+  danger,
+  children,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  title: string;
+  confirm: string;
+  danger?: boolean;
+  children?: ReactNode;
+  onCancel: () => void;
+  onConfirm: () => Promise<void> | void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
+  return (
+    <dialog ref={ref} className="modal" onClose={onCancel} aria-label={title}>
+      <div className="z-stack">
+        <h2 className="modal-title">{title}</h2>
+        {children}
+        <div className="z-row modal-actions">
+          <button type="button" className="z-btn z-btn--quiet" onClick={onCancel}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={`z-btn ${danger ? 'z-btn--danger' : ''}`}
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onConfirm();
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {confirm}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
 export function PageTitle({
   title,
   sub,
@@ -147,6 +203,12 @@ const ICONS: Record<string, string> = {
   check: 'M5 12.5l4.2 4.2L19 7',
   copy: 'M9 9h10v10H9zM5 15V5h10',
   ad: 'M4 6h16v12H4zM7.5 15l2-6 2 6M8.2 13h2.6M14 9v6h1.5a3 3 0 0 0 0-6z',
+  doc: 'M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7',
+  mail: 'M4 6h16v12H4zM4 7l8 6 8-6',
+  up: 'M6 15l6-6 6 6',
+  down: 'M6 9l6 6 6-6',
+  grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
+  plus: 'M12 5v14M5 12h14',
 };
 
 /** Line icons for the admin (decorative). */
@@ -185,6 +247,14 @@ export const ACTION_LABEL: Record<string, string> = {
   'admin.invite': 'Invited staff',
   'admin.invite_accepted': 'Accepted a staff invite',
   'admin.remove': 'Removed staff',
+  'legal.draft_started': 'Started a legal page draft',
+  'legal.draft_discarded': 'Discarded a legal page draft',
+  'legal.publish': 'Published a legal page',
+  'legal.emails_pause': 'Paused notice emails',
+  'legal.emails_resume': 'Resumed notice emails',
+  'legal.undelivered_export': 'Downloaded undelivered notices',
+  'faq.publish': 'Published the FAQ',
+  'faq.draft_discarded': 'Discarded FAQ changes',
 };
 
 /** Placeholder rows while a table loads (shapes, not a spinner). */

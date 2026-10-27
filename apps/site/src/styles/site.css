@@ -1584,6 +1584,102 @@ p {
   font-size: 13px;
   color: var(--z-muted);
 }
+.legal ol {
+  padding-left: 22px;
+}
+.legal a {
+  color: var(--z-ink);
+}
+.legal-box {
+  margin-top: 24px;
+  padding: 18px 20px;
+  border-radius: 18px;
+  background: var(--z-surface-2);
+}
+.legal-box--upcoming {
+  background: var(--z-warn);
+}
+.legal .legal-box h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.legal-box p,
+.legal-box li {
+  color: var(--z-ink);
+}
+.legal-box > :first-child {
+  margin-top: 0;
+}
+.legal-box-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-weight: 500;
+}
+.legal-key {
+  font-size: 13px;
+}
+.legal ins {
+  text-decoration: none;
+  background: var(--z-good);
+  color: var(--z-good-ink);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+.legal del {
+  color: var(--z-warn-ink);
+  text-decoration-thickness: 1.5px;
+}
+.legal .md-added {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--z-good);
+  color: var(--z-ink);
+}
+.legal .md-added::before {
+  content: 'Added';
+  display: block;
+  font: 600 11px var(--z-font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--z-good-ink);
+}
+.legal li.md-added::before {
+  display: inline;
+  margin-right: 8px;
+}
+.legal .md-removed {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--z-warn);
+  color: var(--z-warn-ink);
+  text-decoration: line-through;
+}
+.legal-versions {
+  margin-top: 40px;
+  padding-top: 20px;
+  border-top: 1px dashed var(--z-line-strong);
+}
+.legal .legal-versions h2 {
+  margin-top: 0;
+  font-size: 15px;
+}
+.legal-versions ul {
+  list-style: none;
+  padding: 0;
+}
+.legal-versions li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  font-size: 14.5px;
+}
+.legal-versions li span {
+  color: var(--z-muted);
+}
 
 /* Reveal (set up by GSAP; without JS everything is visible) */
 .js [data-reveal] {

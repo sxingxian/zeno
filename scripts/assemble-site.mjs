@@ -20,7 +20,7 @@ cpSync(admin, target, { recursive: true });
 console.log('assemble-site: admin portal copied to apps/site/dist/admin');
 
 // Client-side routes of the admin portal (BrowserRouter, basename /admin).
-const routes = ['accept', 'pricing', 'limits', 'users', 'promos', 'compliance', 'staff'];
+const routes = ['accept', 'pricing', 'limits', 'ads', 'legal', 'users', 'promos', 'compliance', 'staff'];
 writeFileSync(resolve(site, '_redirects'), routes.map((r) => `/admin/${r} /admin 200`).join('\n') + '\n');
 
 const api = process.env.VITE_API_URL || 'https://zenoapi.midnightpoetry.studio';

@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { faqs } from '../data/faq';
+import { getFaqs } from '../data/content';
 import { getPlans, scanLimit, sgd } from '../data/plans';
 import { PAGES, SITE_URL, STUDIO, absolute } from '../data/seo';
 import { APP_URL, CONTACT_EMAIL } from '../data/site';
@@ -10,7 +10,7 @@ import { steps } from '../data/steps';
  * from the same data as the landing page so the facts always match it.
  */
 export const GET: APIRoute = async () => {
-  const plans = await getPlans();
+  const [plans, faqs] = await Promise.all([getPlans(), getFaqs()]);
   const monthly = sgd(plans.prices?.monthly);
   const yearly = sgd(plans.prices?.yearly);
   const plusPrice =

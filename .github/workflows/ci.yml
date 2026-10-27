@@ -45,6 +45,9 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://example.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
+          # CI doesn't depend on the live API: the site builds its legal pages and FAQ from
+          # apps/site/src/data/content-snapshot.json. Production builds read the API (and fail without it).
+          ZENO_CONTENT_OFFLINE: '1'
       - name: Validate the Cloudflare Workers bundles (no credentials needed)
         run: |
           pnpm --filter @zeno/api exec wrangler deploy --dry-run --outdir "$RUNNER_TEMP/api-worker"

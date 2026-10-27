@@ -1,4 +1,5 @@
 import type { ArithmeticResult, ParsedReceipt, Platform } from '@zeno/core';
+import type { LegalPending } from './legal';
 
 export type Tier = 'guest' | 'free' | 'paid';
 
@@ -38,6 +39,8 @@ export interface Me {
     avatar_url?: string | null;
   } | null;
   limits: ScanLimitRow[];
+  /** Terms or privacy changes not yet seen, and terms that must be accepted now. */
+  legal?: LegalPending | null;
 }
 
 export interface Quota {
