@@ -21,7 +21,10 @@ const styles = new Set();
 const attrs = new Set();
 for (const file of htmlFiles(DIST)) {
   const html = readFileSync(file, 'utf8');
-  for (const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g))
+  // JSON-LD (type="application/ld+json") is data, never run, so CSP doesn't apply to it.
+  for (const m of html.matchAll(
+    /<script(?![^>]*\bsrc=)(?![^>]*application\/ld\+json)[^>]*>([\s\S]*?)<\/script>/g,
+  ))
     if (m[1].trim()) scripts.add(hash(m[1]));
   for (const m of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) styles.add(hash(m[1]));
   for (const m of html.matchAll(/\sstyle="([^"]*)"/g))
@@ -66,6 +69,16 @@ writeFileSync(
 
 /_astro/*
   Cache-Control: public, max-age=31536000, immutable
+
+/llms.txt
+  X-Robots-Tag: noindex
+  Cache-Control: public, max-age=3600
+
+/sitemap.xml
+  Cache-Control: public, max-age=3600
+
+/og-image.png
+  Cache-Control: public, max-age=86400
 `,
 );
 console.log(

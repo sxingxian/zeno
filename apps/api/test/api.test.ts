@@ -18,6 +18,7 @@ import { publicPrices, saleOpen } from '../src/lib/pricing';
 import { effectiveTier } from '../src/lib/tier';
 import { codeHash, emailHash, MIN_REFUSAL_MS, sixDigits } from '../src/routes/auth';
 import { secretOr } from '../src/lib/crypto';
+import { rebuildSite } from '../src/lib/site-rebuild';
 
 const SECRET = 'test-secret-test-secret-test-secret-123';
 const SUPABASE_URL = 'https://proj.supabase.co';
@@ -2310,5 +2311,54 @@ describe('stripe webhook modes', () => {
   it('rejects a test-signed event that claims to be live, and unknown secrets', async () => {
     expect((await send('whsec_test', true)).status).toBe(400);
     expect((await send('whsec_other', false)).status).toBe(400);
+  });
+});
+
+describe('search engines', () => {
+  it('keeps the API out of search results', async () => {
+    const robots = await createApp().request('/robots.txt', {}, env(), ctx);
+    expect(robots.status).toBe(200);
+    expect(await robots.text()).toBe('User-agent: *\nDisallow: /\n');
+    expect(robots.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
+    const health = await createApp().request('/v1/health', {}, env(), ctx);
+    expect(health.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
+  });
+});
+
+describe('landing site rebuild', () => {
+  const HOOK = 'https://api.cloudflare.com/client/v4/workers/builds/deploy_hooks/abc123DEF_456-xyz';
+
+  it('does nothing without a deploy hook', async () => {
+    expect(await rebuildSite(env())).toBe('not_configured');
+    expect(calls).toEqual([]);
+  });
+
+  it('only ever calls a Cloudflare deploy hook URL', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const bad of [
+      'https://evil.example.com/client/v4/workers/builds/deploy_hooks/abc123DEF_456',
+      'http://api.cloudflare.com/client/v4/workers/builds/deploy_hooks/abc123DEF_456',
+      `${HOOK}/../../accounts`,
+      `${HOOK}?x=1`,
+    ]) {
+      expect(await rebuildSite(env({ SITE_DEPLOY_HOOK_URL: bad }))).toBe('failed');
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('posts to the hook and never logs its URL', async () => {
+    routes['POST /client/v4/workers/builds/deploy_hooks/abc123DEF_456-xyz'] = () => ({
+      success: true,
+      result: { build_uuid: 'b' },
+    });
+    expect(await rebuildSite(env({ SITE_DEPLOY_HOOK_URL: HOOK }))).toBe('started');
+    expect(calls).toEqual(['POST /client/v4/workers/builds/deploy_hooks/abc123DEF_456-xyz']);
+
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    routes['POST /client/v4/workers/builds/deploy_hooks/abc123DEF_456-xyz'] = () => {
+      throw new Error(`boom ${HOOK}`);
+    };
+    expect(await rebuildSite(env({ SITE_DEPLOY_HOOK_URL: HOOK }))).toBe('failed');
+    expect(JSON.stringify(logged.mock.calls)).not.toContain('deploy_hooks/');
   });
 });

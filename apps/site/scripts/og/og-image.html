@@ -1,0 +1,356 @@
+<!doctype html>
+<!--
+  Source of public/og-image.png, the 1200×630 link-preview image (L1 "Peek receipt").
+  Uses the self-hosted fonts from packages/tokens, so run `pnpm install` first.
+  Regenerate from the repository root:
+    npx playwright screenshot --viewport-size=1200,630 apps/site/scripts/og/og-image.html apps/site/public/og-image.png
+  then check it with: node apps/site/scripts/seo-check.mjs (after a build).
+-->
+<html lang="en-SG">
+  <head>
+    <meta charset="utf-8" />
+    <title>Zeno link preview</title>
+    <style>
+      @font-face {
+        font-family: 'Instrument Serif';
+        font-style: normal;
+        src: url('../../../../packages/tokens/node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2')
+          format('woff2');
+      }
+      @font-face {
+        font-family: 'Instrument Serif';
+        font-style: italic;
+        src: url('../../../../packages/tokens/node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2')
+          format('woff2');
+      }
+      @font-face {
+        font-family: 'Inter Tight';
+        font-weight: 400;
+        src: url('../../../../packages/tokens/node_modules/@fontsource/inter-tight/files/inter-tight-latin-400-normal.woff2')
+          format('woff2');
+      }
+      @font-face {
+        font-family: 'Inter Tight';
+        font-weight: 600;
+        src: url('../../../../packages/tokens/node_modules/@fontsource/inter-tight/files/inter-tight-latin-600-normal.woff2')
+          format('woff2');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-weight: 400;
+        src: url('../../../../packages/tokens/node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2')
+          format('woff2');
+      }
+      @font-face {
+        font-family: 'IBM Plex Mono';
+        font-weight: 600;
+        src: url('../../../../packages/tokens/node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2')
+          format('woff2');
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+      }
+      .card {
+        position: relative;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        /* Ledger paper: blue rules, pink margin (Paper & ink tokens) */
+        background:
+          repeating-linear-gradient(
+            to bottom,
+            rgba(157, 179, 214, 0) 0 41px,
+            rgba(157, 179, 214, 0.3) 41px 42px
+          ),
+          #f6f1e7;
+        font-family: 'Inter Tight', sans-serif;
+        color: #1f1d1a;
+      }
+      .margin {
+        position: absolute;
+        left: 56px;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: rgba(231, 184, 191, 0.75);
+      }
+      .copy {
+        position: absolute;
+        left: 96px;
+        top: 64px;
+        width: 560px;
+        height: 502px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-family: 'Instrument Serif', serif;
+        font-size: 40px;
+        letter-spacing: -0.5px;
+      }
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 22px;
+      }
+      .kicker {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: 2px;
+        text-transform: uppercase;
+        color: #a04a2a;
+      }
+      h1 {
+        margin: 0;
+        font-family: 'Instrument Serif', serif;
+        font-weight: 400;
+        font-size: 92px;
+        line-height: 0.95;
+        letter-spacing: -1.5px;
+      }
+      .sub {
+        margin: 0;
+        font-size: 27px;
+        line-height: 1.35;
+        color: #3b3731;
+        max-width: 520px;
+      }
+      .domain {
+        margin: 0;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 19px;
+        color: #5a544a;
+      }
+      .receipt-wrap {
+        position: absolute;
+        left: 720px;
+        top: 118px;
+        width: 400px;
+      }
+      .peek {
+        position: absolute;
+        left: 126px;
+        top: -96px;
+      }
+      .paw {
+        position: absolute;
+        top: 8px;
+        width: 40px;
+        height: 26px;
+        border-radius: 20px;
+        background: #e9b4ad;
+        z-index: 2;
+      }
+      .receipt {
+        position: relative;
+        top: 20px;
+        background: #fffdf8;
+        border-radius: 6px 6px 0 0;
+        box-shadow: 0 24px 60px rgba(60, 45, 20, 0.16);
+        padding: 30px 30px 26px;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 17px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .r-head {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        padding-bottom: 12px;
+        border-bottom: 2px dashed #cfc8ba;
+      }
+      .r-head strong {
+        font-weight: 600;
+        letter-spacing: 1px;
+      }
+      .r-head span,
+      .more {
+        font-size: 14px;
+        color: #5a544a;
+      }
+      .line {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .line .amt {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .dots {
+        display: flex;
+        gap: 3px;
+      }
+      .dot {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .a {
+        background: #e7b8bf;
+      }
+      .b {
+        background: #9db3d6;
+      }
+      .c {
+        background: #8ba48a;
+      }
+      .fees {
+        border-top: 2px dashed #cfc8ba;
+        padding-top: 10px;
+        color: #3b3731;
+      }
+      .total {
+        font-weight: 600;
+      }
+      .bands {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .band {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-radius: 6px;
+        padding: 7px 12px;
+        font-size: 16px;
+      }
+      .band b {
+        font-weight: 600;
+      }
+      .band small {
+        font-size: 12px;
+        color: #7a3b45;
+        letter-spacing: 1px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="margin"></div>
+      <div class="copy">
+        <div class="brand">
+          <svg width="44" height="44" viewBox="26 22 148 148" aria-hidden="true">
+            <circle cx="44" cy="104" r="17" fill="#C7BCAD" />
+            <circle cx="44" cy="104" r="9" fill="#EDB3AC" />
+            <circle cx="156" cy="104" r="17" fill="#C7BCAD" />
+            <circle cx="156" cy="104" r="9" fill="#EDB3AC" />
+            <path
+              d="M100 40 C140 40 160 70 160 104 C160 142 134 166 100 166 C66 166 40 142 40 104 C40 70 60 40 100 40 Z"
+              fill="#DCD3C6"
+            />
+            <path
+              d="M100 82 C88 68 62 72 64 98 C66 126 82 150 100 152 C118 150 134 126 136 98 C138 72 112 68 100 82 Z"
+              fill="#F0C1B9"
+            />
+            <path
+              d="M78 104 Q87 111 96 104 M104 104 Q113 111 122 104"
+              stroke="#2A2A30"
+              stroke-width="5"
+              fill="none"
+              stroke-linecap="round"
+            />
+            <g transform="rotate(-8 100 44)">
+              <path
+                d="M70 30 h60 v18 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 z"
+                fill="#FFFDF8"
+                stroke="#E2DCD0"
+                stroke-width="2"
+              />
+            </g>
+          </svg>
+          zeno
+        </div>
+        <div class="stack">
+          <p class="kicker">Receipt scanner · bill splitter</p>
+          <h1>Every line,<br /><em>fairly</em> yours.</h1>
+          <p class="sub">
+            Snap a receipt. Zeno splits it by item, with GST and service charge shared fairly.
+          </p>
+        </div>
+        <p class="domain">zeno.midnightpoetry.studio</p>
+      </div>
+
+      <div class="receipt-wrap">
+        <svg class="peek" width="148" height="120" viewBox="26 26 148 120" aria-hidden="true">
+          <circle cx="44" cy="104" r="17" fill="#C7BCAD" />
+          <circle cx="44" cy="104" r="9" fill="#EDB3AC" />
+          <circle cx="156" cy="104" r="17" fill="#C7BCAD" />
+          <circle cx="156" cy="104" r="9" fill="#EDB3AC" />
+          <path
+            d="M100 40 C140 40 160 70 160 104 C160 142 134 166 100 166 C66 166 40 142 40 104 C40 70 60 40 100 40 Z"
+            fill="#DCD3C6"
+          />
+          <path
+            d="M100 82 C88 68 62 72 64 98 C66 126 82 150 100 152 C118 150 134 126 136 98 C138 72 112 68 100 82 Z"
+            fill="#F0C1B9"
+          />
+          <circle cx="86" cy="106" r="6" fill="#2A2A30" />
+          <circle cx="114" cy="106" r="6" fill="#2A2A30" />
+          <circle cx="88" cy="104" r="1.8" fill="#FFFFFF" />
+          <circle cx="116" cy="104" r="1.8" fill="#FFFFFF" />
+          <g transform="rotate(-8 100 44)">
+            <path
+              d="M70 30 h60 v18 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 l-5 4 l-5 -4 z"
+              fill="#FBF9F5"
+              stroke="#E2DCD0"
+              stroke-width="1.5"
+            />
+          </g>
+        </svg>
+        <span class="paw" style="left: 118px"></span>
+        <span class="paw" style="left: 242px"></span>
+        <div class="receipt">
+          <div class="r-head">
+            <strong>MIDNIGHT POETRY CAFE</strong>
+            <span>23/10/2026 · 20:14 · TABLE 7</span>
+          </div>
+          <div class="line">
+            <span>1 LAKSA</span><span class="amt"><span class="dot a">A</span>18.00</span>
+          </div>
+          <div class="line">
+            <span>1 SATAY PLATTER</span
+            ><span class="amt"
+              ><span class="dots"
+                ><span class="dot a">A</span><span class="dot b">B</span><span class="dot c">C</span></span
+              >28.00</span
+            >
+          </div>
+          <div class="line">
+            <span>1 NASI LEMAK</span><span class="amt"><span class="dot c">C</span>16.00</span>
+          </div>
+          <div class="more">+ 5 more lines</div>
+          <div class="line fees"><span>SVC CHG 10% · GST 9%</span><span>21.49</span></div>
+          <div class="line total"><span>TOTAL</span><span>129.49</span></div>
+          <div class="bands">
+            <div class="band" style="background: #f7e3e6">
+              <span>ALICIA <small>· PAID THE BILL</small></span
+              ><b>55.93</b>
+            </div>
+            <div class="band" style="background: #e3e9f3"><span>BEN</span><b>36.51</b></div>
+            <div class="band" style="background: #e6ece5"><span>CHEN</span><b>37.05</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

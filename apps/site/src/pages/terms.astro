@@ -1,14 +1,15 @@
 ---
 import Base from '../layouts/Base.astro';
 import { CONTACT_EMAIL } from '../data/site';
+import { PAGES, longDate } from '../data/seo';
 ---
 
-<Base title="Terms of use · Zeno" path="/terms" description="The terms for using Zeno.">
+<Base page={PAGES.terms}>
   <section class="legal">
     <div class="wrap">
       <article>
         <h1>Terms of use</h1>
-        <p class="updated">Last updated 23 October 2026</p>
+        <p class="updated">Last updated <time datetime={PAGES.terms.updated}>{longDate(PAGES.terms.updated)}</time></p>
         <p>
           These terms apply when you use Zeno, an app by Midnight Poetry Studio in Singapore. By using Zeno
           you agree to them.

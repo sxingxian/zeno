@@ -19,6 +19,7 @@ import {
   type PlanPrice,
   type StripeMode,
 } from '../lib/pricing';
+import { rebuildSite } from '../lib/site-rebuild';
 import { serviceClient } from '../lib/supabase';
 import { stopRenewal } from './billing';
 import { loadAdSettings, PLACEMENTS } from './ads';
@@ -463,6 +464,7 @@ export function adminRoutes() {
         })
       : await svc.from('app_settings').delete().eq('key', 'lifetime_sale');
     if (error) throw new ApiError(500, 'database_error');
+    c.executionCtx.waitUntil(rebuildSite(c.env));
     return c.json({ ok: true, lifetimeSale: await lifetimeSale(c.env) });
   });
 
@@ -549,6 +551,8 @@ export function adminRoutes() {
         { onConflict: 'period' },
       );
     if (error) throw new ApiError(500, 'database_error');
+    // The landing page shows prices and puts them in its search data: rebuild it.
+    c.executionCtx.waitUntil(rebuildSite(c.env));
     return c.json(
       await pushPrices(
         c.env,

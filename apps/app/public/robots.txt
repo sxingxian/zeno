@@ -1,0 +1,6 @@
+# Zeno web app · https://zenoapp.midnightpoetry.studio
+# The app is for people, not search results. Every page sends
+# X-Robots-Tag: noindex, so crawling stays allowed for that to be seen.
+# Zeno's public pages: https://zeno.midnightpoetry.studio
+User-agent: *
+Allow: /

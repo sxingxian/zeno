@@ -44,6 +44,11 @@ export interface Env {
   TURNSTILE_SECRET_KEY?: string;
   /** Key for sign-in code HMACs. Optional: derived from IP_HASH_SECRET when not set. */
   CODE_HMAC_SECRET?: string;
+  /**
+   * Workers Builds deploy hook for the zeno-site Worker (secret). Called when an owner saves
+   * Plus prices or the Lifetime sale, so the landing page and its search data show them.
+   */
+  SITE_DEPLOY_HOOK_URL?: string;
 }
 
 export interface AuthUser {

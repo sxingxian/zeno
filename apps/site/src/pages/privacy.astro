@@ -1,18 +1,15 @@
 ---
 import Base from '../layouts/Base.astro';
 import { CONTACT_EMAIL } from '../data/site';
+import { PAGES, longDate } from '../data/seo';
 ---
 
-<Base
-  title="Privacy policy · Zeno"
-  path="/privacy"
-  description="How Zeno collects, uses and protects your personal data under Singapore's PDPA."
->
+<Base page={PAGES.privacy}>
   <section class="legal">
     <div class="wrap">
       <article>
         <h1>Privacy policy</h1>
-        <p class="updated">Last updated 23 October 2026</p>
+        <p class="updated">Last updated <time datetime={PAGES.privacy.updated}>{longDate(PAGES.privacy.updated)}</time></p>
         <p>
           Zeno is a bill-splitting app by Midnight Poetry Studio, based in Singapore. This policy explains
           what personal data we collect, why, and the choices you have. We follow Singapore's Personal Data
