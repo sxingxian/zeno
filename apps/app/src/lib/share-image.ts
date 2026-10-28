@@ -9,6 +9,9 @@ import type { ComputedShare } from './draft';
  */
 
 export type ShareSize = 'chat' | 'story';
+
+/** Groups bigger than this are shared as a PDF (lib/share-pdf), not a picture. */
+export const PICTURE_MAX_PEOPLE = 8;
 export const SHARE_SIZES: Record<ShareSize, { w: number; h: number }> = {
   chat: { w: 1080, h: 1350 },
   story: { w: 1080, h: 1920 },
@@ -28,20 +31,25 @@ export interface ShareImageInput {
   feesLabel?: string;
   /** Settled in another currency: totals are shown converted, item lines as printed. */
   fx?: { to: string; rate: number; totalCents: number } | null;
+  /**
+   * The bill's own lines, for the PDF's summary: the items, each charge that's
+   * added, and any already in the prices (shown under the total).
+   */
+  bill?: { added: { label: string; cents: number }[]; included: { label: string; cents: number }[] };
 }
 
 /** A person's share in the currency the group settles in. */
-function owed(input: ShareImageInput, share: ComputedShare): string {
+export function owed(input: ShareImageInput, share: ComputedShare): string {
   return input.fx && share.convertedCents != null
     ? formatMoney(share.convertedCents, input.fx.to)
     : formatMoney(share.shareCents, input.currency);
 }
 
-const MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
-const SANS = '"Inter Tight", ui-sans-serif, system-ui, sans-serif';
-const SERIF = '"Instrument Serif", "Times New Roman", serif';
+export const MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
+export const SANS = '"Inter Tight", ui-sans-serif, system-ui, sans-serif';
+export const SERIF = '"Instrument Serif", "Times New Roman", serif';
 const ACCENT = '#A04A2A';
-const GOOD = { bg: '#E4EBE0', ink: '#3F5A43' };
+export const GOOD = { bg: '#E4EBE0', ink: '#3F5A43' };
 
 export function firstName(name: string): string {
   return (name.trim().split(/\s+/)[0] ?? name).slice(0, 16);
@@ -52,7 +60,7 @@ function itemLabel(name: string): string {
   return name.length > 26 ? `${name.slice(0, 25)}…` : name;
 }
 
-function longDate(iso: string | null): string {
+export function longDate(iso: string | null): string {
   if (!iso) return '';
   const d = new Date(`${iso}T00:00:00`);
   if (Number.isNaN(d.getTime())) return '';
@@ -78,12 +86,19 @@ function settleLine(input: ShareImageInput, short = false): string {
   return `${paid} ${listNames(owing)}, settle up with ${payer}.`;
 }
 
-function setSpacing(ctx: CanvasRenderingContext2D, px: number) {
+export function setSpacing(ctx: CanvasRenderingContext2D, px: number) {
   if ('letterSpacing' in ctx)
     (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${px}px`;
 }
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -93,7 +108,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
-function dashed(ctx: CanvasRenderingContext2D, x1: number, x2: number, y: number) {
+export function dashed(ctx: CanvasRenderingContext2D, x1: number, x2: number, y: number) {
   ctx.save();
   ctx.strokeStyle = SHARE_IMAGE.dash;
   ctx.lineWidth = 2;
@@ -106,7 +121,7 @@ function dashed(ctx: CanvasRenderingContext2D, x1: number, x2: number, y: number
 }
 
 /** Fit text into a width by trimming with an ellipsis. */
-function fit(ctx: CanvasRenderingContext2D, t: string, max: number): string {
+export function fit(ctx: CanvasRenderingContext2D, t: string, max: number): string {
   if (ctx.measureText(t).width <= max) return t;
   let s = t;
   while (s.length > 1 && ctx.measureText(`${s}…`).width > max) s = s.slice(0, -1);
@@ -121,7 +136,7 @@ const P = {
   closed: 'M78 104 Q87 111 96 104 M104 104 Q113 111 122 104',
 };
 
-function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string) {
+export function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string) {
   ctx.fillStyle = fill;
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -132,7 +147,7 @@ function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, 
  * Draw the monkey in its own 200-unit coordinate space.
  * `open`: peeking with open eyes (over the receipt); otherwise calm closed eyes (footer).
  */
-function drawZeno(
+export function drawZeno(
   ctx: CanvasRenderingContext2D,
   box: { x: number; y: number; w: number; h: number },
   view: { x: number; y: number; w: number; h: number },

@@ -1,4 +1,4 @@
-import { formatMoney } from '@zeno/core';
+import { formatMoney, includedLabel, isCounted, isIncludedCharge, sum } from '@zeno/core';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
@@ -12,6 +12,7 @@ import { saveLocalBill } from '../lib/guest-store';
 import { useMyAvatar, useSession } from '../lib/session';
 import { AdSlot, ConsentBanner } from '../lib/ads';
 import {
+  PICTURE_MAX_PEOPLE,
   renderShareImage,
   shareCaption,
   shareText,
@@ -21,13 +22,30 @@ import {
 import type { BillDetail } from '../lib/types';
 import { useReceiptTax } from '../lib/tax';
 
-function fileName(d: Draft): string {
+/** The bill's own lines for the PDF: the items, each charge added, and any already in the prices. */
+function billLines(d: Draft, taxLabel: string): NonNullable<ShareImageInput['bill']> {
+  const r = d.receipt;
+  const added = [{ label: 'Items', cents: sum(r.items.map((i) => i.totalCents)) }];
+  const included: { label: string; cents: number }[] = [];
+  for (const a of r.adjustments) {
+    const counted = isCounted(r, a);
+    if (isIncludedCharge(a, counted)) {
+      included.push({
+        label: includedLabel(a, { taxLabel, totalCents: r.totalCents }),
+        cents: Math.abs(a.amountCents),
+      });
+    } else if (counted) added.push({ label: a.label, cents: a.amountCents });
+  }
+  return { added, included };
+}
+
+function fileName(d: Draft, ext: 'png' | 'pdf' = 'png'): string {
   const base = (d.receipt.merchant ?? 'bill')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 40);
-  return `zeno-${base || 'bill'}.png`;
+  return `zeno-${base || 'bill'}.${ext}`;
 }
 
 /** Saves the draft to the account (and sends link requests), or to this phone for guests. */
@@ -74,12 +92,14 @@ export function Share() {
   const myAvatar = useMyAvatar();
   const navigate = useNavigate();
   const [size, setSize] = useState<ShareSize>('chat');
-  const [preview, setPreview] = useState<{ url: string; blob: Blob } | null>(null);
+  // The picture, or for a big group the PDF (with its first page to show).
+  const [preview, setPreview] = useState<{ url: string; blob: Blob; pages?: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const leaving = useRef(false);
-  const tax = useReceiptTax(draft?.receipt.currency).name;
+  const receiptTax = useReceiptTax(draft?.receipt.currency);
+  const tax = receiptTax.name;
 
   const input = useMemo<ShareImageInput | null>(() => {
     if (!draft) return null;
@@ -95,19 +115,31 @@ export function Share() {
       even: draft.mode === 'even',
       title: storyTitle(draft.category, draft.receipt.merchant),
       feesLabel: `Discount, service & ${tax}`,
+      bill: billLines(draft, receiptTax.label),
     };
-  }, [draft, tax]);
+  }, [draft, tax, receiptTax.label]);
+  // Too many people for one picture: the bill goes out as a PDF instead.
+  const asPdf = (input?.shares.length ?? 0) > PICTURE_MAX_PEOPLE;
 
   useEffect(() => {
     if (!input) return;
     let alive = true;
     let url: string | null = null;
     const t = window.setTimeout(() => {
-      renderShareImage(input, size)
-        .then((blob) => {
+      const made = asPdf
+        ? import('../lib/share-pdf')
+            .then(({ renderSharePdf }) => renderSharePdf(input))
+            .then((r) => ({
+              show: r.firstPage,
+              blob: r.pdf,
+              pages: r.pages,
+            }))
+        : renderShareImage(input, size).then((blob) => ({ show: blob, blob, pages: undefined }));
+      made
+        .then(({ show, blob, pages }) => {
           if (!alive) return;
-          url = URL.createObjectURL(blob);
-          setPreview({ url, blob });
+          url = URL.createObjectURL(show);
+          setPreview({ url, blob, pages });
         })
         .catch(() => setPreview(null));
     }, 120);
@@ -116,7 +148,7 @@ export function Share() {
       window.clearTimeout(t);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [input, size]);
+  }, [input, size, asPdf]);
 
   // After Done or Back clears the draft, don't bounce to History while the router moves on.
   if (!draft || !input) return leaving.current ? null : <Navigate to="/history" replace />;
@@ -128,21 +160,24 @@ export function Share() {
       : formatMoney(sh.shareCents, cur);
   const title = d.receipt.merchant ?? 'Your bill';
   const heading = storyTitle(d.category, d.receipt.merchant);
+  const kind = asPdf ? 'PDF' : 'image';
+  const sharedFile = (blob: Blob) =>
+    new File([blob], fileName(d, asPdf ? 'pdf' : 'png'), { type: asPdf ? 'application/pdf' : 'image/png' });
 
   async function share() {
     if (!preview || !input) return;
     setError(null);
-    const file = new File([preview.blob], fileName(d), { type: 'image/png' });
+    const file = sharedFile(preview.blob);
     try {
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({ files: [file], title, text: shareCaption(input) });
       } else if (navigator.share) {
         await navigator.share({ title, text: shareText(input) });
       } else {
-        downloadBlob(preview.blob, fileName(d));
+        downloadBlob(preview.blob, file.name);
       }
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') setError('Sharing didn’t work here. Save the image instead.');
+      if ((e as Error).name !== 'AbortError') setError(`Sharing didn’t work here. Save the ${kind} instead.`);
     }
   }
 
@@ -155,7 +190,7 @@ export function Share() {
   async function openChat(app: 'whatsapp' | 'telegram') {
     if (!input || !preview) return;
     setError(null);
-    const file = new File([preview.blob], fileName(d), { type: 'image/png' });
+    const file = sharedFile(preview.blob);
     if (navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title, text: shareCaption(input) });
@@ -164,14 +199,14 @@ export function Share() {
         if ((e as Error).name === 'AbortError') return;
       }
     }
-    downloadBlob(preview.blob, fileName(d));
+    downloadBlob(preview.blob, file.name);
     const text = shareText(input);
     const url =
       app === 'whatsapp'
         ? `https://wa.me/?text=${encodeURIComponent(text)}`
         : `https://t.me/share/url?url=${encodeURIComponent(config.siteUrl)}&text=${encodeURIComponent(text)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
-    setNote('The image is saved. Attach it in the chat that just opened.');
+    setNote(`The ${kind} is saved. Attach it in the chat that just opened.`);
   }
 
   async function done() {
@@ -206,30 +241,48 @@ export function Share() {
       />
       <main className="screen-main share-main">
         <figure className="share-figure">
-          <div className={`share-preview ${size}`}>
+          <div className={`share-preview ${asPdf ? 'pdf' : size}`}>
             {preview ? (
-              <img
-                src={preview.url}
-                alt={`Share image: ${input.shares.map((s) => `${s.person.name} ${owed(s)}`).join(', ')}`}
-              />
+              <>
+                <img
+                  src={preview.url}
+                  alt={`${asPdf ? 'First page of the PDF' : 'Share image'}: ${input.shares
+                    .map((s) => `${s.person.name} ${owed(s)}`)
+                    .join(', ')}`}
+                />
+                {asPdf && preview.pages != null && (
+                  <span className="pdf-badge">
+                    PDF · {preview.pages} {preview.pages === 1 ? 'page' : 'pages'}
+                  </span>
+                )}
+              </>
             ) : (
-              <span className="z-spinner" role="status" aria-label="Drawing the image" />
+              <span className="z-spinner" role="status" aria-label={`Making the ${kind}`} />
             )}
           </div>
           <figcaption className="share-caption">
-            <span className="z-eyebrow">Share image</span>
+            <span className="z-eyebrow">{asPdf ? 'Itemised PDF' : 'Share image'}</span>
             <span className="z-display share-title">{heading}</span>
-            <span className="z-muted small">
-              Itemised, first names only. Looks the same in light or dark mode.
-            </span>
-            <div className="z-seg" role="group" aria-label="Image size">
-              <button type="button" aria-pressed={size === 'chat'} onClick={() => setSize('chat')}>
-                Chat
-              </button>
-              <button type="button" aria-pressed={size === 'story'} onClick={() => setSize('story')}>
-                Story
-              </button>
-            </div>
+            {asPdf ? (
+              <span className="z-muted small">
+                {input.shares.length} people won’t fit in one picture, so this bill is shared as a PDF with
+                every item listed.
+              </span>
+            ) : (
+              <>
+                <span className="z-muted small">
+                  Itemised, first names only. Looks the same in light or dark mode.
+                </span>
+                <div className="z-seg" role="group" aria-label="Image size">
+                  <button type="button" aria-pressed={size === 'chat'} onClick={() => setSize('chat')}>
+                    Chat
+                  </button>
+                  <button type="button" aria-pressed={size === 'story'} onClick={() => setSize('story')}>
+                    Story
+                  </button>
+                </div>
+              </>
+            )}
           </figcaption>
         </figure>
 
@@ -305,11 +358,11 @@ export function Share() {
           <li>
             <button
               type="button"
-              onClick={() => preview && downloadBlob(preview.blob, fileName(d))}
+              onClick={() => preview && downloadBlob(preview.blob, fileName(d, asPdf ? 'pdf' : 'png'))}
               disabled={!preview}
             >
               <Icon name="download" size={22} stroke={1.7} />
-              Save
+              {asPdf ? 'Save PDF' : 'Save'}
             </button>
           </li>
           <li>

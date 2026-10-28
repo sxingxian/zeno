@@ -1814,6 +1814,21 @@
 .share-preview.story {
   aspect-ratio: 1080 / 1920;
 }
+.share-preview.pdf {
+  aspect-ratio: 1240 / 1754;
+}
+/* "PDF · 3 pages" on the first page's corner */
+.pdf-badge {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: end;
+  margin: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #1f1d1a;
+  color: #fffdf8;
+  font: 600 11px var(--z-font-mono);
+}
 /* Once drawn, the box is exactly the image: nothing can crop it. */
 .share-preview:has(img) {
   aspect-ratio: auto;
