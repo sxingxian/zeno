@@ -35,7 +35,24 @@ export interface ShareImageInput {
    * The bill's own lines, for the PDF's summary: the items, each charge that's
    * added, and any already in the prices (shown under the total).
    */
-  bill?: { added: { label: string; cents: number }[]; included: { label: string; cents: number }[] };
+  bill?: {
+    added: { label: string; cents: number }[];
+    included: { label: string; cents: number }[];
+    /** The receipt's items as printed (line totals after any promo), listed once for an even split. */
+    items?: { name: string; qty: number; cents: number }[];
+  };
+}
+
+/** An even split with the receipt's items to hand: the items are listed once, not per person. */
+function evenWithItems(input: ShareImageInput): boolean {
+  return input.even && (input.bill?.items?.length ?? 0) > 0;
+}
+
+/** Item lines a person (or, for an even split, the bill) needs to show nothing hidden. */
+function linesNeeded(input: ShareImageInput): number {
+  if (evenWithItems(input)) return input.bill!.items!.length;
+  if (input.even) return 1;
+  return Math.max(1, ...input.shares.map((s) => s.lines.length + (s.adjustmentsCents !== 0 ? 1 : 0)));
 }
 
 /** A person's share in the currency the group settles in. */
@@ -282,92 +299,95 @@ function paper(
 
   // People
   const lineH = (story ? 23 : 21) * s * 1.35 + 6 * s;
-  input.shares.forEach((share, pi) => {
-    if (pi > 0 || story) y += (story ? 22 : 18) * s;
-    const c = personColour(share.person.colourIndex);
-    const isPayer = !!input.payerName && share.person.name === input.payerName;
-    const bandH = (story ? 68 : 62) * s;
-    const bandX = left;
-    if (draw) {
-      ctx.fillStyle = c.tint;
-      roundRect(ctx, bandX, y, inner, bandH, 14 * s);
-      ctx.fill();
-    }
-    const mid = y + bandH / 2;
-    const dotR = (story ? 22 : 20) * s;
-    const dotX = bandX + 18 * s + dotR;
-    if (draw) {
-      circle(ctx, dotX, mid, dotR, c.light);
-      ctx.fillStyle = SHARE_IMAGE.ink;
-      ctx.font = `400 ${(story ? 26 : 24) * s}px ${SERIF}`;
+  if (evenWithItems(input)) {
+    y = evenBody(ctx, input, { left, right, y, lineH, L, draw, story, put });
+  } else
+    input.shares.forEach((share, pi) => {
+      if (pi > 0 || story) y += (story ? 22 : 18) * s;
+      const c = personColour(share.person.colourIndex);
+      const isPayer = !!input.payerName && share.person.name === input.payerName;
+      const bandH = (story ? 68 : 62) * s;
+      const bandX = left;
+      if (draw) {
+        ctx.fillStyle = c.tint;
+        roundRect(ctx, bandX, y, inner, bandH, 14 * s);
+        ctx.fill();
+      }
+      const mid = y + bandH / 2;
+      const dotR = (story ? 22 : 20) * s;
+      const dotX = bandX + 18 * s + dotR;
+      if (draw) {
+        circle(ctx, dotX, mid, dotR, c.light);
+        ctx.fillStyle = SHARE_IMAGE.ink;
+        ctx.font = `400 ${(story ? 26 : 24) * s}px ${SERIF}`;
+        ctx.textBaseline = 'middle';
+        put(firstName(share.person.name).slice(0, 1).toUpperCase(), dotX, mid + 1 * s, 'center');
+      }
+      // Total on the right
       ctx.textBaseline = 'middle';
-      put(firstName(share.person.name).slice(0, 1).toUpperCase(), dotX, mid + 1 * s, 'center');
-    }
-    // Total on the right
-    ctx.textBaseline = 'middle';
-    ctx.font = `600 ${(story ? 40 : 36) * s}px ${MONO}`;
-    ctx.fillStyle = SHARE_IMAGE.ink;
-    const total = owed(input, share);
-    const totalW = ctx.measureText(total).width;
-    put(total, bandX + inner - 18 * s, mid, 'right');
-    // Name and pill
-    const nameX = dotX + dotR + 14 * s;
-    ctx.font = `600 ${(story ? 36 : 32) * s}px ${SANS}`;
-    const pill = isPayer ? 'PAID THE BILL' : share.person.paid ? 'SETTLED' : null;
-    ctx.font = `600 ${18 * s}px ${SANS}`;
-    const pillW = pill ? ctx.measureText(pill).width + 24 * s : 0;
-    ctx.font = `600 ${(story ? 36 : 32) * s}px ${SANS}`;
-    const nameMax = bandX + inner - 18 * s - totalW - 24 * s - (pill ? pillW + 14 * s : 0) - nameX;
-    const name = fit(ctx, firstName(share.person.name), Math.max(60 * s, nameMax));
-    put(name, nameX, mid);
-    if (pill && draw) {
-      const nameW = ctx.measureText(name).width;
-      const px = nameX + nameW + 14 * s;
-      const ph = 30 * s;
-      ctx.fillStyle = pill === 'SETTLED' ? GOOD.bg : SHARE_IMAGE.ink;
-      roundRect(ctx, px, mid - ph / 2, pillW, ph, ph / 2);
-      ctx.fill();
+      ctx.font = `600 ${(story ? 40 : 36) * s}px ${MONO}`;
+      ctx.fillStyle = SHARE_IMAGE.ink;
+      const total = owed(input, share);
+      const totalW = ctx.measureText(total).width;
+      put(total, bandX + inner - 18 * s, mid, 'right');
+      // Name and pill
+      const nameX = dotX + dotR + 14 * s;
+      ctx.font = `600 ${(story ? 36 : 32) * s}px ${SANS}`;
+      const pill = isPayer ? 'PAID THE BILL' : share.person.paid ? 'SETTLED' : null;
       ctx.font = `600 ${18 * s}px ${SANS}`;
-      ctx.fillStyle = pill === 'SETTLED' ? GOOD.ink : SHARE_IMAGE.paper;
-      put(pill, px + pillW / 2, mid + 1 * s, 'center');
-    }
-    ctx.textBaseline = 'alphabetic';
-    y += bandH + 2 * s;
+      const pillW = pill ? ctx.measureText(pill).width + 24 * s : 0;
+      ctx.font = `600 ${(story ? 36 : 32) * s}px ${SANS}`;
+      const nameMax = bandX + inner - 18 * s - totalW - 24 * s - (pill ? pillW + 14 * s : 0) - nameX;
+      const name = fit(ctx, firstName(share.person.name), Math.max(60 * s, nameMax));
+      put(name, nameX, mid);
+      if (pill && draw) {
+        const nameW = ctx.measureText(name).width;
+        const px = nameX + nameW + 14 * s;
+        const ph = 30 * s;
+        ctx.fillStyle = pill === 'SETTLED' ? GOOD.bg : SHARE_IMAGE.ink;
+        roundRect(ctx, px, mid - ph / 2, pillW, ph, ph / 2);
+        ctx.fill();
+        ctx.font = `600 ${18 * s}px ${SANS}`;
+        ctx.fillStyle = pill === 'SETTLED' ? GOOD.ink : SHARE_IMAGE.paper;
+        put(pill, px + pillW / 2, mid + 1 * s, 'center');
+      }
+      ctx.textBaseline = 'alphabetic';
+      y += bandH + 2 * s;
 
-    // Item lines
-    const rows: [string, string][] = input.even
-      ? [[`Equal share of ${formatAmount(input.totalCents, cur)}`, formatAmount(share.shareCents, cur)]]
-      : [
-          ...share.lines.map(
-            (l) => [itemLabel(l.name || 'Item'), formatAmount(l.cents, cur)] as [string, string],
-          ),
-          ...(share.adjustmentsCents !== 0
-            ? [
-                [input.feesLabel ?? 'Discount, service & GST', formatAmount(share.adjustmentsCents, cur)] as [
-                  string,
-                  string,
-                ],
-              ]
-            : []),
-        ];
-    const shown = rows.length > L.maxLines ? rows.slice(0, L.maxLines - 1) : rows;
-    if (rows.length > L.maxLines) {
-      const rest = rows.slice(L.maxLines - 1);
-      const restCents =
-        share.lines.slice(L.maxLines - 1).reduce((a, l) => a + l.cents, 0) + share.adjustmentsCents;
-      shown.push([`+ ${rest.length} more`, formatAmount(restCents, cur)]);
-    }
-    ctx.font = `400 ${(story ? 23 : 21) * s}px ${MONO}`;
-    ctx.fillStyle = SHARE_IMAGE.ink2;
-    const rowL = bandX + (story ? 74 : 70) * s;
-    const rowR = bandX + inner - 18 * s;
-    for (const [label, amt] of shown) {
-      y += lineH;
-      const amtW = ctx.measureText(amt).width;
-      put(fit(ctx, label, rowR - rowL - amtW - 16 * s), rowL, y - 9 * s);
-      put(amt, rowR, y - 9 * s, 'right');
-    }
-  });
+      // Item lines
+      const rows: [string, string][] = input.even
+        ? [[`Equal share of ${formatAmount(input.totalCents, cur)}`, formatAmount(share.shareCents, cur)]]
+        : [
+            ...share.lines.map(
+              (l) => [itemLabel(l.name || 'Item'), formatAmount(l.cents, cur)] as [string, string],
+            ),
+            ...(share.adjustmentsCents !== 0
+              ? [
+                  [
+                    input.feesLabel ?? 'Discount, service & GST',
+                    formatAmount(share.adjustmentsCents, cur),
+                  ] as [string, string],
+                ]
+              : []),
+          ];
+      const shown = rows.length > L.maxLines ? rows.slice(0, L.maxLines - 1) : rows;
+      if (rows.length > L.maxLines) {
+        const rest = rows.slice(L.maxLines - 1);
+        const restCents =
+          share.lines.slice(L.maxLines - 1).reduce((a, l) => a + l.cents, 0) + share.adjustmentsCents;
+        shown.push([`+ ${rest.length} more`, formatAmount(restCents, cur)]);
+      }
+      ctx.font = `400 ${(story ? 23 : 21) * s}px ${MONO}`;
+      ctx.fillStyle = SHARE_IMAGE.ink2;
+      const rowL = bandX + (story ? 74 : 70) * s;
+      const rowR = bandX + inner - 18 * s;
+      for (const [label, amt] of shown) {
+        y += lineH;
+        const amtW = ctx.measureText(amt).width;
+        put(fit(ctx, label, rowR - rowL - amtW - 16 * s), rowL, y - 9 * s);
+        put(amt, rowR, y - 9 * s, 'right');
+      }
+    });
 
   // Total
   y += 18 * s;
@@ -379,21 +399,167 @@ function paper(
   put('TOTAL', left + 18 * s, y);
   setSpacing(ctx, 0);
   ctx.font = `600 ${(story ? 44 : 40) * s}px ${MONO}`;
-  put(
-    input.fx ? formatMoney(input.fx.totalCents, input.fx.to) : formatMoney(input.totalCents, cur),
-    right - 18 * s,
-    y,
-    'right',
-  );
+  const grand = input.fx ? formatMoney(input.fx.totalCents, input.fx.to) : formatMoney(input.totalCents, cur);
+  const grandW = ctx.measureText(grand).width;
+  put(grand, right - 18 * s, y, 'right');
+  if (input.even && input.shares.length > 1) {
+    ctx.font = `400 ${(story ? 24 : 22) * s}px ${MONO}`;
+    ctx.fillStyle = SHARE_IMAGE.muted;
+    put(`÷ ${input.shares.length}`, right - 18 * s - grandW - 16 * s, y, 'right');
+  }
   if (input.fx) {
     y += 30 * s;
     ctx.font = `400 ${(story ? 22 : 20) * s}px ${MONO}`;
     ctx.fillStyle = SHARE_IMAGE.muted;
     put(`${formatMoney(input.totalCents, cur)} on the receipt`, right - 18 * s, y, 'right');
   }
+  // Charges already in the prices (an even split shows the bill, so it says so too).
+  if (evenWithItems(input)) {
+    ctx.font = `400 ${(story ? 22 : 20) * s}px ${MONO}`;
+    ctx.fillStyle = SHARE_IMAGE.muted;
+    for (const a of input.bill!.included) {
+      y += 30 * s;
+      put(
+        fit(ctx, `${a.label} ${formatAmount(a.cents, cur)}`, right - left - 36 * s),
+        right - 18 * s,
+        y,
+        'right',
+      );
+    }
+  }
 
   y += (story ? 22 : 18) * s;
   return y - top;
+}
+
+/**
+ * An even split: everyone's share in two columns of small bands, then the
+ * receipt's items listed once and the charges. Returns the y it ends at.
+ */
+function evenBody(
+  ctx: CanvasRenderingContext2D,
+  input: ShareImageInput,
+  o: {
+    left: number;
+    right: number;
+    y: number;
+    lineH: number;
+    L: Layout;
+    draw: boolean;
+    story: boolean;
+    put: (t: string, x: number, y: number, align?: CanvasTextAlign) => void;
+  },
+): number {
+  const { left, right, lineH, L, draw, story, put } = o;
+  const s = L.s;
+  const cur = input.currency;
+  const inner = right - left;
+  const bill = input.bill!;
+  const items = bill.items!;
+  let y = o.y + (story ? 22 : 0) * s;
+
+  // Everyone's share
+  const gapX = 14 * s;
+  const gapY = 12 * s;
+  const colW = (inner - gapX) / 2;
+  const bandH = (story ? 58 : 54) * s;
+  input.shares.forEach((share, i) => {
+    const bx = left + (i % 2) * (colW + gapX);
+    const by = y + Math.floor(i / 2) * (bandH + gapY);
+    if (!draw) return;
+    const c = personColour(share.person.colourIndex);
+    const isPayer = !!input.payerName && share.person.name === input.payerName;
+    ctx.fillStyle = c.tint;
+    roundRect(ctx, bx, by, colW, bandH, 12 * s);
+    ctx.fill();
+    const mid = by + bandH / 2;
+    const r = 16 * s;
+    const dotX = bx + 12 * s + r;
+    circle(ctx, dotX, mid, r, c.light);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = SHARE_IMAGE.ink;
+    ctx.font = `400 ${20 * s}px ${SERIF}`;
+    put(firstName(share.person.name).slice(0, 1).toUpperCase(), dotX, mid + 1 * s, 'center');
+    ctx.font = `600 ${26 * s}px ${MONO}`;
+    const amount = owed(input, share);
+    const amountW = ctx.measureText(amount).width;
+    put(amount, bx + colW - 14 * s, mid, 'right');
+    const pill = isPayer ? 'PAID' : share.person.paid ? 'SETTLED' : null;
+    ctx.font = `600 ${14 * s}px ${SANS}`;
+    const pillW = pill ? ctx.measureText(pill).width + 18 * s : 0;
+    const nameX = dotX + r + 10 * s;
+    ctx.font = `600 ${26 * s}px ${SANS}`;
+    const nameMax = bx + colW - 14 * s - amountW - 14 * s - (pill ? pillW + 10 * s : 0) - nameX;
+    const name = fit(ctx, firstName(share.person.name), Math.max(40 * s, nameMax));
+    put(name, nameX, mid);
+    if (pill) {
+      const px = nameX + ctx.measureText(name).width + 10 * s;
+      const ph = 24 * s;
+      ctx.fillStyle = pill === 'SETTLED' ? GOOD.bg : SHARE_IMAGE.ink;
+      roundRect(ctx, px, mid - ph / 2, pillW, ph, ph / 2);
+      ctx.fill();
+      ctx.font = `600 ${14 * s}px ${SANS}`;
+      ctx.fillStyle = pill === 'SETTLED' ? GOOD.ink : SHARE_IMAGE.paper;
+      put(pill, px + pillW / 2, mid + 1 * s, 'center');
+    }
+    ctx.textBaseline = 'alphabetic';
+  });
+  const rows = Math.ceil(input.shares.length / 2);
+  y += rows * bandH + (rows - 1) * gapY;
+  y += 36 * s;
+  ctx.font = `400 ${(story ? 22 : 20) * s}px ${SANS}`;
+  ctx.fillStyle = SHARE_IMAGE.muted;
+  put('Everyone pays an equal share of the bill.', left + inner / 2, y, 'center');
+
+  // What we had
+  y += 22 * s;
+  if (draw) dashed(ctx, left, right, y);
+  y += 40 * s;
+  ctx.font = `500 ${17 * s}px ${MONO}`;
+  setSpacing(ctx, 3 * s);
+  ctx.fillStyle = SHARE_IMAGE.muted;
+  put('WHAT WE HAD', left + 18 * s, y);
+  setSpacing(ctx, 0);
+  y += 4 * s;
+  const shown: [string, string][] = items.map((it) => [
+    `${it.qty}  ${it.name || 'Item'}`,
+    formatAmount(it.cents, cur),
+  ]);
+  if (shown.length > L.maxLines) {
+    const rest = items.slice(L.maxLines - 1);
+    shown.splice(L.maxLines - 1, shown.length, [
+      `+ ${rest.length} more items`,
+      formatAmount(
+        rest.reduce((a, it) => a + it.cents, 0),
+        cur,
+      ),
+    ]);
+  }
+  ctx.font = `400 ${(story ? 23 : 21) * s}px ${MONO}`;
+  ctx.fillStyle = SHARE_IMAGE.ink2;
+  const rowL = left + 18 * s;
+  const rowR = right - 18 * s;
+  for (const [label, amt] of shown) {
+    y += lineH;
+    const amtW = ctx.measureText(amt).width;
+    put(fit(ctx, label, rowR - rowL - amtW - 16 * s), rowL, y - 9 * s);
+    put(amt, rowR, y - 9 * s, 'right');
+  }
+
+  // The charges on top of the items (not when the items are the whole bill)
+  if (bill.added.length > 1) {
+    y += 14 * s;
+    ctx.font = `400 ${(story ? 21 : 19) * s}px ${MONO}`;
+    ctx.fillStyle = SHARE_IMAGE.muted;
+    bill.added.forEach((a, i) => {
+      y += 30 * s;
+      const amt = formatAmount(a.cents, cur);
+      const label = i === 0 ? 'SUBTOTAL' : a.label;
+      put(fit(ctx, label, rowR - rowL - ctx.measureText(amt).width - 16 * s), rowL, y);
+      put(amt, rowR, y, 'right');
+    });
+  }
+  return y;
 }
 
 function zigzag(ctx: CanvasRenderingContext2D, x: number, y: number, w: number) {
@@ -407,6 +573,104 @@ function zigzag(ctx: CanvasRenderingContext2D, x: number, y: number, w: number) 
   ctx.lineTo(x + w, y - 1);
   ctx.closePath();
   ctx.fill();
+}
+
+/** Draws (or with `draw` unset, only measures) the story's big heading; returns where the paper's area starts. */
+function storyHeading(ctx: CanvasRenderingContext2D, input: ShareImageInput, draw: boolean): number {
+  const text = (t: string, x: number, y: number) => {
+    if (draw) ctx.fillText(t, x, y);
+  };
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = SHARE_IMAGE.muted;
+  ctx.font = `400 26px ${MONO}`;
+  setSpacing(ctx, 4.2);
+  const meta = [
+    longDate(input.date),
+    `${input.shares.length} ${input.shares.length === 1 ? 'PERSON' : 'PEOPLE'}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+    .toUpperCase();
+  text(meta, 120, 226);
+  setSpacing(ctx, 0);
+  const title = input.title ?? input.merchant ?? 'The bill';
+  const m = input.merchant && title.endsWith(input.merchant) ? input.merchant : null;
+  const lead = m ? title.slice(0, title.length - m.length).trim() : '';
+  let size = 120;
+  ctx.font = `italic 400 ${size}px ${SERIF}`;
+  while (size > 64 && ctx.measureText(m ?? title).width > 840) {
+    size -= 4;
+    ctx.font = `italic 400 ${size}px ${SERIF}`;
+  }
+  let ty = 240 + size * 0.95;
+  if (lead) {
+    ctx.font = `400 ${size}px ${SERIF}`;
+    ctx.fillStyle = SHARE_IMAGE.ink;
+    text(lead, 120, ty);
+    ty += size * 0.95;
+  }
+  ctx.font = `${m ? 'italic ' : ''}400 ${size}px ${SERIF}`;
+  ctx.fillStyle = m ? ACCENT : SHARE_IMAGE.ink;
+  text(fit(ctx, m ?? title, 840), 120, ty);
+  return Math.max(640, ty + 150);
+}
+
+/** Smallest size (of the mockup's) at which a picture with every line still counts as readable. */
+const MIN_FULL_SCALE = 0.7;
+
+function frameFor(story: boolean, containerTop: number, h: number) {
+  const paperTop = containerTop + 34;
+  return {
+    containerX: story ? 130 : 150,
+    paperW: story ? 820 : 780,
+    paperTop,
+    available: h - paperTop - (story ? 210 : 110),
+  };
+}
+
+/**
+ * The largest layout that fits. Every line shown if it fits at 70% size or more
+ * (`complete`); otherwise lines are capped with "+ n more".
+ */
+function chooseLayout(
+  ctx: CanvasRenderingContext2D,
+  input: ShareImageInput,
+  story: boolean,
+  containerX: number,
+  paperW: number,
+  paperTop: number,
+  available: number,
+): { L: Layout; complete: boolean } {
+  const height = (l: Layout) => paper(ctx, input, containerX, paperTop, paperW, l, false, story);
+  const need = linesNeeded(input);
+  // Every line shown, but never so small it can't be read on a phone.
+  for (let s = 1; s >= MIN_FULL_SCALE; s -= 0.04) {
+    if (height({ s, maxLines: need }) <= available) return { L: { s, maxLines: need }, complete: true };
+  }
+  let L: Layout = { s: 1, maxLines: need };
+  const caps = evenWithItems(input) ? [16, 12, 10, 8, 6, 4] : [8, 6, 5, 4, 3, 2];
+  for (const maxLines of caps.filter((n) => n < need)) {
+    let s = 1;
+    while (s > 0.6 && height({ s, maxLines }) > available) s -= 0.04;
+    L = { s, maxLines };
+    if (height(L) <= available) break;
+  }
+  return { L, complete: false };
+}
+
+/**
+ * Whether the picture can show every item without "+ n more". When it can't,
+ * the bill is shared as a PDF instead (lib/share-pdf).
+ */
+export async function pictureFits(input: ShareImageInput, sizeName: ShareSize): Promise<boolean> {
+  await ensureShareFonts();
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx) return true;
+  const story = sizeName === 'story';
+  const containerTop = story ? storyHeading(ctx, input, false) : 132;
+  const f = frameFor(story, containerTop, SHARE_SIZES[sizeName].h);
+  return chooseLayout(ctx, input, story, f.containerX, f.paperW, f.paperTop, f.available).complete;
 }
 
 // ---------------------------------------------------------------- whole image
@@ -428,60 +692,10 @@ export async function renderShareImage(input: ShareImageInput, sizeName: ShareSi
   ctx.fillStyle = SHARE_IMAGE.margin;
   ctx.fillRect(72, 0, 2, h);
 
-  // Story heading (S4)
-  let containerTop = 132;
-  if (story) {
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = SHARE_IMAGE.muted;
-    ctx.font = `400 26px ${MONO}`;
-    setSpacing(ctx, 4.2);
-    const meta = [
-      longDate(input.date),
-      `${input.shares.length} ${input.shares.length === 1 ? 'PERSON' : 'PEOPLE'}`,
-    ]
-      .filter(Boolean)
-      .join(' · ')
-      .toUpperCase();
-    ctx.fillText(meta, 120, 226);
-    setSpacing(ctx, 0);
-    const title = input.title ?? input.merchant ?? 'The bill';
-    const m = input.merchant && title.endsWith(input.merchant) ? input.merchant : null;
-    const lead = m ? title.slice(0, title.length - m.length).trim() : '';
-    let size = 120;
-    ctx.font = `italic 400 ${size}px ${SERIF}`;
-    while (size > 64 && ctx.measureText(m ?? title).width > 840) {
-      size -= 4;
-      ctx.font = `italic 400 ${size}px ${SERIF}`;
-    }
-    let ty = 240 + size * 0.95;
-    if (lead) {
-      ctx.font = `400 ${size}px ${SERIF}`;
-      ctx.fillStyle = SHARE_IMAGE.ink;
-      ctx.fillText(lead, 120, ty);
-      ty += size * 0.95;
-    }
-    ctx.font = `${m ? 'italic ' : ''}400 ${size}px ${SERIF}`;
-    ctx.fillStyle = m ? ACCENT : SHARE_IMAGE.ink;
-    ctx.fillText(fit(ctx, m ?? title, 840), 120, ty);
-    containerTop = Math.max(640, ty + 150);
-  }
-
-  const containerX = story ? 130 : 150;
-  const paperW = story ? 820 : 780;
-  const paperTop = containerTop + 34;
-  const footerSpace = story ? 210 : 110;
-  const available = h - paperTop - footerSpace;
-
-  // Largest layout that fits: shrink, then cap lines per person.
-  let L: Layout = { s: 1, maxLines: 8 };
+  const containerTop = story ? storyHeading(ctx, input, true) : 132;
+  const { containerX, paperW, paperTop, available } = frameFor(story, containerTop, h);
+  const { L } = chooseLayout(ctx, input, story, containerX, paperW, paperTop, available);
   const height = (l: Layout) => paper(ctx, input, containerX, paperTop, paperW, l, false, story);
-  for (const maxLines of [8, 6, 5, 4, 3, 2]) {
-    let s = 1;
-    while (s > 0.6 && height({ s, maxLines }) > available) s -= 0.04;
-    L = { s, maxLines };
-    if (height(L) <= available) break;
-  }
   const paperH = Math.min(available, height(L));
 
   // Zeno peeking over the paper (behind it), then the paper, then the paws on top.
@@ -554,18 +768,52 @@ export async function renderShareImage(input: ShareImageInput, sizeName: ShareSi
   return blob;
 }
 
-/** One line to go with the picture (the picture already has the details). */
-export function shareCaption(input: ShareImageInput): string {
-  const total = input.fx
-    ? formatMoney(input.fx.totalCents, input.fx.to)
-    : formatMoney(input.totalCents, input.currency);
-  return `${input.title ?? input.merchant ?? 'Our bill'} · ${total}, split fairly with Zeno`;
+const SITE = 'https://zeno.midnightpoetry.studio';
+
+/** The Zeno sign-off at the end of every message: the name, then the link on its own line. */
+function signOff(link: boolean): string[] {
+  return ['', 'Split fairly with zeno', ...(link ? [SITE] : [])];
 }
 
-/** Plain-text version for chats that don't take images (WhatsApp, Telegram). */
-export function shareText(input: ShareImageInput): string {
+function headline(input: ShareImageInput): string {
+  return `${input.merchant ?? 'Our bill'}${input.date ? ` · ${longDate(input.date)}` : ''}`;
+}
+
+function grandTotal(input: ShareImageInput): string {
+  return input.fx
+    ? formatMoney(input.fx.totalCents, input.fx.to)
+    : formatMoney(input.totalCents, input.currency);
+}
+
+/**
+ * The short message that goes with the picture or PDF (the file has the
+ * details): where and when, the total, who to settle with, then Zeno and the link.
+ */
+export function shareCaption(input: ShareImageInput, opts: { pdf?: boolean; link?: boolean } = {}): string {
+  const n = input.shares.length;
+  const how = input.even ? 'split evenly' : 'split by item';
+  const payer = input.payerName ? firstName(input.payerName) : null;
+  const owing = input.shares.some(
+    (s) => !s.person.paid && (!input.payerName || s.person.name !== input.payerName),
+  );
+  const settle = !payer
+    ? settleLine(input)
+    : owing
+      ? `${payer} paid the bill. Settle up with ${payer}.`
+      : `${payer} paid the bill. Everyone is settled up.`;
+  return [
+    headline(input),
+    `Total ${grandTotal(input)}, ${how} between ${n}`,
+    `Everyone’s items and share are in the ${opts.pdf ? 'PDF' : 'picture'}.`,
+    settle,
+    ...signOff(opts.link ?? true),
+  ].join('\n');
+}
+
+/** The full message for a share with no file attached: everyone's amount, then Zeno and the link. */
+export function shareText(input: ShareImageInput, opts: { link?: boolean } = {}): string {
   const cur = input.currency;
-  const lines = [`${input.merchant ?? 'Receipt'}${input.date ? ` · ${longDate(input.date)}` : ''}`];
+  const lines = [headline(input)];
   for (const s of input.shares) lines.push(`${firstName(s.person.name)}: ${owed(input, s)}`);
   lines.push(
     input.fx
@@ -573,6 +821,6 @@ export function shareText(input: ShareImageInput): string {
       : `Total ${formatMoney(input.totalCents, cur)}`,
   );
   lines.push(settleLine(input));
-  lines.push('Split fairly with Zeno · zeno.midnightpoetry.studio');
+  lines.push(...signOff(opts.link ?? true));
   return lines.join('\n');
 }

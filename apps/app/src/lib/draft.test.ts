@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeShares, fromBillDetail, newDraft, toBillInput, withCurrency, type Draft } from './draft';
-import { firstName, shareText } from './share-image';
+import { firstName, shareCaption, shareText } from './share-image';
 import type { BillDetail } from './types';
 
 const receipt = {
@@ -156,5 +156,25 @@ describe('share image text', () => {
     expect(text).toContain('Ben: S$36.51');
     expect(text).toContain('settle up with Alicia');
     expect(text).not.toContain('Tan');
+    expect(text).toMatch(/Split fairly with zeno\nhttps:\/\/zeno\.midnightpoetry\.studio$/);
+  });
+
+  it('keeps the message with a file short, with Zeno and the link', () => {
+    const input = {
+      merchant: 'Midnight Poetry Cafe',
+      date: null,
+      currency: 'SGD',
+      totalCents: 12949,
+      shares: computeShares(cafe()).shares,
+      payerName: 'Alicia Tan',
+      even: true,
+    };
+    const caption = shareCaption(input, { pdf: true });
+    expect(caption).toContain('Total S$129.49, split evenly between 3');
+    expect(caption).toContain('in the PDF');
+    expect(caption).toContain('Alicia paid the bill. Settle up with Alicia.');
+    expect(caption).not.toContain('S$36.51');
+    expect(caption.endsWith('Split fairly with zeno\nhttps://zeno.midnightpoetry.studio')).toBe(true);
+    expect(shareCaption(input, { link: false })).not.toContain('https://');
   });
 });

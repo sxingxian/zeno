@@ -239,10 +239,14 @@ function layout(
     c.y += text.length * LINE_H;
   };
 
+  const evenItems = input.even && (input.bill?.items?.length ?? 0) > 0;
   // Every person, every item.
   for (const share of input.shares) {
+    // An even split lists the items once, below; each person is just their share.
     const rows: Row[] = input.even
-      ? [[`Equal share of ${formatAmount(input.totalCents, cur)}`, formatAmount(share.shareCents, cur)]]
+      ? evenItems
+        ? []
+        : [[`Equal share of ${formatAmount(input.totalCents, cur)}`, formatAmount(share.shareCents, cur)]]
       : [
           ...share.lines.map((l) => [l.name || 'Item', formatAmount(l.cents, cur)] as Row),
           ...(share.adjustmentsCents !== 0
@@ -266,25 +270,44 @@ function layout(
     c.y += BLOCK_GAP;
   }
 
-  // The bill itself, kept together.
+  // The bill itself.
   const bill = input.bill;
+  const heading = (t: string) => {
+    const g = ctx();
+    if (g) {
+      g.fillStyle = SHARE_IMAGE.ink;
+      g.font = `400 34px ${SERIF}`;
+      g.textAlign = 'left';
+      g.fillText(t, colX(), c.y + 34);
+    }
+    c.y += 56;
+  };
+  // An even split: what everyone had, listed once (it may run on to the next column).
+  if (evenItems && bill?.items) {
+    const itemRows = bill.items.map(
+      (it) => [`${it.qty}  ${it.name || 'Item'}`, formatAmount(it.cents, cur)] as Row,
+    );
+    room(56 + rowHeight(itemRows[0]!, 0) * Math.min(itemRows.length, 3));
+    heading('What we had');
+    for (const r of itemRows) {
+      if (c.y + rowHeight(r, 0) > bottom) nextCol();
+      row(r, 0);
+    }
+    c.y += BLOCK_GAP;
+  }
+  // The totals, kept together.
   const billRows: [Row, boolean][] = [];
   if (bill) {
-    for (const a of bill.added) billRows.push([[a.label, formatAmount(a.cents, cur)], false]);
+    bill.added.forEach((a, i) =>
+      billRows.push([[evenItems && i === 0 ? 'Subtotal' : a.label, formatAmount(a.cents, cur)], false]),
+    );
     billRows.push([['TOTAL', formatMoney(input.totalCents, cur)], true]);
     if (input.fx) billRows.push([[`In ${input.fx.to}`, formatMoney(input.fx.totalCents, input.fx.to)], true]);
     for (const a of bill.included) billRows.push([[a.label, formatAmount(a.cents, cur)], false]);
   }
   if (billRows.length) {
     room(60 + billRows.reduce((h, [r, strong]) => h + rowHeight(r, 0, strong), 0) + 20);
-    const g = ctx();
-    if (g) {
-      g.fillStyle = SHARE_IMAGE.ink;
-      g.font = `400 34px ${SERIF}`;
-      g.textAlign = 'left';
-      g.fillText('The bill', colX(), c.y + 34);
-    }
-    c.y += 56;
+    heading('The bill');
     billRows.forEach(([r, strong], i) => {
       if (strong && i > 0 && !billRows[i - 1]![1]) {
         const g2 = ctx();

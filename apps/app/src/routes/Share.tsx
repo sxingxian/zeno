@@ -13,6 +13,7 @@ import { useMyAvatar, useSession } from '../lib/session';
 import { AdSlot, ConsentBanner } from '../lib/ads';
 import {
   PICTURE_MAX_PEOPLE,
+  pictureFits,
   renderShareImage,
   shareCaption,
   shareText,
@@ -22,7 +23,7 @@ import {
 import type { BillDetail } from '../lib/types';
 import { useReceiptTax } from '../lib/tax';
 
-/** The bill's own lines for the PDF: the items, each charge added, and any already in the prices. */
+/** The bill's own lines: the items, each charge added, and any already in the prices. */
 function billLines(d: Draft, taxLabel: string): NonNullable<ShareImageInput['bill']> {
   const r = d.receipt;
   const added = [{ label: 'Items', cents: sum(r.items.map((i) => i.totalCents)) }];
@@ -36,7 +37,8 @@ function billLines(d: Draft, taxLabel: string): NonNullable<ShareImageInput['bil
       });
     } else if (counted) added.push({ label: a.label, cents: a.amountCents });
   }
-  return { added, included };
+  const items = r.items.map((i) => ({ name: i.name, qty: i.qty, cents: i.totalCents }));
+  return { added, included, items };
 }
 
 function fileName(d: Draft, ext: 'png' | 'pdf' = 'png'): string {
@@ -118,11 +120,33 @@ export function Share() {
       bill: billLines(draft, receiptTax.label),
     };
   }, [draft, tax, receiptTax.label]);
-  // Too many people for one picture: the bill goes out as a PDF instead.
-  const asPdf = (input?.shares.length ?? 0) > PICTURE_MAX_PEOPLE;
-
+  /*
+   * Picture or PDF: a PDF when the group is too big for one picture, or when the
+   * picture would have to hide items ("+ 3 more"). Story is offered only when
+   * it too can show everything.
+   */
+  const [format, setFormat] = useState<{ pdf: boolean; story: boolean } | null>(null);
   useEffect(() => {
     if (!input) return;
+    let alive = true;
+    const tooMany = input.shares.length > PICTURE_MAX_PEOPLE;
+    (async () => {
+      const pdf = tooMany || !(await pictureFits(input, 'chat'));
+      const story = !pdf && (await pictureFits(input, 'story'));
+      if (alive) setFormat({ pdf, story });
+    })().catch(() => {
+      if (alive) setFormat({ pdf: tooMany, story: !tooMany });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [input]);
+  const asPdf = format?.pdf ?? (input?.shares.length ?? 0) > PICTURE_MAX_PEOPLE;
+  const storyOk = format?.story ?? true;
+  const shown: ShareSize = storyOk ? size : 'chat';
+
+  useEffect(() => {
+    if (!input || !format) return;
     let alive = true;
     let url: string | null = null;
     const t = window.setTimeout(() => {
@@ -134,7 +158,7 @@ export function Share() {
               blob: r.pdf,
               pages: r.pages,
             }))
-        : renderShareImage(input, size).then((blob) => ({ show: blob, blob, pages: undefined }));
+        : renderShareImage(input, shown).then((blob) => ({ show: blob, blob, pages: undefined }));
       made
         .then(({ show, blob, pages }) => {
           if (!alive) return;
@@ -148,7 +172,7 @@ export function Share() {
       window.clearTimeout(t);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [input, size, asPdf]);
+  }, [input, shown, asPdf, format]);
 
   // After Done or Back clears the draft, don't bounce to History while the router moves on.
   if (!draft || !input) return leaving.current ? null : <Navigate to="/history" replace />;
@@ -170,7 +194,7 @@ export function Share() {
     const file = sharedFile(preview.blob);
     try {
       if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title, text: shareCaption(input) });
+        await navigator.share({ files: [file], title, text: shareCaption(input, { pdf: asPdf }) });
       } else if (navigator.share) {
         await navigator.share({ title, text: shareText(input) });
       } else {
@@ -193,18 +217,18 @@ export function Share() {
     const file = sharedFile(preview.blob);
     if (navigator.canShare?.({ files: [file] })) {
       try {
-        await navigator.share({ files: [file], title, text: shareCaption(input) });
+        await navigator.share({ files: [file], title, text: shareCaption(input, { pdf: asPdf }) });
         return;
       } catch (e) {
         if ((e as Error).name === 'AbortError') return;
       }
     }
     downloadBlob(preview.blob, file.name);
-    const text = shareText(input);
+    // The file goes in by hand, so the chat gets the short message. Telegram adds the link itself.
     const url =
       app === 'whatsapp'
-        ? `https://wa.me/?text=${encodeURIComponent(text)}`
-        : `https://t.me/share/url?url=${encodeURIComponent(config.siteUrl)}&text=${encodeURIComponent(text)}`;
+        ? `https://wa.me/?text=${encodeURIComponent(shareCaption(input, { pdf: asPdf }))}`
+        : `https://t.me/share/url?url=${encodeURIComponent(config.siteUrl)}&text=${encodeURIComponent(shareCaption(input, { pdf: asPdf, link: false }))}`;
     window.open(url, '_blank', 'noopener,noreferrer');
     setNote(`The ${kind} is saved. Attach it in the chat that just opened.`);
   }
@@ -241,7 +265,7 @@ export function Share() {
       />
       <main className="screen-main share-main">
         <figure className="share-figure">
-          <div className={`share-preview ${asPdf ? 'pdf' : size}`}>
+          <div className={`share-preview ${asPdf ? 'pdf' : shown}`}>
             {preview ? (
               <>
                 <img
@@ -265,22 +289,25 @@ export function Share() {
             <span className="z-display share-title">{heading}</span>
             {asPdf ? (
               <span className="z-muted small">
-                {input.shares.length} people won’t fit in one picture, so this bill is shared as a PDF with
-                every item listed.
+                {input.shares.length > PICTURE_MAX_PEOPLE
+                  ? `${input.shares.length} people won’t fit in one picture, so this bill is shared as a PDF with every item listed.`
+                  : 'Too many items for one picture, so this bill is shared as a PDF with every item listed.'}
               </span>
             ) : (
               <>
                 <span className="z-muted small">
                   Itemised, first names only. Looks the same in light or dark mode.
                 </span>
-                <div className="z-seg" role="group" aria-label="Image size">
-                  <button type="button" aria-pressed={size === 'chat'} onClick={() => setSize('chat')}>
-                    Chat
-                  </button>
-                  <button type="button" aria-pressed={size === 'story'} onClick={() => setSize('story')}>
-                    Story
-                  </button>
-                </div>
+                {storyOk && (
+                  <div className="z-seg" role="group" aria-label="Image size">
+                    <button type="button" aria-pressed={shown === 'chat'} onClick={() => setSize('chat')}>
+                      Chat
+                    </button>
+                    <button type="button" aria-pressed={shown === 'story'} onClick={() => setSize('story')}>
+                      Story
+                    </button>
+                  </div>
+                )}
               </>
             )}
           </figcaption>
