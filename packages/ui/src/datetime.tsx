@@ -387,11 +387,53 @@ function Column({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const base = useId();
+  // While the wheel turns, the number in the middle is highlighted; when it
+  // stops, that number is chosen (no extra tap needed).
+  const [live, setLive] = useState<number | null>(null);
+  const settle = useRef<number | undefined>(undefined);
+  const frame = useRef<number | undefined>(undefined);
+  const latest = useRef({ value, onChange });
+  latest.current = { value, onChange };
   useLayoutEffect(() => {
     const el = ref.current?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (el && ref.current)
       ref.current.scrollTop = el.offsetTop - ref.current.clientHeight / 2 + el.offsetHeight / 2;
   }, [value]);
+  useEffect(
+    () => () => {
+      window.clearTimeout(settle.current);
+      if (frame.current) cancelAnimationFrame(frame.current);
+    },
+    [],
+  );
+  /** The option whose middle is nearest the wheel's middle. */
+  function centred(): number | null {
+    const col = ref.current;
+    if (!col) return null;
+    const mid = col.scrollTop + col.clientHeight / 2;
+    let best: { v: number; d: number } | null = null;
+    col.querySelectorAll<HTMLElement>('[data-v]').forEach((el) => {
+      const d = Math.abs(el.offsetTop + el.offsetHeight / 2 - mid);
+      if (!best || d < best.d) best = { v: Number(el.dataset.v), d };
+    });
+    return (best as { v: number; d: number } | null)?.v ?? null;
+  }
+  function choose() {
+    const v = centred();
+    setLive(null);
+    if (v != null && v !== latest.current.value) latest.current.onChange(v);
+  }
+  function onScroll() {
+    if (frame.current) cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => setLive(centred()));
+    // Chosen once the wheel stops (scrollend where the browser has it; a short pause otherwise).
+    window.clearTimeout(settle.current);
+    settle.current = window.setTimeout(choose, 160);
+  }
+  function onScrollEnd() {
+    window.clearTimeout(settle.current);
+    choose();
+  }
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
     const i = options.findIndex((o) => o.v === value);
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
@@ -400,6 +442,7 @@ function Column({
     const next = options[(i + step + options.length) % options.length]!;
     onChange(next.v);
   }
+  const shown = live ?? value;
   return (
     <div
       className="z-time-col"
@@ -408,15 +451,18 @@ function Column({
       tabIndex={0}
       ref={ref}
       onKeyDown={onKey}
+      onScroll={onScroll}
+      onScrollEnd={onScrollEnd}
       aria-activedescendant={`${base}-${value}`}
     >
       {options.map((o) => (
         <div
           key={o.v}
           id={`${base}-${o.v}`}
+          data-v={o.v}
           role="option"
           aria-selected={o.v === value}
-          className={`z-time-opt${o.v === value ? ' is-selected' : ''}`}
+          className={`z-time-opt${o.v === shown ? ' is-selected' : ''}`}
           onClick={() => onChange(o.v)}
         >
           {o.text}
