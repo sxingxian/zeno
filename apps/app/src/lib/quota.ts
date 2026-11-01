@@ -56,7 +56,7 @@ export function useManualEntry() {
   const navigate = useNavigate();
   return useCallback(
     (q: Quota | null, replace = false) => {
-      const d = newDraft(emptyReceipt(), undefined, me?.profile?.display_name?.split(' ')[0] || 'You');
+      const d = newDraft(emptyReceipt(), undefined, me?.profile?.display_name?.trim() || 'You');
       start({
         ...d,
         scannedAt: undefined,

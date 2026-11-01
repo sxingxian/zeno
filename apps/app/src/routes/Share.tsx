@@ -90,7 +90,9 @@ export async function saveDraft(
 
 export function Share() {
   const { draft, update, clear } = useDraft();
-  const { signedIn } = useSession();
+  const { signedIn, me } = useSession();
+  // Your own full name from your profile, also on bills saved before names were shown in full.
+  const myName = me?.profile?.display_name?.trim() || null;
   const myAvatar = useMyAvatar();
   const navigate = useNavigate();
   const [size, setSize] = useState<ShareSize>('chat');
@@ -105,7 +107,11 @@ export function Share() {
 
   const input = useMemo<ShareImageInput | null>(() => {
     if (!draft) return null;
-    const { shares, fx } = computeShares(draft);
+    const computed = computeShares(draft);
+    const fx = computed.fx;
+    const named = (p: Draft['people'][number]) => (p.isOwner && myName ? myName : p.name);
+    const shares = computed.shares.map((sh) => ({ ...sh, person: { ...sh.person, name: named(sh.person) } }));
+    const payer = draft.people[draft.payerIndex];
     return {
       fx: fx ? { to: fx.to, rate: fx.rate, totalCents: fx.totalCents } : null,
       merchant: draft.receipt.merchant,
@@ -113,13 +119,13 @@ export function Share() {
       currency: draft.receipt.currency,
       totalCents: draft.receipt.totalCents,
       shares,
-      payerName: draft.people[draft.payerIndex]?.name ?? null,
+      payerName: payer ? named(payer) : null,
       even: draft.mode === 'even',
       title: storyTitle(draft.category, draft.receipt.merchant),
       feesLabel: `Discount, service & ${tax}`,
       bill: billLines(draft, receiptTax.label),
     };
-  }, [draft, tax, receiptTax.label]);
+  }, [draft, tax, receiptTax.label, myName]);
   /*
    * Picture or PDF: a PDF when the group is too big for one picture, or when the
    * picture would have to hide items ("+ 3 more"). Story is offered only when
@@ -296,7 +302,7 @@ export function Share() {
             ) : (
               <>
                 <span className="z-muted small">
-                  Itemised, first names only. Looks the same in light or dark mode.
+                  Itemised, with everyone’s full name. Looks the same in light or dark mode.
                 </span>
                 {storyOk && (
                   <div className="z-seg" role="group" aria-label="Image size">

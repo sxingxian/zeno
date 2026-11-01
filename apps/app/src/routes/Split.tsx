@@ -538,9 +538,9 @@ function AddPersonSheet({
                         onClick={() => pick(p)}
                         aria-label={`Add ${p.name}${p.username ? ` (@${p.username})` : ''}`}
                       >
-                        <Avatar name={p.name} colourIndex={1} size={24} src={p.avatarUrl} />
+                        <Icon name="plus" size={15} />
+                        {p.avatarUrl && <Avatar name={p.name} colourIndex={1} size={24} src={p.avatarUrl} />}
                         <span>{p.name}</span>
-                        <Icon name="plus" size={14} />
                       </button>
                       {p.key && (
                         <button

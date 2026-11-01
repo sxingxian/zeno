@@ -4465,7 +4465,7 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
 .recent-chip {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
+  min-height: 40px;
   border: 1px dashed var(--z-line-strong);
   border-radius: 999px;
   background: var(--z-surface);
@@ -4474,9 +4474,9 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
 .recent-add {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 3px 8px 3px 4px;
+  gap: 7px;
+  min-height: 40px;
+  padding: 3px 14px 3px 12px;
   border: 0;
   background: transparent;
   color: var(--z-ink);
@@ -4487,8 +4487,8 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
 .recent-x {
   display: grid;
   place-items: center;
-  width: 32px;
-  min-height: 36px;
+  width: 40px;
+  min-height: 40px;
   border: 0;
   border-left: 1px dashed var(--z-line-strong);
   background: transparent;

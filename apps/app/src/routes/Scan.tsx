@@ -228,7 +228,7 @@ export function Scan() {
 
   if (ready && !session) return <Navigate to="/" replace />;
 
-  const ownerName = me?.profile?.display_name?.split(' ')[0] || 'You';
+  const ownerName = me?.profile?.display_name?.trim() || 'You';
   const outOfScans = quota?.remaining === 0;
 
   /**

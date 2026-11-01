@@ -8,7 +8,7 @@ import {
   withCurrency,
   type Draft,
 } from './draft';
-import { firstName, shareCaption, shareText, shortName } from './share-image';
+import { firstName, fullName, shareCaption, shareText } from './share-image';
 import type { BillDetail } from './types';
 
 const receipt = {
@@ -150,7 +150,7 @@ describe('draft maths', () => {
 });
 
 describe('share image text', () => {
-  it('uses first names only', () => {
+  it('uses full names', () => {
     expect(firstName('Alicia Tan')).toBe('Alicia');
     const text = shareText({
       merchant: 'Midnight Poetry Cafe',
@@ -161,9 +161,8 @@ describe('share image text', () => {
       payerName: 'Alicia Tan',
       even: false,
     });
-    expect(text).toContain('Ben: S$36.51');
-    expect(text).toContain('settle up with Alicia');
-    expect(text).not.toContain('Tan');
+    expect(text).toContain('Alicia Tan paid the bill');
+    expect(text).toContain('settle up with Alicia Tan');
     expect(text).toMatch(/Split fairly with zeno\nhttps:\/\/zeno\.midnightpoetry\.studio$/);
   });
 
@@ -180,7 +179,7 @@ describe('share image text', () => {
     const caption = shareCaption(input, { pdf: true });
     expect(caption).toContain('Total S$129.49, split evenly between 3');
     expect(caption).toContain('in the PDF');
-    expect(caption).toContain('Alicia paid the bill. Settle up with Alicia.');
+    expect(caption).toContain('Alicia Tan paid the bill. Settle up with Alicia Tan.');
     expect(caption).not.toContain('S$36.51');
     expect(caption.endsWith('Split fairly with zeno\nhttps://zeno.midnightpoetry.studio')).toBe(true);
     expect(shareCaption(input, { link: false })).not.toContain('https://');
@@ -188,11 +187,9 @@ describe('share image text', () => {
 });
 
 describe('names on the share', () => {
-  it('keeps a number and tells same first names apart', () => {
-    expect(shortName('Person 1', ['AY', 'Person 1', 'Person 2'])).toBe('Person 1');
-    expect(shortName('Table 12')).toBe('Table 12');
-    expect(shortName('Alicia Tan', ['Alicia Tan', 'Alicia Lim'])).toBe('Alicia T.');
-    expect(shortName('Alicia Tan', ['Alicia Tan', 'Ben'])).toBe('Alicia');
+  it('shows the full name, numbers included', () => {
+    expect(fullName('Person 1')).toBe('Person 1');
+    expect(fullName('  Alicia   Tan ')).toBe('Alicia Tan');
   });
 });
 

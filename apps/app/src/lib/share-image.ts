@@ -5,7 +5,7 @@ import type { ComputedShare } from './draft';
 /**
  * Share images drawn on the phone (nothing is uploaded), matching the chosen
  * mockups: S1 "Receipt" for chats (1080 × 1350) and S4 "Story" (1080 × 1920).
- * One fixed look whatever the app theme. First names only, itemised per person.
+ * One fixed look whatever the app theme. Full names, itemised per person.
  */
 
 export type ShareSize = 'chat' | 'story';
@@ -72,28 +72,14 @@ export function firstName(name: string): string {
   return (name.trim().split(/\s+/)[0] ?? name).slice(0, 16);
 }
 
-/**
- * How a person is named on the picture, the PDF and the message: their first
- * name, plus whatever tells them apart. A number stays ("Person 1", "Table 2"),
- * and two people with the same first name get their next initial ("Alicia T.").
- */
-export function shortName(name: string, everyone: readonly string[] = []): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  const first = words[0];
-  if (!first) return name.slice(0, 16);
-  const next = words[1];
-  if (next && /^\d+$/.test(next)) return `${first.slice(0, 12)} ${next.slice(0, 3)}`;
-  const same = everyone.filter((o) => firstName(o).toLowerCase() === first.toLowerCase()).length;
-  if (same > 1 && next) return `${first.slice(0, 13)} ${next[0]!.toUpperCase()}.`;
-  return first.slice(0, 16);
+/** How a person is named on the picture, the PDF and the message: their full name as entered. */
+export function fullName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').slice(0, 40) || name;
 }
 
-/** A person's short name within this bill's group. */
-export function nameIn(input: Pick<ShareImageInput, 'shares'>, name: string): string {
-  return shortName(
-    name,
-    input.shares.map((s) => s.person.name),
-  );
+/** A person's name as the share shows it. */
+export function nameIn(_input: Pick<ShareImageInput, 'shares'>, name: string): string {
+  return fullName(name);
 }
 
 /** Item name as shown on the image (no share fraction: the amount already is this person's part). */
@@ -482,14 +468,26 @@ function evenBody(
   const items = bill.items!;
   let y = o.y + (story ? 22 : 0) * s;
 
-  // Everyone's share
+  // Everyone's share: two columns, or one when a full name wouldn't fit beside its amount.
   const gapX = 14 * s;
   const gapY = 12 * s;
-  const colW = (inner - gapX) / 2;
+  const fitsHalf = input.shares.every((share) => {
+    const isPayer = !!input.payerName && share.person.name === input.payerName;
+    const pill = isPayer ? 'PAID' : share.person.paid ? 'SETTLED' : null;
+    ctx.font = `600 ${26 * s}px ${MONO}`;
+    const amountW = ctx.measureText(owed(input, share)).width;
+    ctx.font = `600 ${14 * s}px ${SANS}`;
+    const pillW = pill ? ctx.measureText(pill).width + 28 * s : 0;
+    ctx.font = `600 ${26 * s}px ${SANS}`;
+    const nameW = ctx.measureText(nameIn(input, share.person.name)).width;
+    return 12 * s + 32 * s + 10 * s + nameW + pillW + 14 * s + amountW + 14 * s <= (inner - gapX) / 2;
+  });
+  const cols = fitsHalf ? 2 : 1;
+  const colW = cols === 2 ? (inner - gapX) / 2 : inner;
   const bandH = (story ? 58 : 54) * s;
   input.shares.forEach((share, i) => {
-    const bx = left + (i % 2) * (colW + gapX);
-    const by = y + Math.floor(i / 2) * (bandH + gapY);
+    const bx = left + (i % cols) * (colW + gapX);
+    const by = y + Math.floor(i / cols) * (bandH + gapY);
     if (!draw) return;
     const c = personColour(share.person.colourIndex);
     const isPayer = !!input.payerName && share.person.name === input.payerName;
@@ -528,7 +526,7 @@ function evenBody(
     }
     ctx.textBaseline = 'alphabetic';
   });
-  const rows = Math.ceil(input.shares.length / 2);
+  const rows = Math.ceil(input.shares.length / cols);
   y += rows * bandH + (rows - 1) * gapY;
   y += 36 * s;
   ctx.font = `400 ${(story ? 22 : 20) * s}px ${SANS}`;

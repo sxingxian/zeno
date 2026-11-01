@@ -788,7 +788,7 @@ export function Receipts() {
           type="button"
           className="z-btn"
           onClick={() => {
-            const d = newDraft(emptyReceipt(), undefined, me?.profile?.display_name?.split(' ')[0] || 'You');
+            const d = newDraft(emptyReceipt(), undefined, me?.profile?.display_name?.trim() || 'You');
             start({ ...d, scannedAt: undefined });
             navigate('/check');
           }}
