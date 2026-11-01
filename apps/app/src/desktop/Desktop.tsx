@@ -18,7 +18,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { Avatar, Spinner } from '../components/ui';
 import { categoryLabel, categorySearchText, categoryStyle } from '../lib/categories';
 import { api } from '../lib/clients';
-import { emptyReceipt, newDraft, useDraft } from '../lib/draft';
+import { billName, emptyReceipt, newDraft, useDraft } from '../lib/draft';
 import { addMonths, downloadBlob, formatDate, maskEmail, shortDay, todaySg } from '../lib/format';
 import { useSession } from '../lib/session';
 import type { BillDetail, MyBill } from '../lib/types';
@@ -788,7 +788,7 @@ export function Receipts() {
           type="button"
           className="z-btn"
           onClick={() => {
-            const d = newDraft(emptyReceipt(), undefined, me?.profile?.display_name?.trim() || 'You');
+            const d = newDraft(emptyReceipt(), undefined, billName(me?.profile?.display_name ?? '') || 'You');
             start({ ...d, scannedAt: undefined });
             navigate('/check');
           }}

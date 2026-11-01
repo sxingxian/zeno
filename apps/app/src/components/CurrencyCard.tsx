@@ -123,7 +123,16 @@ function CurrencyPicker({
  * the receipt's date is fetched from the API (reference rate, else market),
  * and can be overwritten with the rate from a card statement.
  */
-export function CurrencyCard({ draft, update }: { draft: Draft; update: (fn: (d: Draft) => Draft) => void }) {
+export function CurrencyCard({
+  draft,
+  update,
+  onHide,
+}: {
+  draft: Draft;
+  update: (fn: (d: Draft) => Draft) => void;
+  /** Plus, when the card is shown by choice: put it away again. */
+  onHide?: () => void;
+}) {
   const home = useHomeCurrency();
   const { me } = useSession();
   // Converting into another currency is part of Plus; choosing the receipt's currency is for everyone.
@@ -238,10 +247,16 @@ export function CurrencyCard({ draft, update }: { draft: Draft; update: (fn: (d:
         <h2 id={`${uid}-h`} className="card-title">
           Currency
         </h2>
-        {converting && converted != null && (
+        {converting && converted != null ? (
           <span className="cur-total amt">
             {formatMoney(r.totalCents, from)} → <strong>{formatMoney(converted, to)}</strong>
           </span>
+        ) : (
+          onHide && (
+            <button type="button" className="z-link small cur-hide" onClick={onHide}>
+              Hide
+            </button>
+          )
         )}
       </div>
       <div className="cur-pair">

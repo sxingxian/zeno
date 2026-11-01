@@ -63,6 +63,12 @@ function savedAdjustments(list: BillDetail['bill']['adjustments']): ParsedReceip
   }));
 }
 
+/** A person's name on a bill: at most 10 characters, spaces included. */
+export const NAME_MAX = 10;
+export function billName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').slice(0, NAME_MAX).trim();
+}
+
 /** A bill typed in by hand: dated now (the phone's own date and time), no printed total. */
 export function emptyReceipt(now = new Date()): ParsedReceipt {
   const two = (n: number) => String(n).padStart(2, '0');

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  billName,
   computeShares,
   emptyReceipt,
   fromBillDetail,
@@ -199,5 +200,14 @@ describe('a bill typed in by hand', () => {
     expect(r.date).toBe('2026-11-01');
     expect(r.time).toBe('00:30');
     expect(newDraft(r).receipt.printedTotalCents).toBeNull();
+  });
+});
+
+describe('a name on the bill', () => {
+  it('keeps at most 10 characters, spaces included', () => {
+    expect(billName('Benjamin Lim Wei Jie')).toBe('Benjamin L');
+    expect(billName('  Alicia   Tan ')).toBe('Alicia Tan');
+    expect(billName('Person 1')).toBe('Person 1');
+    expect(billName('Ben       Lim')).toBe('Ben Lim');
   });
 });

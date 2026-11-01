@@ -3432,6 +3432,20 @@
 }
 
 /* Currency card (Check) */
+.show-currency {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--z-muted);
+}
+.cur-hide {
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--z-muted);
+}
 .currency-card .card-title {
   margin: 0;
   font-size: 16px;

@@ -19,7 +19,8 @@ import {
 } from '@zeno/core';
 import { DateField, TimeField, todayIso } from '@zeno/ui';
 import { useReceiptTax } from '../lib/tax';
-import { CurrencyCard } from '../components/CurrencyCard';
+import { CurrencyCard, useHomeCurrency } from '../components/CurrencyCard';
+import { useShowCurrency } from '../lib/prefs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
@@ -110,6 +111,21 @@ export function Check() {
   // Plus already has the most scans there are: no upsell when they run out.
   const { me, isGuest } = useSession();
   const isPlus = !isGuest && me?.tier === 'paid';
+  /*
+   * Currency: hidden unless the receipt isn't in your own currency (or the bill
+   * already converts). Plus can show it for every bill (here or in Account);
+   * once shown on this bill it stays while you fix it.
+   */
+  const home = useHomeCurrency();
+  const [showCurrencyPref, setShowCurrencyPref] = useShowCurrency();
+  const currencyAuto =
+    !!draft && (draft.receipt.currency !== home || (!!draft.fx && draft.fx.to !== draft.receipt.currency));
+  const [currencyShown, setCurrencyShown] = useState(false);
+  useEffect(() => {
+    if (currencyAuto) setCurrencyShown(true);
+  }, [currencyAuto]);
+  const plus = isPlus;
+  const showCurrency = currencyAuto || currencyShown || (plus && showCurrencyPref);
   const leaving = useRef(false);
   const { clear } = useDraft();
   const desk = useInDesk();
@@ -334,7 +350,24 @@ export function Check() {
           </fieldset>
         </section>
 
-        <CurrencyCard draft={draft} update={update} />
+        {showCurrency ? (
+          <CurrencyCard
+            draft={draft}
+            update={update}
+            onHide={plus && !currencyAuto && !currencyShown ? () => setShowCurrencyPref(false) : undefined}
+          />
+        ) : (
+          plus && (
+            <button
+              type="button"
+              className="z-link small show-currency"
+              onClick={() => setShowCurrencyPref(true)}
+            >
+              <Icon name="plus" size={15} />
+              Show currency and conversion
+            </button>
+          )
+        )}
 
         {flaggedCount > 0 && (
           <p className="z-note z-note--warn note-icon" role="status">

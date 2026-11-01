@@ -27,6 +27,7 @@ import { config } from '../lib/config';
 import { downloadBlob, formatDate, formatDateTime, maskEmail, titleCaseInput } from '../lib/format';
 import { priceLabel, usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
+import { useShowCurrency } from '../lib/prefs';
 import { prepareAvatar } from '../lib/image';
 import { AdChoices } from '../lib/ads';
 import { PlusBadge } from '../components/PlusBadge';
@@ -203,6 +204,7 @@ export function SettingsHome() {
             />
           )}
         </ul>
+        {me?.tier === 'paid' && <BillPrefs />}
         {install.mode !== 'none' && (
           <ul className="plain-list settings-list">
             <li>
@@ -1336,5 +1338,33 @@ function ChangePassword() {
         {busy ? 'Saving…' : 'Save new password'}
       </button>
     </form>
+  );
+}
+
+/** Plus: choices for how bills are shown. */
+function BillPrefs() {
+  const [showCurrency, setShowCurrency] = useShowCurrency();
+  return (
+    <section className="z-stack" aria-labelledby="bills-h">
+      <h2 id="bills-h" className="section-label">
+        Bills
+      </h2>
+      <div className="z-card z-row">
+        <span className="settings-text" id="show-currency-l">
+          <strong>Currency and conversion</strong>
+          <span className="z-muted small">
+            Show it on Check for every bill. It shows by itself when a receipt isn’t in your currency.
+          </span>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          className="z-switch"
+          aria-checked={showCurrency}
+          aria-labelledby="show-currency-l"
+          onClick={() => setShowCurrency(!showCurrency)}
+        />
+      </div>
+    </section>
   );
 }

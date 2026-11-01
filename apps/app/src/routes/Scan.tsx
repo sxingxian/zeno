@@ -4,7 +4,7 @@ import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { ErrorNote, Steps } from '../components/ui';
 import { scanReceipt } from '../lib/clients';
-import { emptyReceipt, newDraft, useDraft } from '../lib/draft';
+import { billName, emptyReceipt, newDraft, useDraft } from '../lib/draft';
 import {
   clearHandedPhoto,
   detectReceipt,
@@ -228,7 +228,7 @@ export function Scan() {
 
   if (ready && !session) return <Navigate to="/" replace />;
 
-  const ownerName = me?.profile?.display_name?.trim() || 'You';
+  const ownerName = billName(me?.profile?.display_name ?? '') || 'You';
   const outOfScans = quota?.remaining === 0;
 
   /**

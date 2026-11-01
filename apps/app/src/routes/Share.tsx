@@ -5,7 +5,7 @@ import { Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, FlowHeader, isOnZeno, PaidTick, ZenoBadge } from '../components/ui';
 import { api } from '../lib/clients';
-import { computeShares, toBillInput, useDraft, type Draft } from '../lib/draft';
+import { billName, computeShares, toBillInput, useDraft, type Draft } from '../lib/draft';
 import { config } from '../lib/config';
 import { downloadBlob } from '../lib/format';
 import { saveLocalBill } from '../lib/guest-store';
@@ -92,7 +92,7 @@ export function Share() {
   const { draft, update, clear } = useDraft();
   const { signedIn, me } = useSession();
   // Your own full name from your profile, also on bills saved before names were shown in full.
-  const myName = me?.profile?.display_name?.trim() || null;
+  const myName = billName(me?.profile?.display_name ?? '') || null;
   const myAvatar = useMyAvatar();
   const navigate = useNavigate();
   const [size, setSize] = useState<ShareSize>('chat');

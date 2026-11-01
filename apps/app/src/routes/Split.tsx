@@ -10,13 +10,14 @@ import { ApiRequestError } from '@zeno/ui';
 import { api } from '../lib/clients';
 import { titleCaseInput } from '../lib/format';
 import { listLocalBills } from '../lib/guest-store';
-import { computeShares, useDraft, type Draft } from '../lib/draft';
+import { billName, computeShares, NAME_MAX, useDraft, type Draft } from '../lib/draft';
 import { useMyAvatar, useSession } from '../lib/session';
 import type { Friend, Person } from '../lib/types';
 import { useReceiptTax } from '../lib/tax';
 import { formatRate } from '@zeno/core';
 
 const MAX_PEOPLE = 30;
+const cutName = billName;
 
 export function Split() {
   const { draft, update } = useDraft();
@@ -362,7 +363,7 @@ function AddPersonSheet({
     let colour = nextColour(draft);
     const used = new Set(draft.people.map((p) => p.colourIndex));
     for (const p of people.slice(0, Math.max(0, room))) {
-      onAdd({ ...p, colourIndex: colour, isOwner: false, paid: false });
+      onAdd({ ...p, name: cutName(p.name), colourIndex: colour, isOwner: false, paid: false });
       used.add(colour);
       colour = nextFree(used, colour);
     }
@@ -370,24 +371,24 @@ function AddPersonSheet({
   }
 
   // Names tab: Enter (or +) turns the typed name into a chip, ready for the next one.
-  const pending = name.trim().slice(0, 40);
+  const pending = cutName(name);
   const nameList: Recent[] = pending ? [...names, { name: pending }] : names;
   // Previously added people not already on this bill or in the list.
   const taken = new Set(
-    [...draft.people.map((p) => p.name), ...names.map((n) => n.name)].map((n) => n.toLowerCase()),
+    [...draft.people.map((p) => p.name), ...names.map((n) => n.name)].map((n) => cutName(n).toLowerCase()),
   );
   const takenUsers = new Set(
     [...draft.people.map((p) => p.username), ...names.map((n) => n.username)].filter(Boolean),
   );
   const suggestions = (recent ?? []).filter((p) =>
-    p.username ? !takenUsers.has(p.username) : !taken.has(p.name.toLowerCase()),
+    p.username ? !takenUsers.has(p.username) : !taken.has(cutName(p.name).toLowerCase()),
   );
   function pick(p: Recent) {
     if (names.length + draft.people.length >= MAX_PEOPLE) {
       setError(`A bill can have up to ${MAX_PEOPLE} people.`);
       return;
     }
-    setNames((n) => [...n, p]);
+    setNames((n) => [...n, { ...p, name: cutName(p.name) }]);
   }
   function pushName() {
     if (!pending) return;
@@ -445,13 +446,13 @@ function AddPersonSheet({
             }}
           >
             <label className="z-field" htmlFor="person-name">
-              Type a name and press Enter. Add as many as you like.
+              Type a name (up to {NAME_MAX} characters) and press Enter. Add as many as you like.
               <span className="name-entry">
                 <input
                   ref={nameInput}
                   id="person-name"
                   className="z-input"
-                  maxLength={40}
+                  maxLength={NAME_MAX}
                   value={name}
                   enterKeyHint="enter"
                   autoCapitalize="words"
@@ -536,11 +537,11 @@ function AddPersonSheet({
                         type="button"
                         className="recent-add"
                         onClick={() => pick(p)}
-                        aria-label={`Add ${p.name}${p.username ? ` (@${p.username})` : ''}`}
+                        aria-label={`Add ${cutName(p.name)}${p.username ? ` (@${p.username})` : ''}`}
                       >
                         <Icon name="plus" size={15} />
                         {p.avatarUrl && <Avatar name={p.name} colourIndex={1} size={24} src={p.avatarUrl} />}
-                        <span>{p.name}</span>
+                        <span>{cutName(p.name)}</span>
                       </button>
                       {p.key && (
                         <button
@@ -590,7 +591,7 @@ function AddPersonSheet({
                 ...(friends ?? [])
                   .filter((f) => picked.has(f.id))
                   .map((f) => ({
-                    name: f.name.slice(0, 40),
+                    name: cutName(f.name),
                     friendId: f.id,
                     avatarUrl: f.avatarUrl ?? null,
                   })),
@@ -771,7 +772,7 @@ function UsernameAdd({
       onSubmit={(e) => {
         e.preventDefault();
         if (state.kind === 'found' && !already)
-          onAdd({ name: state.name.slice(0, 40), username: state.username });
+          onAdd({ name: cutName(state.name), username: state.username });
       }}
     >
       <label className="z-field" htmlFor="add-username">
@@ -831,7 +832,7 @@ function UsernameAdd({
 function nameFromEmail(email: string): string {
   const first = (email.split('@')[0] ?? '').split(/[._+-]/)[0] ?? '';
   const n = first.replace(/\d+/g, '');
-  return n ? (n[0]!.toUpperCase() + n.slice(1)).slice(0, 40) : 'Guest';
+  return n ? cutName(n[0]!.toUpperCase() + n.slice(1)) : 'Guest';
 }
 
 function PersonSheet({
@@ -867,18 +868,18 @@ function PersonSheet({
         className="z-stack"
         onSubmit={(e) => {
           e.preventDefault();
-          const n = name.trim().slice(0, 40);
+          const n = cutName(name);
           if (n)
             onChange((d) => ({ ...d, people: d.people.map((p, k) => (k === i ? { ...p, name: n } : p)) }));
           onClose();
         }}
       >
         <label className="z-field" htmlFor="pname">
-          Name on the bill
+          Name on the bill <span className="z-muted small">· up to {NAME_MAX} characters</span>
           <input
             id="pname"
             className="z-input"
-            maxLength={40}
+            maxLength={NAME_MAX}
             value={name}
             onChange={(e) => titleCaseInput(e, setName)}
             disabled={person.linked}

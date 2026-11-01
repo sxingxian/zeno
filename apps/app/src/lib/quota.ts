@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from './clients';
-import { emptyReceipt, newDraft, useDraft } from './draft';
+import { billName, emptyReceipt, newDraft, useDraft } from './draft';
 import { useSession } from './session';
 import type { Quota } from './types';
 
@@ -56,7 +56,7 @@ export function useManualEntry() {
   const navigate = useNavigate();
   return useCallback(
     (q: Quota | null, replace = false) => {
-      const d = newDraft(emptyReceipt(), undefined, me?.profile?.display_name?.trim() || 'You');
+      const d = newDraft(emptyReceipt(), undefined, billName(me?.profile?.display_name ?? '') || 'You');
       start({
         ...d,
         scannedAt: undefined,
