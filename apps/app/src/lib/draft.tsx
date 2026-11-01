@@ -63,16 +63,19 @@ function savedAdjustments(list: BillDetail['bill']['adjustments']): ParsedReceip
   }));
 }
 
-export function emptyReceipt(): ParsedReceipt {
+/** A bill typed in by hand: dated now (the phone's own date and time), no printed total. */
+export function emptyReceipt(now = new Date()): ParsedReceipt {
+  const two = (n: number) => String(n).padStart(2, '0');
   return {
     merchant: null,
-    date: new Date().toISOString().slice(0, 10),
-    time: null,
+    date: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`,
+    time: `${two(now.getHours())}:${two(now.getMinutes())}`,
     currency: 'SGD',
     items: [{ name: '', qty: 1, totalCents: 0 }],
     subtotalCents: null,
     adjustments: [],
     totalCents: 0,
+    printedTotalCents: null,
   };
 }
 
@@ -90,7 +93,9 @@ export function newDraft(receipt: ParsedReceipt, check?: ArithmeticResult, owner
     // GST or service charge start with those switched off).
     receipt: recalcReceipt({
       ...receipt,
-      printedTotalCents: receipt.printedTotalCents ?? receipt.totalCents,
+      // Typed in by hand (null): there's no printed total to check against.
+      printedTotalCents:
+        receipt.printedTotalCents === undefined ? receipt.totalCents : receipt.printedTotalCents,
     }),
     flagged,
     flagNotes,

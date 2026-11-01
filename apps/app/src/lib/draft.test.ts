@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { computeShares, fromBillDetail, newDraft, toBillInput, withCurrency, type Draft } from './draft';
-import { firstName, shareCaption, shareText } from './share-image';
+import {
+  computeShares,
+  emptyReceipt,
+  fromBillDetail,
+  newDraft,
+  toBillInput,
+  withCurrency,
+  type Draft,
+} from './draft';
+import { firstName, shareCaption, shareText, shortName } from './share-image';
 import type { BillDetail } from './types';
 
 const receipt = {
@@ -176,5 +184,23 @@ describe('share image text', () => {
     expect(caption).not.toContain('S$36.51');
     expect(caption.endsWith('Split fairly with zeno\nhttps://zeno.midnightpoetry.studio')).toBe(true);
     expect(shareCaption(input, { link: false })).not.toContain('https://');
+  });
+});
+
+describe('names on the share', () => {
+  it('keeps a number and tells same first names apart', () => {
+    expect(shortName('Person 1', ['AY', 'Person 1', 'Person 2'])).toBe('Person 1');
+    expect(shortName('Table 12')).toBe('Table 12');
+    expect(shortName('Alicia Tan', ['Alicia Tan', 'Alicia Lim'])).toBe('Alicia T.');
+    expect(shortName('Alicia Tan', ['Alicia Tan', 'Ben'])).toBe('Alicia');
+  });
+});
+
+describe('a bill typed in by hand', () => {
+  it('is dated now on the phone and has no printed total to check', () => {
+    const r = emptyReceipt(new Date(2026, 10, 1, 0, 30));
+    expect(r.date).toBe('2026-11-01');
+    expect(r.time).toBe('00:30');
+    expect(newDraft(r).receipt.printedTotalCents).toBeNull();
   });
 });

@@ -72,6 +72,30 @@ export function firstName(name: string): string {
   return (name.trim().split(/\s+/)[0] ?? name).slice(0, 16);
 }
 
+/**
+ * How a person is named on the picture, the PDF and the message: their first
+ * name, plus whatever tells them apart. A number stays ("Person 1", "Table 2"),
+ * and two people with the same first name get their next initial ("Alicia T.").
+ */
+export function shortName(name: string, everyone: readonly string[] = []): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const first = words[0];
+  if (!first) return name.slice(0, 16);
+  const next = words[1];
+  if (next && /^\d+$/.test(next)) return `${first.slice(0, 12)} ${next.slice(0, 3)}`;
+  const same = everyone.filter((o) => firstName(o).toLowerCase() === first.toLowerCase()).length;
+  if (same > 1 && next) return `${first.slice(0, 13)} ${next[0]!.toUpperCase()}.`;
+  return first.slice(0, 16);
+}
+
+/** A person's short name within this bill's group. */
+export function nameIn(input: Pick<ShareImageInput, 'shares'>, name: string): string {
+  return shortName(
+    name,
+    input.shares.map((s) => s.person.name),
+  );
+}
+
 /** Item name as shown on the image (no share fraction: the amount already is this person's part). */
 function itemLabel(name: string): string {
   return name.length > 26 ? `${name.slice(0, 25)}…` : name;
@@ -93,10 +117,10 @@ function listNames(names: string[]): string {
 }
 
 function settleLine(input: ShareImageInput, short = false): string {
-  const payer = input.payerName ? firstName(input.payerName) : null;
+  const payer = input.payerName ? nameIn(input, input.payerName) : null;
   const owing = input.shares
     .filter((s) => !s.person.paid && (!input.payerName || s.person.name !== input.payerName))
-    .map((s) => firstName(s.person.name));
+    .map((s) => nameIn(input, s.person.name));
   if (!payer) return owing.length ? `${listNames(owing)} to settle up.` : 'Everyone is settled up.';
   const paid = short ? `${payer} paid.` : `${payer} paid the bill.`;
   if (owing.length === 0) return `${paid} Everyone is settled up.`;
@@ -338,7 +362,7 @@ function paper(
       const pillW = pill ? ctx.measureText(pill).width + 24 * s : 0;
       ctx.font = `600 ${(story ? 36 : 32) * s}px ${SANS}`;
       const nameMax = bandX + inner - 18 * s - totalW - 24 * s - (pill ? pillW + 14 * s : 0) - nameX;
-      const name = fit(ctx, firstName(share.person.name), Math.max(60 * s, nameMax));
+      const name = fit(ctx, nameIn(input, share.person.name), Math.max(60 * s, nameMax));
       put(name, nameX, mid);
       if (pill && draw) {
         const nameW = ctx.measureText(name).width;
@@ -490,7 +514,7 @@ function evenBody(
     const nameX = dotX + r + 10 * s;
     ctx.font = `600 ${26 * s}px ${SANS}`;
     const nameMax = bx + colW - 14 * s - amountW - 14 * s - (pill ? pillW + 10 * s : 0) - nameX;
-    const name = fit(ctx, firstName(share.person.name), Math.max(40 * s, nameMax));
+    const name = fit(ctx, nameIn(input, share.person.name), Math.max(40 * s, nameMax));
     put(name, nameX, mid);
     if (pill) {
       const px = nameX + ctx.measureText(name).width + 10 * s;
@@ -792,7 +816,7 @@ function grandTotal(input: ShareImageInput): string {
 export function shareCaption(input: ShareImageInput, opts: { pdf?: boolean; link?: boolean } = {}): string {
   const n = input.shares.length;
   const how = input.even ? 'split evenly' : 'split by item';
-  const payer = input.payerName ? firstName(input.payerName) : null;
+  const payer = input.payerName ? nameIn(input, input.payerName) : null;
   const owing = input.shares.some(
     (s) => !s.person.paid && (!input.payerName || s.person.name !== input.payerName),
   );
@@ -814,7 +838,7 @@ export function shareCaption(input: ShareImageInput, opts: { pdf?: boolean; link
 export function shareText(input: ShareImageInput, opts: { link?: boolean } = {}): string {
   const cur = input.currency;
   const lines = [headline(input)];
-  for (const s of input.shares) lines.push(`${firstName(s.person.name)}: ${owed(input, s)}`);
+  for (const s of input.shares) lines.push(`${nameIn(input, s.person.name)}: ${owed(input, s)}`);
   lines.push(
     input.fx
       ? `Total ${formatMoney(input.fx.totalCents, input.fx.to)} (${formatMoney(input.totalCents, cur)} at ${formatRate(cur, input.fx.to, input.fx.rate)})`

@@ -334,7 +334,11 @@ function pickReceipt(found: { seen: Int32Array; patches: Patch[] }, parts: Parts
   return null;
 }
 
-function receiptBox(best: Patch, seen: Int32Array, { light, lum, sat, t, w, h, n, scale }: Parts): Rect | null {
+function receiptBox(
+  best: Patch,
+  seen: Int32Array,
+  { light, lum, sat, t, w, h, n, scale }: Parts,
+): Rect | null {
   const bw = best.x1 - best.x0 + 1;
   const bh = best.y1 - best.y0 + 1;
   const boxArea = bw * bh;

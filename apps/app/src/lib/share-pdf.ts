@@ -6,6 +6,7 @@ import {
   drawZeno,
   ensureShareFonts,
   firstName,
+  nameIn,
   fit,
   GOOD,
   longDate,
@@ -88,7 +89,7 @@ function layout(
         longDate(input.date),
         `${input.shares.length} people`,
         input.even ? 'split evenly' : 'split by item',
-        input.payerName ? `${firstName(input.payerName)} paid the bill` : '',
+        input.payerName ? `${nameIn(input, input.payerName)} paid the bill` : '',
       ]
         .filter(Boolean)
         .join(' · ');
@@ -186,7 +187,7 @@ function layout(
       g.font = `600 14px ${SANS}`;
       const pillW = pill ? g.measureText(pill).width + 20 : 0;
       g.font = `600 ${continued ? 20 : 25}px ${SANS}`;
-      const label = `${firstName(share.person.name)}${continued ? ' · continued' : ''}`;
+      const label = `${nameIn(input, share.person.name)}${continued ? ' · continued' : ''}`;
       const name = fit(g, label, Math.max(60, x + COL_W - 16 - amountW - nameX - (pill ? pillW + 12 : 0)));
       g.fillText(name, nameX, mid);
       if (pill) {
