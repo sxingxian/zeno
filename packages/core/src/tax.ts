@@ -153,6 +153,11 @@ const CURRENCY_COUNTRY: Record<string, string> = {
   MOP: 'HK',
 };
 
+/** The country a currency belongs to, when it belongs to one tax system (EUR gives FR). */
+export function currencyCountry(currency: string | null | undefined): string | null {
+  return (currency && CURRENCY_COUNTRY[currency.toUpperCase()]) || null;
+}
+
 /** What tax on this receipt is called: by its currency when that's clear, otherwise where the person is. */
 export function receiptTaxName(
   currency: string | null | undefined,

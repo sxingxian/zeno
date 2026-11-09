@@ -97,7 +97,10 @@ const RULES = `Rules:
   what is included: tax, service, or both.
 - The subtotal is the printed subtotal before adjustments, or null if none is printed.
 - The total is the final amount paid.
-- Dates as YYYY-MM-DD (receipts here are usually day-first), times as HH:MM (24-hour). Use null when unreadable.
+- The date exactly as printed (e.g. "08/11/2026", "8 Nov 26", "2026-11-08"): never reorder or convert it. Times as
+  HH:MM (24-hour). Use null when unreadable.
+- Country is the shop's country as a two-letter ISO code (SG, MY, US…), from its address, phone number, tax name or
+  currency; null when the receipt doesn't show it.
 - Currency is the ISO code; use SGD when no currency is printed.
 - Ignore payment card numbers, cashier names, loyalty numbers and any personal details.`;
 
@@ -109,12 +112,12 @@ const RULES = `Rules:
 const SYSTEM = `You read photos of shop and restaurant receipts and return their contents as compact JSON.
 ${RULES}
 Answer with ONE line of minified JSON (no spaces, no line breaks) and nothing else, in this shape:
-{"m":merchant,"d":"YYYY-MM-DD","t":"HH:MM","c":"SGD","i":[[name,qty,"total","promo"]],"s":"subtotal","a":[[kind,label,"amount",percent]],"x":[included],"T":"total"}
+{"m":merchant,"d":"date as printed","t":"HH:MM","k":"SG","c":"SGD","i":[[name,qty,"total","promo"]],"s":"subtotal","a":[[kind,label,"amount",percent]],"x":[included],"T":"total"}
 "promo" is the amount off printed under that item, or null when there is none.
 "x" lists what the prices already include ("tax", "service"), or is [] when the receipt doesn't say.
-Example: {"m":"Kopi Corner","d":"2026-10-21","t":"13:05","c":"SGD","i":[["Kopi C",2,"3.40",null],["Kaya toast",1,"2.80",null]],"s":"6.20","a":[["discount","Member 5%","-0.31",5],["service","SVC CHG 10%","0.59",10],["tax","GST 9%","0.58",9]],"x":[],"T":"7.06"}
-Example with prices that include GST: {"m":"Toast Box","d":"2026-10-22","t":"08:10","c":"SGD","i":[["Kopi",1,"1.90",null]],"s":null,"a":[["tax","GST 9% incl.","0.16",9]],"x":["tax"],"T":"1.90"}
-Example with item promos: {"m":"7-Eleven","d":"2026-10-26","t":"10:55","c":"SGD","i":[["Iced coffee can",1,"2.60","1.60"],["Sour candy",1,"1.30","0.30"]],"s":null,"a":[["tax","GST AMT","0.16",null]],"x":["tax"],"T":"2.00"}`;
+Example: {"m":"Kopi Corner","d":"21/10/2026","t":"13:05","k":"SG","c":"SGD","i":[["Kopi C",2,"3.40",null],["Kaya toast",1,"2.80",null]],"s":"6.20","a":[["discount","Member 5%","-0.31",5],["service","SVC CHG 10%","0.59",10],["tax","GST 9%","0.58",9]],"x":[],"T":"7.06"}
+Example with prices that include GST: {"m":"Toast Box","d":"22-10-26","t":"08:10","k":"SG","c":"SGD","i":[["Kopi",1,"1.90",null]],"s":null,"a":[["tax","GST 9% incl.","0.16",9]],"x":["tax"],"T":"1.90"}
+Example with item promos: {"m":"7-Eleven","d":"26 Oct 2026","t":"10:55","k":"SG","c":"SGD","i":[["Iced coffee can",1,"2.60","1.60"],["Sour candy",1,"1.30","0.30"]],"s":null,"a":[["tax","GST AMT","0.16",null]],"x":["tax"],"T":"2.00"}`;
 
 /** The named-field shape, for the text model's JSON mode (second pass). */
 const SYSTEM_FULL = `You read receipt text and return its contents as JSON.
@@ -134,6 +137,7 @@ export function expandCompact(raw: unknown): unknown {
     merchant: o.m ?? null,
     date: o.d ?? null,
     time: o.t ?? null,
+    country: o.k ?? null,
     currency: o.c ?? null,
     items: rows(o.i).map(([name, qty, total, promo]) => ({ name, qty, total, promo: promo ?? null })),
     subtotal: o.s ?? null,

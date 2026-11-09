@@ -105,7 +105,8 @@ export const RECEIPT_JSON_SCHEMA = {
   additionalProperties: false,
   properties: {
     merchant: { type: ['string', 'null'] },
-    date: { type: ['string', 'null'], description: 'YYYY-MM-DD' },
+    date: { type: ['string', 'null'], description: 'The date exactly as printed, not reordered' },
+    country: { type: ['string', 'null'], description: "The shop's country, ISO 3166-1 alpha-2" },
     time: { type: ['string', 'null'], description: 'HH:MM, 24-hour' },
     currency: { type: 'string', description: 'ISO 4217 code, SGD if not printed' },
     items: {

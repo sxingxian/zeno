@@ -1,10 +1,14 @@
 import { toCents } from './money';
 import { ParsedReceiptSchema, type ParsedReceipt } from './receipt';
+import { currencyCountry } from './tax';
 
 /** Shape the OCR model is asked to return (see RECEIPT_JSON_SCHEMA). */
 export interface ModelReceipt {
   merchant?: string | null;
+  /** The date as printed ("08/11/2026", "8 Nov 26"); read in the shop's country's order. */
   date?: string | null;
+  /** The shop's country, ISO 3166-1 alpha-2, when the receipt shows it. */
+  country?: string | null;
   time?: string | null;
   currency?: string | null;
   items?: Array<{
@@ -145,20 +149,66 @@ export function normaliseCharges(
   return { items: keptItems, adjustments: charges, inclusive: [...inclusive] };
 }
 
-function normaliseDate(d: string | null | undefined): string | null {
+/** Countries that write the month before the day (8/11/2026 is 11 August). */
+const MONTH_FIRST = new Set(['US', 'PR', 'GU', 'VI', 'AS', 'MP', 'UM', 'FM', 'MH', 'PW', 'PH']);
+/** Countries that write the year first, two-digit years included (26/11/08 is 8 November 2026). */
+const YEAR_FIRST = new Set(['JP', 'CN', 'TW', 'KR', 'HU', 'MN', 'LT']);
+
+export type DateOrder = 'dmy' | 'mdy' | 'ymd';
+
+/**
+ * How a receipt writes dates: from the shop's country, else its currency's
+ * country, else day first (Singapore, and most of the world).
+ */
+export function dateOrder(country: string | null | undefined, currency?: string | null): DateOrder {
+  const cc =
+    (country && /^[A-Za-z]{2}$/.test(country.trim()) ? country.trim().toUpperCase() : null) ??
+    currencyCountry(currency);
+  if (cc && MONTH_FIRST.has(cc)) return 'mdy';
+  if (cc && YEAR_FIRST.has(cc)) return 'ymd';
+  return 'dmy';
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+function ymd(y: number, m: number, d: number): string | null {
+  const year = y < 100 ? 2000 + y : y;
+  if (year < 2000 || year > 2099 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(Date.UTC(year, m - 1, d));
+  if (dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null; // e.g. 31 Feb
+  return `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function monthOf(word: string): number | null {
+  const i = MONTHS.indexOf(word.slice(0, 3).toLowerCase());
+  return i >= 0 ? i + 1 : null;
+}
+
+/**
+ * Read a printed date into YYYY-MM-DD. A day or month over 12, a month name or
+ * a four-digit year first settles the order; otherwise the receipt's order does
+ * (8/11/2026 is 8 November in Singapore and 11 August in the US).
+ */
+export function normaliseDate(d: string | null | undefined, order: DateOrder = 'dmy'): string | null {
   if (!d) return null;
   const s = d.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  // DD/MM/YYYY or DD-MM-YYYY (Singapore receipts are day-first)
-  const m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
+  // 2026-11-08, 2026/11/08, 2026.11.08
+  let m = s.match(/(?<!\d)(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?!\d)/);
+  if (m) return ymd(Number(m[1]), Number(m[2]), Number(m[3]));
+  // 8 Nov 2026, 08-Nov-26, 8NOV26
+  m = s.match(/(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s./,-]*([A-Za-z]{3,9})\.?[\s./,-]*(\d{4}|\d{2})(?!\d)/);
+  if (m && monthOf(m[2]!)) return ymd(Number(m[3]), monthOf(m[2]!)!, Number(m[1]));
+  // Nov 8, 2026
+  m = s.match(/([A-Za-z]{3,9})\.?[\s./-]*(\d{1,2})(?:st|nd|rd|th)?,?[\s./-]*(\d{4}|\d{2})(?!\d)/);
+  if (m && monthOf(m[1]!)) return ymd(Number(m[3]), monthOf(m[1]!)!, Number(m[2]));
+  // 08/11/2026, 8-11-26, 26/11/08
+  m = s.match(/(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?!\d)/);
   if (m) {
-    const [, dd, mm, yy] = m;
-    const year = yy!.length === 2 ? `20${yy}` : yy!;
-    const month = Number(mm);
-    const day = Number(dd);
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    }
+    const [a, b, c] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    if (order === 'ymd' && m[3]!.length === 2) return ymd(a, b, c) ?? ymd(c, b, a);
+    if (a > 12) return ymd(c, b, a);
+    if (b > 12) return ymd(c, a, b);
+    return order === 'mdy' ? ymd(c, a, b) : ymd(c, b, a);
   }
   return null;
 }
@@ -223,7 +273,9 @@ export function returnItemPromos(items: Line[], adjustments: Charge[]): Charge[]
     const m = ITEM_PROMO.exec(a.label);
     const off = a.amountCents == null ? 0 : Math.abs(a.amountCents);
     const isPromo = m?.[1] && (a.kind === 'discount' || (a.amountCents ?? 0) < 0) && off > 0;
-    const at = isPromo ? items.findIndex((it, i) => i >= next && it.totalCents != null && it.totalCents >= off) : -1;
+    const at = isPromo
+      ? items.findIndex((it, i) => i >= next && it.totalCents != null && it.totalCents >= off)
+      : -1;
     if (at < 0) {
       kept.push(a);
       continue;
@@ -324,7 +376,7 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
 
   const candidate = {
     merchant: m.merchant ? String(m.merchant).trim().slice(0, 120) : null,
-    date: normaliseDate(m.date ?? null),
+    date: normaliseDate(m.date ?? null, dateOrder(m.country ? String(m.country) : null, cur)),
     time: normaliseTime(m.time ?? null),
     currency: cur,
     items: fixed.items.map(({ discountCents, ...it }) => {

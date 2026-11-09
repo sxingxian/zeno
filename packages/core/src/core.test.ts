@@ -445,3 +445,35 @@ describe('item promos', () => {
     expect(r.receipt.items[0]!.discountCents).toBeUndefined();
   });
 });
+
+describe('receipt dates', () => {
+  it('reads an ambiguous date in the shop’s country’s order', async () => {
+    const { normaliseDate, dateOrder } = await import('./parse');
+    expect(normaliseDate('8/11/2026', dateOrder('SG', 'SGD'))).toBe('2026-11-08');
+    expect(normaliseDate('8/11/2026', dateOrder('US', 'USD'))).toBe('2026-08-11');
+    expect(normaliseDate('08/11/26', dateOrder(null, 'MYR'))).toBe('2026-11-08');
+    expect(normaliseDate('08/11/26', dateOrder(null, 'USD'))).toBe('2026-08-11');
+    expect(normaliseDate('26/11/08', dateOrder('JP', 'JPY'))).toBe('2026-11-08');
+    expect(dateOrder(null, null)).toBe('dmy');
+  });
+  it('lets the date itself settle the order when it can', async () => {
+    const { normaliseDate } = await import('./parse');
+    expect(normaliseDate('23/10/2026', 'mdy')).toBe('2026-10-23');
+    expect(normaliseDate('10/23/2026', 'dmy')).toBe('2026-10-23');
+    expect(normaliseDate('2026-11-08', 'mdy')).toBe('2026-11-08');
+    expect(normaliseDate('8 Nov 2026', 'mdy')).toBe('2026-11-08');
+    expect(normaliseDate('Nov 8, 2026', 'dmy')).toBe('2026-11-08');
+    expect(normaliseDate('08-NOV-26 14:39', 'mdy')).toBe('2026-11-08');
+    expect(normaliseDate('Sun 08/11/2026 2:39PM', 'dmy')).toBe('2026-11-08');
+    expect(normaliseDate('31/02/2026', 'dmy')).toBeNull();
+  });
+  it('uses the country the model read, else the currency', () => {
+    const base = { merchant: 'X', items: [{ name: 'A', qty: 1, total: '5.00' }], total: '5.00' };
+    const sg = parseModelReceipt({ ...base, date: '8/11/2026', country: 'SG', currency: 'SGD' });
+    const us = parseModelReceipt({ ...base, date: '8/11/2026', country: 'US', currency: 'USD' });
+    const usd = parseModelReceipt({ ...base, date: '8/11/2026', currency: 'USD' });
+    expect(sg.ok && sg.receipt.date).toBe('2026-11-08');
+    expect(us.ok && us.receipt.date).toBe('2026-08-11');
+    expect(usd.ok && usd.receipt.date).toBe('2026-08-11');
+  });
+});

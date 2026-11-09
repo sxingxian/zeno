@@ -442,6 +442,11 @@ describe('ocr speed', () => {
       { name: 'Can', qty: 1, total: '2.60', promo: '1.60' },
       { name: 'Candy', qty: 1, total: '1.30', promo: null },
     ]);
+    // The date as printed and the shop's country come through for the app to read.
+    expect(expandCompact({ m: 'X', d: '8/11/2026', k: 'SG', T: '5.00' })).toMatchObject({
+      date: '8/11/2026',
+      country: 'SG',
+    });
   });
 
   it('says when the backup reader starts, for the progress shown while streaming', async () => {
