@@ -103,7 +103,6 @@ function DeskLoading() {
 /** Plus desktop frame: sidebar, top bar (breadcrumb, search) and the page. */
 export function DesktopLayout() {
   const { me, theme, setTheme } = useSession();
-  const { pathname } = useLocation();
   const [crumbs, setCrumbs] = useState<Crumb[]>([]);
   const [topExtra, setTopExtra] = useState<ReactNode>(null);
   const chrome = useMemo(() => ({ setCrumbs, setTopExtra }), []);
@@ -112,11 +111,6 @@ export function DesktopLayout() {
     theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const name = me?.profile?.display_name ?? me?.email ?? 'You';
   const lifetime = !!me?.entitlement?.lifetime;
-
-  // New page: start at the top.
-  useEffect(() => {
-    window.scrollTo({ top: 0 });
-  }, [pathname]);
 
   return (
     <DeskProvider value={chrome}>

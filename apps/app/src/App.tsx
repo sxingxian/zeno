@@ -1,5 +1,5 @@
-import { lazy, Suspense } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { lazy, Suspense, useLayoutEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { Spinner } from './components/ui';
 import { DraftProvider } from './lib/draft';
@@ -33,6 +33,19 @@ const Receipts = lazy(() => desk().then((m) => ({ default: m.Receipts })));
 const Reports = lazy(() => desk().then((m) => ({ default: m.Reports })));
 const Splits = lazy(() => desk().then((m) => ({ default: m.Splits })));
 const AccountShell = lazy(() => desk().then((m) => ({ default: m.AccountShell })));
+
+/**
+ * Every new screen opens at the top. Going back (the back button or gesture)
+ * returns to where you were on the screen before, as the browser keeps it.
+ */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  const how = useNavigationType();
+  useLayoutEffect(() => {
+    if (how !== 'POP') window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [pathname, how]);
+  return null;
+}
 
 function settingsRoutes() {
   return (
@@ -161,6 +174,7 @@ export function App() {
     <SessionProvider>
       <DraftProvider>
         <BrowserRouter>
+          <ScrollToTop />
           <Suspense fallback={<Spinner />}>
             <AppRoutes />
           </Suspense>
