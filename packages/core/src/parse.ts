@@ -63,18 +63,203 @@ export type Inclusive = 'service' | 'tax';
 
 /** Service charge lines, however printed: "SVC CHG", "S/C 10%", "Service charge", "10% Svc". */
 export const SERVICE_LABEL = /(^|[^a-z])(svc|s\/c|serv\.?\s*chg|service\s*(charge|chg|fee))([^a-z]|$)/i;
-const DISCOUNT_LABEL = /(^|[^a-z])(discount|disc|promo|voucher|member\s*off|less)([^a-z]|$)/i;
 const TIP_LABEL = /(^|[^a-z])(tip|tips|gratuity)([^a-z]|$)/i;
 const ROUNDING_LABEL = /(^|[^a-z])(rounding|round\s*(off|adj)|rnd\s*adj)([^a-z]|$)/i;
 
-/** What a line on the receipt really is, from its label (and sign). */
+/*
+ * Money-off words, in the languages receipts come in. They only ever mark a
+ * line that is nothing BUT a discount ("Discount", "Member 10%", "Less",
+ * "LESS: Voucher", "会员折扣", "Diskon 10%", "할인"). The same word inside an
+ * item's name never makes it one: "Less Sugar", "减糖", "No Ice", "Kurang
+ * Manis" say how the item is made, and it keeps its full price.
+ */
+// Words in scripts that put spaces between words (matched as whole words).
+const OFF_WORDS = [
+  'discounts?',
+  'disc',
+  'dsc',
+  'promo(?:tion)?s?',
+  'vouchers?',
+  'coupons?',
+  'rebates?',
+  'savings?',
+  'offers?',
+  'mark\\s*downs?',
+  'price\\s*off',
+  'off',
+  'less',
+  'deduction',
+  'diskon',
+  'potongan',
+  'rabatt?',
+  'remise',
+  'r[ée]duction',
+  'descuentos?',
+  'desconto',
+  'sconto',
+  'korting',
+  'erm[äa]ßigung',
+  'nachlass',
+  'indirim(?:i)?',
+  'oferta',
+  'ahorro',
+  'giảm\\s*giá',
+  'giảm',
+  'khuyến\\s*mãi',
+  'chiết\\s*khấu',
+  'خصم',
+  'छूट',
+];
+// Words that only say whose or what kind of discount it is.
+const OFF_QUALIFIERS = [
+  'members?',
+  'membership',
+  'staff',
+  'employee',
+  'unit',
+  'item',
+  'line',
+  'instant',
+  'special',
+  'loyalty',
+  'rewards?',
+  'points?',
+  'redemption',
+  'redeem(?:ed)?',
+  'applied',
+  'bill',
+  'total',
+  'amt',
+  'amount',
+  'on',
+  'of',
+  'for',
+  'ahli',
+  'anggota',
+];
+// Scripts written without spaces (Chinese, Japanese, Korean, Thai): matched anywhere.
+const OFF_CJK = [
+  '折扣',
+  '优惠',
+  '優惠',
+  '让利',
+  '讓利',
+  '代金券',
+  '券',
+  '折',
+  '减',
+  '減',
+  '割引',
+  '値引き',
+  '値引',
+  'クーポン',
+  '할인',
+  '쿠폰',
+  'ส่วนลด',
+];
+const OFF_CJK_QUALIFIERS = ['会员', '會員', '会員', '회원', 'สมาชิก', '立', '满', '滿'];
+const CJK_NUMERALS = /[一二三四五六七八九十〇零半]/gu;
+const wordsRe = (ws: string[]) => new RegExp(`(?<!\\p{L})(?:${ws.join('|')})(?!\\p{L})`, 'giu');
+const OFF_WORD = wordsRe(OFF_WORDS);
+const OFF_QUALIFIER = wordsRe(OFF_QUALIFIERS);
+const OFF_CJK_WORD = new RegExp(OFF_CJK.join('|'), 'gu');
+const OFF_CJK_QUALIFIER = new RegExp(OFF_CJK_QUALIFIERS.join('|'), 'gu');
+
+/**
+ * True when a label says nothing but "money off": a discount word plus, at
+ * most, whose discount it is, a rate or an amount. "Member discount 10%",
+ * "Less", "LESS: VOUCHER", "九折", "会员优惠" are; "Almond Beancurd Less
+ * Sugar", "减糖", "Grab promo bundle" are not.
+ */
+export function isDiscountOnlyLabel(label: string): boolean {
+  const s = label.normalize('NFKC').toLowerCase();
+  const reset = () =>
+    [OFF_WORD, OFF_QUALIFIER, OFF_CJK_WORD, OFF_CJK_QUALIFIER].forEach((r) => (r.lastIndex = 0));
+  reset();
+  const names = OFF_WORD.test(s) || OFF_CJK_WORD.test(s);
+  reset();
+  if (!names) return false;
+  const rest = s
+    .replace(OFF_WORD, ' ')
+    .replace(OFF_QUALIFIER, ' ')
+    .replace(OFF_CJK_WORD, '')
+    .replace(OFF_CJK_QUALIFIER, '')
+    .replace(CJK_NUMERALS, '');
+  return !/\p{L}/u.test(rest);
+}
+
+/**
+ * What a line on the receipt really is, from its label (and sign). A line is
+ * a discount when its amount is negative, or its label is only a discount;
+ * never because a money-off word turns up in an item's name.
+ */
 function chargeKindOf(label: string, amount: number | null): string | null {
   if (isTaxLabel(label)) return 'tax';
   if (SERVICE_LABEL.test(label)) return 'service';
   if (TIP_LABEL.test(label)) return 'tip';
   if (ROUNDING_LABEL.test(label)) return 'rounding';
-  if (DISCOUNT_LABEL.test(label) || (amount != null && amount < 0)) return 'discount';
+  if (isDiscountOnlyLabel(label) || (amount != null && amount < 0)) return 'discount';
   return null;
+}
+
+const MAX_SUSPECTS = 10;
+
+/**
+ * Items the reader filed as discounts. A "discount" whose label isn't only a
+ * discount ("Almond Soymilk w Pearl Cold Less Sugar -3.20") is a suspect.
+ * When the receipt doesn't add up as read, and it adds up exactly with some
+ * of the suspects counted as items instead, those become items again at their
+ * printed price. This works whatever language the receipt is in, because it
+ * relies on the printed numbers, not on the words.
+ */
+export function reclaimMisreadItems(
+  items: Line[],
+  charges: Charge[],
+  totalCents: number | null,
+  subtotalCents: number | null = null,
+): { items: Line[]; charges: Charge[] } {
+  const suspects = charges.filter(
+    (c) => c.kind === 'discount' && (c.amountCents ?? 0) !== 0 && !isDiscountOnlyLabel(c.label),
+  );
+  if (!suspects.length || suspects.length > MAX_SUSPECTS || (totalCents == null && subtotalCents == null)) {
+    return { items, charges };
+  }
+  const itemsSum = items.reduce((n, it) => n + (it.totalCents ?? 0), 0);
+  const chargeSum = (cs: Charge[], withTaxAndService: boolean) =>
+    cs
+      .filter((c) => withTaxAndService || (c.kind !== 'tax' && c.kind !== 'service'))
+      .reduce((n, c) => n + (c.amountCents ?? 0), 0);
+  // With and without tax / service charge, which may already be in the prices.
+  const totalFits = (itemCents: number, cs: Charge[]) =>
+    totalCents != null &&
+    (itemCents + chargeSum(cs, true) === totalCents || itemCents + chargeSum(cs, false) === totalCents);
+  if (totalFits(itemsSum, charges)) return { items, charges };
+
+  const byTotal: Charge[][] = [];
+  const bySubtotal: Charge[][] = [];
+  for (let mask = 1; mask < 1 << suspects.length; mask++) {
+    const moved = suspects.filter((_, i) => mask & (1 << i));
+    const asItems = itemsSum + moved.reduce((n, c) => n + Math.abs(c.amountCents ?? 0), 0);
+    const rest = charges.filter((c) => !moved.includes(c));
+    if (totalFits(asItems, rest)) byTotal.push(moved);
+    else if (subtotalCents != null && asItems === subtotalCents) bySubtotal.push(moved);
+  }
+  // Only act when the numbers point to one answer.
+  const moved =
+    byTotal.length === 1 ? byTotal[0]! : !byTotal.length && bySubtotal.length === 1 ? bySubtotal[0]! : null;
+  if (!moved) return { items, charges };
+  return {
+    items: [
+      ...items,
+      ...moved.map((c) => ({
+        name: c.label,
+        qty: 1,
+        totalCents: Math.abs(c.amountCents ?? 0),
+        unitPriceCents: null,
+      })),
+    ],
+    charges: charges.filter((c) => !moved.includes(c)),
+  };
 }
 
 function asCharge(kind: string, label: string, amountCents: number, ratePercent: number | null): Charge {
@@ -107,9 +292,10 @@ export function normaliseCharges(
   adjustments: Charge[],
   totalCents: number | null,
   includedHint: readonly string[] = [],
+  subtotalCents: number | null = null,
 ): { items: Line[]; adjustments: Charge[]; inclusive: Inclusive[] } {
-  const keptItems: Line[] = [];
-  const charges: Charge[] = [];
+  let keptItems: Line[] = [];
+  let charges: Charge[] = [];
   for (const it of items) {
     const kind = it.totalCents != null && it.totalCents !== 0 ? chargeKindOf(it.name, it.totalCents) : null;
     if (kind && it.totalCents != null) charges.push(asCharge(kind, it.name, it.totalCents, null));
@@ -123,6 +309,7 @@ export function normaliseCharges(
     const kind = a.kind === 'tax' ? 'tax' : (chargeKindOf(a.label, a.amountCents) ?? a.kind);
     charges.push(kind === a.kind ? a : asCharge(kind, a.label, a.amountCents ?? 0, a.ratePercent));
   }
+  ({ items: keptItems, charges } = reclaimMisreadItems(keptItems, charges, totalCents, subtotalCents));
   for (const c of charges) {
     if (c.ratePercent != null || c.kind === 'rounding') continue;
     const m = PERCENT.exec(c.label);
@@ -231,7 +418,8 @@ const PRICE_TAIL =
   /\s+(?:\d{1,3}\s*(?:x|×)?\s*)?@\s*[A-Z]{0,3}\$?\s*\d+(?:[.,]\d{1,2})?\s*(?:ea(?:ch)?)?\.?\s*$/i;
 
 // "Unit Promo", "Item disc", "Promo", "Discount", "Less": a promo printed under
-// one item. A bill-wide discount ("Member 10%", "Discount 10%") prints a rate.
+// one item, when that's all the line says (see isDiscountOnlyLabel). A bill-wide
+// discount ("Member 10%", "Discount 10%") prints a rate.
 const ITEM_PROMO =
   /^\s*(?:(unit|item|line|instant)\s*)?(?:promo(?:tion)?|disc(?:ount)?|offer|mark\s*down|price\s*off|less|savings?)\b/i;
 
@@ -246,9 +434,11 @@ export function foldPromoLines(items: Line[]): void {
     const it = items[i]!;
     const m = ITEM_PROMO.exec(it.name);
     if (!m || it.totalCents == null || it.totalCents === 0) continue;
+    // "Less Sugar", "Promo set B": not a promo line, just a word in an item's name.
+    if (!isDiscountOnlyLabel(it.name)) continue;
     if (!m[1] && /%/.test(it.name)) continue;
     const prev = items[i - 1]!;
-    if (prev.totalCents == null || ITEM_PROMO.test(prev.name)) continue;
+    if (prev.totalCents == null || (ITEM_PROMO.test(prev.name) && isDiscountOnlyLabel(prev.name))) continue;
     const off = Math.abs(it.totalCents);
     if (off > prev.totalCents) continue;
     prev.totalCents -= off;
@@ -372,7 +562,8 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
   const totalCents = m.total != null ? toCents(m.total, cur) : null;
   if (totalCents == null) return { ok: false, error: 'missing_total' };
   const included = Array.isArray(m.included) ? m.included.map((x) => String(x).toLowerCase()) : [];
-  const fixed = normaliseCharges(items, adjustments, totalCents, included);
+  const subtotalCents = m.subtotal != null ? toCents(m.subtotal, cur) : null;
+  const fixed = normaliseCharges(items, adjustments, totalCents, included, subtotalCents);
 
   const candidate = {
     merchant: m.merchant ? String(m.merchant).trim().slice(0, 120) : null,
@@ -383,7 +574,7 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
       delete (it as { promo?: number }).promo;
       return discountCents ? { ...it, discountCents } : it;
     }),
-    subtotalCents: m.subtotal != null ? toCents(m.subtotal, cur) : null,
+    subtotalCents,
     adjustments: fixed.adjustments,
     totalCents,
     printedTotalCents: totalCents,

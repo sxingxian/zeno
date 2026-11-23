@@ -477,3 +477,174 @@ describe('receipt dates', () => {
     expect(usd.ok && usd.receipt.date).toBe('2026-08-11');
   });
 });
+
+describe('item modifiers are not discounts', () => {
+  // Selegie Soyabean, 22 Nov 2026: five items, three printed with "Less Sugar" / "Cold" under them.
+  const selegie = (items: unknown[], adjustments: unknown[] = []) =>
+    parseModelReceipt({
+      merchant: 'Selegie soyabean',
+      date: 'Nov-22-2026',
+      country: 'SG',
+      currency: 'SGD',
+      items,
+      adjustments,
+      subtotal: '14.20',
+      total: '14.20',
+    });
+  const plain = [
+    { name: 'Mango Soya Pudding', qty: 1, total: '2.70' },
+    { name: 'Almond Soya Pudding', qty: 1, total: '2.70' },
+  ];
+  const expectAllItems = (r: ReturnType<typeof parseModelReceipt>) => {
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.items.map((i) => i.totalCents).sort()).toEqual([260, 270, 270, 300, 320]);
+    expect(r.receipt.items.every((i) => !i.discountCents)).toBe(true);
+    expect(r.receipt.adjustments).toEqual([]);
+    expect(checkArithmetic(r.receipt).ok).toBe(true);
+  };
+
+  it('keeps "Less Sugar" items as items at their full price', () => {
+    expectAllItems(
+      selegie([
+        { name: 'Almond Beancurd Less Sugar Cold', qty: 1, total: '2.60' },
+        ...plain,
+        { name: 'Almond Soymilk w Pearl Cold Less Sugar', qty: 1, total: '3.20' },
+        { name: 'Beancurd with Grass Jelly Less Sugar', qty: 1, total: '3.00' },
+      ]),
+    );
+  });
+
+  it('takes items back when the reader filed them as discounts, since only that adds up', () => {
+    expectAllItems(
+      selegie(plain, [
+        { kind: 'discount', label: 'Almond Beancurd Less Sugar Cold', amount: '-2.60' },
+        { kind: 'discount', label: 'Almond Soymilk w Pearl Cold Less Sugar', amount: '3.20' },
+        { kind: 'discount', label: 'Beancurd with Grass Jelly Less Sugar', amount: '-3.00' },
+      ]),
+    );
+  });
+
+  it('takes items back when the reader gave them a minus sign', () => {
+    expectAllItems(
+      selegie([
+        { name: 'Almond Beancurd Less Sugar Cold', qty: 1, total: '-2.60' },
+        ...plain,
+        { name: 'Almond Soymilk w Pearl Cold Less Sugar', qty: 1, total: '3.20-' },
+        { name: 'Beancurd with Grass Jelly Less Sugar', qty: 1, total: '3.00' },
+      ]),
+    );
+  });
+
+  it('keeps modifiers in any language as part of the item', () => {
+    const names = [
+      '奶茶 少糖',
+      '豆浆 减糖',
+      '紅茶 微糖 去冰',
+      'Teh Kurang Manis',
+      'Kopi Siu Dai',
+      'Café moins sucré',
+      'Horchata sin hielo',
+      'Kaffee weniger Zucker',
+      '아메리카노 얼음 적게',
+      'ชาเย็น หวานน้อย',
+      'Trà sữa ít đường',
+      'Iced latte less ice',
+    ];
+    const r = parseModelReceipt({
+      currency: 'SGD',
+      items: names.map((name) => ({ name, qty: 1, total: '1.00' })),
+      total: '12.00',
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.items.map((i) => i.name)).toEqual(names);
+    expect(r.receipt.adjustments).toEqual([]);
+  });
+
+  it('does not fold a priced modifier line into the item above as a promo', () => {
+    const r = parseModelReceipt({
+      currency: 'SGD',
+      items: [
+        { name: 'Bubble tea', qty: 1, total: '4.50' },
+        { name: 'Less sugar', qty: 1, total: '0.20' },
+      ],
+      total: '4.70',
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.items.map((i) => [i.totalCents, i.discountCents ?? 0])).toEqual([
+      [450, 0],
+      [20, 0],
+    ]);
+    expect(r.receipt.adjustments).toEqual([]);
+  });
+
+  it('still reads a line that is only a discount as a discount', () => {
+    const r = parseModelReceipt({
+      currency: 'SGD',
+      items: [
+        { name: 'Laksa', qty: 1, total: '18.00' },
+        { name: 'Less', qty: 1, total: '1.80' },
+      ],
+      total: '16.20',
+    });
+    if (!r.ok) throw new Error(r.error);
+    // A bare "Less" right under an item is that item's promo.
+    expect(r.receipt.items.map((i) => [i.name, i.totalCents, i.discountCents])).toEqual([
+      ['Laksa', 1620, 180],
+    ]);
+    expect(r.receipt.adjustments).toEqual([]);
+  });
+
+  it('leaves a real discount alone when the receipt adds up with it', () => {
+    const r = parseModelReceipt({
+      currency: 'SGD',
+      items: [{ name: 'Laksa', qty: 1, total: '18.00' }],
+      adjustments: [{ kind: 'discount', label: 'Grab promo Nov', amount: '-1.80' }],
+      total: '16.20',
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.items).toHaveLength(1);
+    expect(r.receipt.adjustments[0]).toMatchObject({ kind: 'discount', amountCents: -180 });
+  });
+
+  it('tells a discount-only label from a word in an item name, in many languages', async () => {
+    const { isDiscountOnlyLabel } = await import('./parse');
+    for (const label of [
+      'Discount',
+      'Member discount 10%',
+      'Less',
+      'LESS: Voucher',
+      'Disc -0.50',
+      'Unit Promo',
+      'Staff 10% off',
+      '会员折扣',
+      '九折',
+      '優惠',
+      '割引',
+      '할인',
+      '회원 할인',
+      'Diskon 10%',
+      'Potongan Ahli',
+      'Descuento',
+      'Remise 10%',
+      'Rabatt',
+      'Giảm giá',
+      'ส่วนลด',
+    ]) {
+      expect(isDiscountOnlyLabel(label), label).toBe(true);
+    }
+    for (const label of [
+      'Less Sugar',
+      'Almond Beancurd Less Sugar Cold',
+      '减糖',
+      '少糖',
+      'Disco fries',
+      'Promo set B',
+      'Kopi Siu Dai',
+      'Coffee',
+      'Office lunch',
+      'Member',
+    ]) {
+      expect(isDiscountOnlyLabel(label), label).toBe(false);
+    }
+  });
+});

@@ -86,7 +86,16 @@ const RULES = `Rules:
 - A promo or discount printed under one item ("Unit Promo 1.60-", "Disc -0.50", "Promo 1.00-") belongs to that
   item: keep the item's total as printed and give the amount off as the item's promo, without a minus. Never
   list it as an item or an adjustment of its own.
-- Amounts are decimal strings as printed, e.g. "13.50". Never calculate or round.
+- Lines under an item that say how it is made or served (sweetness, ice, hot or cold, size, spice, add-ons), in
+  any language, e.g. "Less Sugar", "Cold", "No Ice", "Siu Dai", "少糖", "走冰", "甜度微糖", "Kurang Manis", "Sin hielo",
+  "Moins sucré", "얼음 적게", are part of that item: add them to its name. They are never an item, discount or
+  adjustment of their own. Words like "less", "no", "without", "少", "减", "走", "kurang" there describe the item,
+  not money off: the item keeps its full printed price.
+- A price may print a line below or above its item's name, beside a modifier line or the next item's name. Match
+  each item to its own price: every item gets one price, and the prices add up to the printed subtotal. If the
+  receipt prints an item count ("Item Qty: 5"), list that many by quantity.
+- Something is a discount only when the receipt shows money taken off: a minus sign, or a line that is just a
+  discount word and an amount ("Discount", "Promo", "Voucher", "Less 2.00", "折扣", "優惠", "割引", "할인", "Diskon").
 - Put discounts on the whole bill, service charge (e.g. "SVC CHG", "S/C"), tax, tips and rounding lines in the adjustments, never
   in the items. Discounts have a negative amount. Kinds: discount, service, tax, rounding or other (use other
   for a tip, with "Tip" in its label). Give the percentage when the line prints one (e.g. "SVC CHG 10%" → 10).
@@ -115,7 +124,7 @@ Answer with ONE line of minified JSON (no spaces, no line breaks) and nothing el
 {"m":merchant,"d":"date as printed","t":"HH:MM","k":"SG","c":"SGD","i":[[name,qty,"total","promo"]],"s":"subtotal","a":[[kind,label,"amount",percent]],"x":[included],"T":"total"}
 "promo" is the amount off printed under that item, or null when there is none.
 "x" lists what the prices already include ("tax", "service"), or is [] when the receipt doesn't say.
-Example: {"m":"Kopi Corner","d":"21/10/2026","t":"13:05","k":"SG","c":"SGD","i":[["Kopi C",2,"3.40",null],["Kaya toast",1,"2.80",null]],"s":"6.20","a":[["discount","Member 5%","-0.31",5],["service","SVC CHG 10%","0.59",10],["tax","GST 9%","0.58",9]],"x":[],"T":"7.06"}
+Example: {"m":"Kopi Corner","d":"21/10/2026","t":"13:05","k":"SG","c":"SGD","i":[["Kopi C Siu Dai",2,"3.40",null],["Kaya toast",1,"2.80",null]],"s":"6.20","a":[["discount","Member 5%","-0.31",5],["service","SVC CHG 10%","0.59",10],["tax","GST 9%","0.58",9]],"x":[],"T":"7.06"}
 Example with prices that include GST: {"m":"Toast Box","d":"22-10-26","t":"08:10","k":"SG","c":"SGD","i":[["Kopi",1,"1.90",null]],"s":null,"a":[["tax","GST 9% incl.","0.16",9]],"x":["tax"],"T":"1.90"}
 Example with item promos: {"m":"7-Eleven","d":"26 Oct 2026","t":"10:55","k":"SG","c":"SGD","i":[["Iced coffee can",1,"2.60","1.60"],["Sour candy",1,"1.30","0.30"]],"s":null,"a":[["tax","GST AMT","0.16",null]],"x":["tax"],"T":"2.00"}`;
 

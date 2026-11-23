@@ -115,7 +115,11 @@ export const RECEIPT_JSON_SCHEMA = {
         type: 'object',
         additionalProperties: false,
         properties: {
-          name: { type: 'string' },
+          name: {
+            type: 'string',
+            description:
+              'item name with the lines under it that say how it is made, in any language (e.g. "Teh Less Sugar Cold", "奶茶 少糖"); these never make it a discount',
+          },
           qty: { type: 'integer' },
           total: { type: 'string', description: 'line total as printed, e.g. "13.50"' },
           unitPrice: { type: ['string', 'null'] },
