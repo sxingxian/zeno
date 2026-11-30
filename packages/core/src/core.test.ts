@@ -648,3 +648,166 @@ describe('item modifiers are not discounts', () => {
     }
   });
 });
+
+describe('Popular Book Company, 30 Nov 2026', () => {
+  const now = Date.UTC(2026, 10, 30, 11, 21); // 7:21 pm in Singapore
+  const read = (adjustments: unknown[], date = '30/11/26') =>
+    parseModelReceipt(
+      {
+        merchant: 'Popular Book Company Pte Ltd',
+        date,
+        country: 'SG',
+        currency: 'SGD',
+        items: [
+          { name: 'PVC ROLL 35.5CMX10M', qty: 1, total: '8.00', promo: '0.80' },
+          { name: 'SCISSORS W/LOCK S321', qty: 1, total: '7.90', promo: '1.98' },
+        ],
+        adjustments: [{ kind: 'tax', label: 'GST 9%', amount: '1.08', ratePercent: 9 }, ...adjustments],
+        total: '13.12',
+      },
+      { now },
+    );
+
+  it('drops item promos read a second time as bill discounts, and sees the GST is in the prices', () => {
+    const r = read([
+      { kind: 'discount', label: 'Members Discount', amount: '-0.80' },
+      { kind: 'discount', label: '25% OFF', amount: '-3.28', ratePercent: 25 },
+    ]);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.items.map((i) => [i.totalCents, i.discountCents])).toEqual([
+      [720, 80],
+      [592, 198],
+    ]);
+    expect(r.receipt.adjustments.map((a) => a.kind)).toEqual(['tax']);
+    expect(r.receipt.inclusive).toEqual(['tax']);
+    expect(checkArithmetic(r.receipt).ok).toBe(true);
+  });
+
+  it('drops "Total Savings" and the card payment', () => {
+    const r = read([
+      { kind: 'discount', label: 'Total Savings', amount: '-2.78' },
+      { kind: 'discount', label: 'Non-DBS/POSB Credit', amount: '-13.12' },
+    ]);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.adjustments.map((a) => a.kind)).toEqual(['tax']);
+    expect(checkArithmetic(r.receipt).ok).toBe(true);
+  });
+
+  it('fixes a year read as after the scan (30/11/26 seen as 30/11/28)', () => {
+    const r = read([], '30/11/28');
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.date).toBe('2026-11-30');
+  });
+});
+
+describe('Haidilao Bugis+, 29 Nov 2026', () => {
+  // 21 lines adding up to 198.10; 8折 on some dishes; 10% service and 9% GST on the discounted bill.
+  const prices = [
+    '32.00',
+    '2.00',
+    '5.00',
+    '5.50',
+    '4.00',
+    '4.00',
+    '6.00',
+    '2.80',
+    '4.00',
+    '7.00',
+    '4.00',
+    '14.00',
+    '22.00',
+    '22.00',
+    '14.00',
+    '1.00',
+    '28.80',
+    '12.00',
+    '0.00',
+    '0.00',
+    '8.00',
+  ];
+  const read = (adjustments: unknown[], ps = prices) =>
+    parseModelReceipt(
+      {
+        merchant: 'Singapore Haidilao Dining Pte Ltd',
+        date: '2026-11-29',
+        country: 'SG',
+        currency: 'SGD',
+        items: ps.map((total, i) => ({ name: `(${i + 1})【折】[B]菜${i + 1}(半)`, qty: 1, total })),
+        subtotal: '198.10',
+        adjustments: [
+          { kind: 'service', label: '服务费(10%)', amount: '19.81', ratePercent: 10 },
+          { kind: 'tax', label: '税金(9%)', amount: '17.37', ratePercent: 9 },
+          ...adjustments,
+        ],
+        total: '210.42',
+      },
+      { now: Date.UTC(2026, 10, 29, 10) },
+    );
+  const discount = (r: ReturnType<typeof parseModelReceipt>) => {
+    if (!r.ok) throw new Error(r.error);
+    return r.receipt.adjustments.filter((a) => a.kind === 'discount');
+  };
+
+  it('reads "8折" as a rate, not S$8, and finds the S$22.60 off that the total proves', () => {
+    const r = read([{ kind: 'discount', label: '折扣', amount: '8折' }]);
+    expect(discount(r)).toMatchObject([{ amountCents: -2260, ratePercent: null }]);
+    if (!r.ok) return;
+    expect(r.receipt.adjustments.find((a) => a.kind === 'service')!.amountCents).toBe(1755);
+    expect(r.receipt.adjustments.find((a) => a.kind === 'tax')!.amountCents).toBe(1737);
+    expect(checkArithmetic(r.receipt).ok).toBe(true);
+  });
+
+  it('also when the reader gave 8折 as S$8.00', () => {
+    expect(discount(read([{ kind: 'discount', label: '折扣 8折', amount: '-8.00' }]))).toMatchObject([
+      { amountCents: -2260 },
+    ]);
+  });
+
+  it('uses the printed saving (优惠金额 24.86, service charge included) and drops the rate line', () => {
+    const r = read([
+      { kind: 'discount', label: '折扣 8折', amount: '8' },
+      { kind: 'discount', label: '优惠金额', amount: '-24.86' },
+    ]);
+    expect(discount(r)).toMatchObject([{ label: '优惠金额', amountCents: -2260 }]);
+  });
+
+  it('still gets the discount right when item prices were misread, and flags the items', () => {
+    const shifted = [...prices];
+    shifted.splice(2, 3, '2.00', '5.00', '5.50'); // one line off: items add up to 196.10
+    const r = read([{ kind: 'discount', label: '折扣', amount: '8折' }], shifted);
+    expect(discount(r)).toMatchObject([{ amountCents: -2260 }]);
+    if (!r.ok) return;
+    expect(checkArithmetic(r.receipt).issues.map((i) => i.code)).toEqual(['items_vs_subtotal']);
+  });
+
+  it('takes line numbers and 【惠】【折】[B] tags off the names', () => {
+    const r = read([]);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.receipt.items[0]!.name).toBe('菜1(半)');
+  });
+
+  it('leaves an unexplained discount alone', () => {
+    const r = read([{ kind: 'discount', label: 'Voucher', amount: '-5.00' }]);
+    expect(discount(r)).toMatchObject([{ amountCents: -500 }]);
+  });
+});
+
+describe('discount notation and names', () => {
+  it('reads 折 as the share paid', async () => {
+    const { zheOffPercent } = await import('./parse');
+    expect(zheOffPercent('8折')).toBe(20);
+    expect(zheOffPercent('折扣: 85折')).toBe(15);
+    expect(zheOffPercent('8.5折')).toBe(15);
+    expect(zheOffPercent('九折')).toBe(10);
+    expect(zheOffPercent('八五折')).toBe(15);
+    expect(zheOffPercent('折扣')).toBeNull();
+    expect(zheOffPercent('Discount 10%')).toBeNull();
+  });
+
+  it('keeps sizes and plain names as they are', async () => {
+    const { tidyNames } = await import('./parse');
+    const items = [{ name: '[L] Latte' }, { name: '(2) Eggs' }, { name: '【惠】[B]藕片(半)' }];
+    tidyNames(items);
+    expect(items.map((i) => i.name)).toEqual(['[L] Latte', '(2) Eggs', '藕片(半)']);
+  });
+});

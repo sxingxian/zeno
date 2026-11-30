@@ -81,19 +81,29 @@ function toBase64(bytes: Uint8Array): string {
 
 const RULES = `Rules:
 - Copy every purchased line: name, quantity and the line total exactly as printed. Do not invent lines.
+- Copy each name character by character in its own script (Chinese, Japanese, Thai…): never swap in a similar-looking
+  character or a different dish. Leave out line numbers like "(3)". A name may wrap onto the next line; the price on
+  that line is still its price, and each numbered line has exactly one price.
 - A line like "2 @ $8.00", "@ 8.00" or "2 x 8.00" under an item is that item's quantity and price each, not
   an item: give the item that quantity and its line total, and don't list the "@" line on its own.
 - A promo or discount printed under one item ("Unit Promo 1.60-", "Disc -0.50", "Promo 1.00-") belongs to that
   item: keep the item's total as printed and give the amount off as the item's promo, without a minus. Never
   list it as an item or an adjustment of its own.
-- Lines under an item that say how it is made or served (sweetness, ice, hot or cold, size, spice, add-ons), in
-  any language, e.g. "Less Sugar", "Cold", "No Ice", "Siu Dai", "少糖", "走冰", "甜度微糖", "Kurang Manis", "Sin hielo",
+- Lines under an item that say how it is made or served (sweetness, ice, hot or cold, size, spice, add-ons) or what
+  it includes (e.g. the soups of a hotpot base), in any language, e.g. "Less Sugar", "Cold", "No Ice", "Siu Dai", "少糖", "走冰", "甜度微糖", "Kurang Manis", "Sin hielo",
   "Moins sucré", "얼음 적게", are part of that item: add them to its name. They are never an item, discount or
   adjustment of their own. Words like "less", "no", "without", "少", "减", "走", "kurang" there describe the item,
   not money off: the item keeps its full printed price.
 - A price may print a line below or above its item's name, beside a modifier line or the next item's name. Match
   each item to its own price: every item gets one price, and the prices add up to the printed subtotal. If the
   receipt prints an item count ("Item Qty: 5"), list that many by quantity.
+- An item's promo is listed once, with the item: never repeat it in the adjustments. "Total Savings", "You saved",
+  "共节省" only add up promos already listed, and payment lines (card, cash, NETS, PayNow, "Non-DBS/POSB Credit",
+  信用卡, change) say how the bill was paid: leave both out.
+- Chinese discounts give the share paid: "8折" / "八折" is 20% off, "85折" 15% off. That is a rate, never an amount:
+  give the discount the money amount the receipt prints for the saving ("优惠金额 24.86", "Discount amount") and the
+  rate as its percent (20). In Japanese "2割引" is 20% off.
+- Amounts are decimal strings as printed, e.g. "13.50". Never calculate or round.
 - Something is a discount only when the receipt shows money taken off: a minus sign, or a line that is just a
   discount word and an amount ("Discount", "Promo", "Voucher", "Less 2.00", "折扣", "優惠", "割引", "할인", "Diskon").
 - Put discounts on the whole bill, service charge (e.g. "SVC CHG", "S/C"), tax, tips and rounding lines in the adjustments, never
@@ -106,8 +116,8 @@ const RULES = `Rules:
   what is included: tax, service, or both.
 - The subtotal is the printed subtotal before adjustments, or null if none is printed.
 - The total is the final amount paid.
-- The date exactly as printed (e.g. "08/11/2026", "8 Nov 26", "2026-11-08"): never reorder or convert it. Times as
-  HH:MM (24-hour). Use null when unreadable.
+- The date exactly as printed (e.g. "08/11/2026", "8 Nov 26", "2026-11-08"): never reorder or convert it. If it prints
+  more than once, use the one with a four-digit year. Times as HH:MM (24-hour). Use null when unreadable.
 - Country is the shop's country as a two-letter ISO code (SG, MY, US…), from its address, phone number, tax name or
   currency; null when the receipt doesn't show it.
 - Currency is the ISO code; use SGD when no currency is printed.

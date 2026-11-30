@@ -58,7 +58,14 @@ type Line = {
   /** Promo already taken out of totalCents. */
   discountCents?: number;
 };
-type Charge = { kind: string; label: string; ratePercent: number | null; amountCents: number | null };
+type Charge = {
+  kind: string;
+  label: string;
+  ratePercent: number | null;
+  amountCents: number | null;
+  /** Internal: most off this discount can be, from a printed "8折" (20%). Never output. */
+  zheOff?: number;
+};
 export type Inclusive = 'service' | 'tax';
 
 /** Service charge lines, however printed: "SVC CHG", "S/C 10%", "Service charge", "10% Svc". */
@@ -204,6 +211,23 @@ function chargeKindOf(label: string, amount: number | null): string | null {
 
 const MAX_SUSPECTS = 10;
 
+const sumItems = (items: Line[]) => items.reduce((n, it) => n + (it.totalCents ?? 0), 0);
+const sumCharges = (cs: Charge[], withTaxAndService: boolean) =>
+  cs
+    .filter((c) => withTaxAndService || (c.kind !== 'tax' && c.kind !== 'service'))
+    .reduce((n, c) => n + (c.amountCents ?? 0), 0);
+/** Items plus charges come to the printed total: with tax and service charge, or without (already in the prices). */
+function fitsTotal(itemCents: number, cs: Charge[], totalCents: number | null): boolean {
+  return (
+    totalCents != null &&
+    (itemCents + sumCharges(cs, true) === totalCents || itemCents + sumCharges(cs, false) === totalCents)
+  );
+}
+/** Every way to pick one or more of `xs` (a few at most), smallest first. */
+function* subsets<T>(xs: T[]): Generator<T[]> {
+  for (let mask = 1; mask < 1 << xs.length; mask++) yield xs.filter((_, i) => mask & (1 << i));
+}
+
 /**
  * Items the reader filed as discounts. A "discount" whose label isn't only a
  * discount ("Almond Soymilk w Pearl Cold Less Sugar -3.20") is a suspect.
@@ -224,24 +248,15 @@ export function reclaimMisreadItems(
   if (!suspects.length || suspects.length > MAX_SUSPECTS || (totalCents == null && subtotalCents == null)) {
     return { items, charges };
   }
-  const itemsSum = items.reduce((n, it) => n + (it.totalCents ?? 0), 0);
-  const chargeSum = (cs: Charge[], withTaxAndService: boolean) =>
-    cs
-      .filter((c) => withTaxAndService || (c.kind !== 'tax' && c.kind !== 'service'))
-      .reduce((n, c) => n + (c.amountCents ?? 0), 0);
-  // With and without tax / service charge, which may already be in the prices.
-  const totalFits = (itemCents: number, cs: Charge[]) =>
-    totalCents != null &&
-    (itemCents + chargeSum(cs, true) === totalCents || itemCents + chargeSum(cs, false) === totalCents);
-  if (totalFits(itemsSum, charges)) return { items, charges };
+  const itemsSum = sumItems(items);
+  if (fitsTotal(itemsSum, charges, totalCents)) return { items, charges };
 
   const byTotal: Charge[][] = [];
   const bySubtotal: Charge[][] = [];
-  for (let mask = 1; mask < 1 << suspects.length; mask++) {
-    const moved = suspects.filter((_, i) => mask & (1 << i));
+  for (const moved of subsets(suspects)) {
     const asItems = itemsSum + moved.reduce((n, c) => n + Math.abs(c.amountCents ?? 0), 0);
     const rest = charges.filter((c) => !moved.includes(c));
-    if (totalFits(asItems, rest)) byTotal.push(moved);
+    if (fitsTotal(asItems, rest, totalCents)) byTotal.push(moved);
     else if (subtotalCents != null && asItems === subtotalCents) bySubtotal.push(moved);
   }
   // Only act when the numbers point to one answer.
@@ -309,9 +324,11 @@ export function normaliseCharges(
     const kind = a.kind === 'tax' ? 'tax' : (chargeKindOf(a.label, a.amountCents) ?? a.kind);
     charges.push(kind === a.kind ? a : asCharge(kind, a.label, a.amountCents ?? 0, a.ratePercent));
   }
+  charges = readZheDiscounts(charges);
   ({ items: keptItems, charges } = reclaimMisreadItems(keptItems, charges, totalCents, subtotalCents));
+  charges = dropPhantomDiscounts(keptItems, charges, totalCents);
   for (const c of charges) {
-    if (c.ratePercent != null || c.kind === 'rounding') continue;
+    if (c.ratePercent != null || c.kind === 'rounding' || c.zheOff != null) continue;
     const m = PERCENT.exec(c.label);
     if (m) c.ratePercent = Number(m[1]);
   }
@@ -321,6 +338,9 @@ export function normaliseCharges(
   const inclusive = new Set<Inclusive>(
     includedHint.filter((k): k is Inclusive => k === 'tax' || k === 'service'),
   );
+  solveDiscount(keptItems, charges, totalCents, subtotalCents, inclusive);
+  // A "8折" line nothing could put a figure on stays, at 0, for the person to fill in.
+  charges = charges.map(({ zheOff: _zhe, ...c }) => ({ ...c, amountCents: c.amountCents ?? 0 }));
   const amount = (xs: { totalCents?: number | null; amountCents?: number | null }[]) =>
     xs.reduce((n, x) => n + (x.totalCents ?? x.amountCents ?? 0), 0);
   const added = (c: Charge) => !((c.kind === 'tax' || c.kind === 'service') && inclusive.has(c.kind));
@@ -334,6 +354,182 @@ export function normaliseCharges(
     if ((INCLUDED.test(c.label) && !fitsWith) || (fitsWithout && !fitsWith)) inclusive.add(kind);
   }
   return { items: keptItems, adjustments: charges, inclusive: [...inclusive] };
+}
+
+/** Lines that only sum up what was saved: "Total Savings 2.78", "You saved", "共节省". */
+const SAVINGS_SUMMARY = /total\s*savings?|you\s*saved|savings\s*today|节省|節省|共省|已省|お得額|절약/i;
+/** How the bill was paid: never a discount. */
+const PAYMENT_LABEL =
+  /credit|debit|card|visa|master|amex|unionpay|nets|paynow|paylah|grabpay|apple\s*pay|google\s*pay|cash|change|tender|payment|paid|信用卡|银行卡|現金|现金|支付|付款|找零|クレジット|카드|현금/i;
+
+/**
+ * Discounts the receipt's total says aren't there: an item's promo read a
+ * second time as a bill-wide discount, a "Total Savings" line, or the payment
+ * ("Non-DBS/POSB Credit -13.12"). Only these, or any discount when items
+ * already carry their promos, can go, and only when the bill adds up exactly
+ * without them, in one way only.
+ */
+export function dropPhantomDiscounts(items: Line[], charges: Charge[], totalCents: number | null): Charge[] {
+  if (totalCents == null) return charges;
+  const discounts = charges.filter((c) => c.kind === 'discount' && (c.amountCents ?? 0) !== 0);
+  if (!discounts.length || discounts.length > MAX_SUSPECTS) return charges;
+  const itemsSum = sumItems(items);
+  if (fitsTotal(itemsSum, charges, totalCents)) return charges;
+  const promos = items.map((it) => it.discountCents ?? 0).filter((x) => x > 0);
+  const promoSum = promos.reduce((n, x) => n + x, 0);
+  const candidates = discounts.filter((c) => {
+    const off = Math.abs(c.amountCents ?? 0);
+    return (
+      promos.length > 0 ||
+      promos.includes(off) ||
+      (promoSum > 0 && off === promoSum) ||
+      off === totalCents ||
+      SAVINGS_SUMMARY.test(c.label) ||
+      PAYMENT_LABEL.test(c.label)
+    );
+  });
+  if (!candidates.length || candidates.length > MAX_SUSPECTS) return charges;
+  const fits = [...subsets(candidates)].filter((drop) =>
+    fitsTotal(
+      itemsSum,
+      charges.filter((c) => !drop.includes(c)),
+      totalCents,
+    ),
+  );
+  return fits.length === 1 ? charges.filter((c) => !fits[0]!.includes(c)) : charges;
+}
+
+const CN_DIGIT: Record<string, number> = {
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+};
+
+/**
+ * Chinese discount notation gives the share PAID, in tenths: "8折" is 80% paid,
+ * so 20% off; "85折" / "8.5折" / "八五折" is 15% off; "九折" 10% off. Returns
+ * the percent off, or null when the label has none.
+ */
+export function zheOffPercent(label: string): number | null {
+  const s = label.normalize('NFKC');
+  let paid: number | null = null;
+  const digits = /(\d{1,2}(?:\.\d)?)\s*折/.exec(s);
+  if (digits) {
+    const v = Number(digits[1]);
+    paid = digits[1]!.includes('.') || v < 10 ? v : v / 10;
+  } else {
+    const cn = /([一二两三四五六七八九])([一二三四五六七八九])?\s*折/.exec(s);
+    if (cn) paid = CN_DIGIT[cn[1]!]! + (cn[2] ? CN_DIGIT[cn[2]]! / 10 : 0);
+  }
+  if (paid == null || paid <= 0 || paid >= 10) return null;
+  return Math.round((100 - paid * 10) * 100) / 100;
+}
+
+/**
+ * "8折" read as an amount (S$8.00) is a rate, not money. Such a line keeps the
+ * rate as an upper bound and loses the amount; when the receipt also prints
+ * the saving ("优惠金额 24.86"), that line is the discount and the rate line goes.
+ */
+export function readZheDiscounts(charges: Charge[]): Charge[] {
+  const zhe: Charge[] = [];
+  for (const c of charges) {
+    if (c.kind !== 'discount') continue;
+    const off = zheOffPercent(c.label);
+    if (off == null) continue;
+    const paid = (100 - off) / 10;
+    const amt = c.amountCents == null ? null : Math.abs(c.amountCents);
+    // The amount is the 折 number itself ("8", "85", "8.5"), or missing.
+    if (amt == null || amt === Math.round(paid * 100) || amt === Math.round(paid * 1000)) {
+      c.amountCents = null;
+      c.ratePercent = null;
+    }
+    c.zheOff = off;
+    if (c.amountCents == null) zhe.push(c);
+  }
+  if (!zhe.length) return charges;
+  const priced = charges.filter((c) => c.kind === 'discount' && c.amountCents != null && !zhe.includes(c));
+  if (priced.length === 1) {
+    priced[0]!.zheOff ??= zhe[0]!.zheOff;
+    return charges.filter((c) => !zhe.includes(c));
+  }
+  return charges;
+}
+
+/**
+ * One discount whose printed amount doesn't fit (or isn't money, like "8折"):
+ * work out the amount that makes the printed total come out exactly, using
+ * the printed subtotal and the service charge and tax rates in the order the
+ * app applies them. Taken only when the receipt backs it up: the amount it
+ * printed is that discount with service charge (and tax) on it — Haidilao's
+ * "优惠金额 24.86" is S$22.60 off plus 10% service — or it's within the
+ * printed rate ("8折" is at most 20% off). Service charge and tax then follow
+ * their rates on the discounted bill.
+ */
+export function solveDiscount(
+  items: Line[],
+  charges: Charge[],
+  totalCents: number | null,
+  subtotalCents: number | null,
+  inclusive: ReadonlySet<Inclusive>,
+): void {
+  if (totalCents == null) return;
+  const discounts = charges.filter((c) => c.kind === 'discount');
+  if (discounts.length !== 1) return;
+  const d = discounts[0]!;
+  const base = subtotalCents ?? sumItems(items);
+  const rated = (k: Inclusive) =>
+    charges.find((c) => c.kind === k && c.ratePercent != null && c.ratePercent > 0 && !inclusive.has(k));
+  const svc = rated('service');
+  const tax = rated('tax');
+  const s = svc?.ratePercent ?? 0;
+  const t = tax?.ratePercent ?? 0;
+  const fixed = charges
+    .filter((c) => c !== d && c !== svc && c !== tax)
+    .filter((c) => !((c.kind === 'tax' || c.kind === 'service') && inclusive.has(c.kind)))
+    .reduce((n, c) => n + (c.amountCents ?? 0), 0);
+  const outcome = (off: number) => {
+    const after = base - off;
+    const sv = svc ? Math.round((after * s) / 100) : 0;
+    const tx = tax ? Math.round(((after + sv) * t) / 100) : 0;
+    return { total: after + sv + tx + fixed, sv, tx };
+  };
+  const printed = d.amountCents == null ? null : Math.abs(d.amountCents);
+  const asRead = d.ratePercent != null ? Math.round((base * d.ratePercent) / 100) : printed;
+  if (asRead != null && outcome(asRead).total === totalCents) return;
+
+  const k1 = 1 + s / 100;
+  const k2 = k1 * (1 + t / 100);
+  const guess = Math.round(base - (totalCents - fixed) / k2);
+  let off: number | null = null;
+  for (let delta = 0; delta <= 3 && off == null; delta++) {
+    for (const x of [guess - delta, guess + delta]) {
+      if (x > 0 && x < base && outcome(x).total === totalCents) {
+        off = x;
+        break;
+      }
+    }
+  }
+  if (off == null) return;
+  const x = off;
+  const within = (rate: number | null | undefined) =>
+    rate != null && x <= Math.round((base * rate) / 100) + 1;
+  const backedUp =
+    within(d.zheOff) ||
+    within(d.ratePercent) ||
+    (printed != null && printed > 0 && [x, x * k1, x * k2].some((v) => Math.abs(v - printed) <= 1.5));
+  if (!backedUp) return;
+  const o = outcome(x);
+  d.amountCents = -x;
+  d.ratePercent = null;
+  if (svc) svc.amountCents = o.sv;
+  if (tax) tax.amountCents = o.tx;
 }
 
 /** Countries that write the month before the day (8/11/2026 is 11 August). */
@@ -398,6 +594,51 @@ export function normaliseDate(d: string | null | undefined, order: DateOrder = '
     return order === 'mdy' ? ymd(c, a, b) : ymd(c, b, a);
   }
   return null;
+}
+
+/**
+ * A receipt can't be dated after it was scanned: "30/11/26" read as "30/11/28"
+ * is a misread year. Such a date takes the same day this year (or last year);
+ * failing that it's left blank for the person to pick. A day and a half of
+ * leeway covers time zones.
+ */
+export function notInFuture(date: string | null, now: number): string | null {
+  if (!date) return null;
+  const limit = new Date(now + 36 * 3600_000).toISOString().slice(0, 10);
+  if (date <= limit) return date;
+  const [, mm, dd] = date.split('-');
+  const year = new Date(now).getUTCFullYear();
+  for (const y of [year, year - 1]) {
+    const alt = ymd(y, Number(mm), Number(dd));
+    if (alt && alt <= limit) return alt;
+  }
+  return null;
+}
+
+// "(12) ..." line numbers, and short tags in front of a name: 【惠】【折】[B].
+const LINE_NO = /^\s*[(（]\s*\d{1,3}\s*[)）]\s*/;
+const NAME_TAG = /^\s*(?:【[^】]{1,3}】|\[[^\]]{1,3}\]|［[^］]{1,3}］)\s*/u;
+const CJK_TAG = /^\s*(?:【|\[[\u3040-\u9FFF\uAC00-\uD7AF]|\uFF3B)/u;
+
+/**
+ * Line numbers ("(3)") come off names when most items have them, and a run of
+ * short tags in front of a name ("【惠】[B]藕片(半)" → "藕片(半)") comes off when
+ * one of them is a CJK tag. "[L] Latte" keeps its size.
+ */
+export function tidyNames(items: { name: string }[]): void {
+  const numbered =
+    items.length >= 3 && items.filter((it) => LINE_NO.test(it.name)).length >= Math.ceil(items.length / 2);
+  for (const it of items) {
+    let n = numbered ? it.name.replace(LINE_NO, '') : it.name;
+    if (CJK_TAG.test(n)) {
+      let prev: string;
+      do {
+        prev = n;
+        n = n.replace(NAME_TAG, '');
+      } while (n !== prev);
+    }
+    if (n.trim()) it.name = n.trim();
+  }
 }
 
 function normaliseTime(t: string | null | undefined): string | null {
@@ -510,7 +751,12 @@ export function foldPriceLines(items: Line[], cur: string): void {
  * Turn the model's loosely typed JSON into a validated ParsedReceipt.
  * Anything malformed is dropped or rejected; nothing from the model is trusted.
  */
-export function parseModelReceipt(raw: unknown): ParseOutcome {
+export interface ParseOptions {
+  /** When the receipt was scanned (ms); a printed date after it is a misread year. */
+  now?: number;
+}
+
+export function parseModelReceipt(raw: unknown, opts: ParseOptions = {}): ParseOutcome {
   if (!raw || typeof raw !== 'object') return { ok: false, error: 'not_an_object' };
   const m = raw as ModelReceipt;
   const currency = (m.currency ?? 'SGD').toString().trim().toUpperCase().slice(0, 3) || 'SGD';
@@ -530,6 +776,7 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
       };
     })
     .filter((it) => it.name.length > 0 && it.totalCents != null);
+  tidyNames(items);
   foldPriceLines(items, cur);
   // The item's printed price, then its promo underneath: the item costs the difference.
   for (const it of items) {
@@ -545,18 +792,24 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
       const kind = KINDS.has(String(a?.kind)) ? String(a?.kind) : 'other';
       let amountCents = a?.amount != null ? toCents(a.amount, cur) : null;
       if (amountCents != null && kind === 'discount' && amountCents > 0) amountCents = -amountCents;
+      let label =
+        String(a?.label ?? kind)
+          .trim()
+          .slice(0, 60) || kind;
+      // "折扣: 8折": the rate came through as the amount. Keep it with the label.
+      const zhe = amountCents == null && a?.amount != null && /折/.test(String(a.amount));
+      if (zhe && !zheOffPercent(label)) label = `${label} ${String(a.amount).trim()}`.slice(0, 60);
       return {
-        kind,
-        label:
-          String(a?.label ?? kind)
-            .trim()
-            .slice(0, 60) || kind,
+        zhe: zhe || zheOffPercent(label) != null,
+        kind: zhe || zheOffPercent(label) != null ? 'discount' : kind,
+        label,
         ratePercent:
           typeof a?.ratePercent === 'number' && Number.isFinite(a.ratePercent) ? a.ratePercent : null,
         amountCents,
       };
     })
-    .filter((a) => a.amountCents != null && a.amountCents !== 0);
+    .filter((a) => a.zhe || (a.amountCents != null && a.amountCents !== 0))
+    .map(({ zhe: _zhe, ...a }) => a);
   const adjustments = returnItemPromos(items, read);
 
   const totalCents = m.total != null ? toCents(m.total, cur) : null;
@@ -567,7 +820,10 @@ export function parseModelReceipt(raw: unknown): ParseOutcome {
 
   const candidate = {
     merchant: m.merchant ? String(m.merchant).trim().slice(0, 120) : null,
-    date: normaliseDate(m.date ?? null, dateOrder(m.country ? String(m.country) : null, cur)),
+    date: notInFuture(
+      normaliseDate(m.date ?? null, dateOrder(m.country ? String(m.country) : null, cur)),
+      opts.now ?? Date.now(),
+    ),
     time: normaliseTime(m.time ?? null),
     currency: cur,
     items: fixed.items.map(({ discountCents, ...it }) => {
