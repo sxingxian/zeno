@@ -133,7 +133,7 @@ interface Answer {
 }
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const titleOf = (s: Share) =>
-  `${s.merchant ?? 'Bill'}, ${Number(s.bill_date.slice(8, 10))} ${MONTHS[Number(s.bill_date.slice(5, 7)) - 1]}`;
+  `${s.merchant ?? 'Bill'}, ${Number(s.bill_date.slice(8, 10))} ${MONTHS[Number(s.bill_date.slice(5, 7)) - 1]}${s.bill_date.slice(0, 4) === String(new Date().getUTCFullYear()) ? '' : ` ${s.bill_date.slice(0, 4)}`}`;
 const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 const listed = (parts: string[]) =>
   parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');

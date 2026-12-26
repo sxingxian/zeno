@@ -120,6 +120,8 @@ describe('Superior Niko: linking', () => {
 });
 
 describe('Superior Niko: answers', () => {
+  beforeEach(() => vi.useFakeTimers({ now: new Date('2026-12-26T00:00:00Z') }));
+  afterEach(() => vi.useRealTimers());
   const share = (over: Partial<Share>): Share => ({
     bill_id: 'b1',
     merchant: 'Cafe',
@@ -171,6 +173,9 @@ describe('Superior Niko: answers', () => {
     expect(unpaid(shares, ' BEN ').say).toBe('Ben hasn’t paid yet: SGD 2.50 and USD 12.00.');
     expect(unpaid(shares, 'cafe').say).toBe('Ben and Chen haven’t paid yet: SGD 6.00 in all.');
     expect(unpaid(shares, 'Zed').say).toBe('I can’t find anything still to pay for “Zed”.');
+    expect(unpaid([share({ bill_date: '2025-10-23' })], '').rows[0]![1]).toBe(
+      'SGD 2.50, for Cafe, 23 Oct 2025',
+    );
     expect(unpaid([shares[3]!], '').say).toBe('Nobody has anything left to pay you.');
   });
 });
