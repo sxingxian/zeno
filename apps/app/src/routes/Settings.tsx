@@ -200,7 +200,7 @@ export function SettingsHome() {
               to="/settings/data"
               icon="key"
               title="Your data and privacy"
-              sub="Download, ad choices, delete account"
+              sub="Download, Superior Niko, ad choices, delete account"
             />
           )}
         </ul>
@@ -1167,6 +1167,8 @@ export function DataSettings() {
           </button>
         </section>
 
+        <SuperiorNiko />
+
         <AdChoices />
 
         <p className="z-muted small">
@@ -1342,6 +1344,78 @@ function ChangePassword() {
 }
 
 /** Plus: choices for how bills are shown. */
+/** A code to link Superior Niko, or end the link (apps/api/src/routes/niko.ts). */
+function SuperiorNiko() {
+  const [linked, setLinked] = useState(false);
+  const [code, setCode] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.get<{ linkedAt: string | null }>('/v1/me/niko').then(
+      (r) => setLinked(!!r.linkedAt),
+      () => {},
+    );
+  }, []);
+  async function run(work: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      setError(apiError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="z-card z-stack">
+      <h2 className="card-title">Superior Niko</h2>
+      <p className="z-muted small">
+        {linked ? 'Linked. ' : ''}Superior Niko can tell you which bills are open and who hasn’t paid. It
+        can’t change or send anything, and never sees what was ordered, payment details or emails.
+      </p>
+      {code && (
+        <div role="status" className="z-stack">
+          <strong className="niko-code" aria-label={[...code].join(' ')}>
+            {code.slice(0, 4)}-{code.slice(4)}
+          </strong>
+          <p className="z-muted small">
+            Type this code into Superior Niko, on Zeno’s page. It works once, for ten minutes. Only type it
+            into your own Superior Niko.
+          </p>
+        </div>
+      )}
+      <ErrorNote message={error} />
+      <button
+        type="button"
+        className="z-btn z-btn--block z-btn--quiet"
+        disabled={busy}
+        onClick={() =>
+          void run(async () => setCode((await api.post<{ code: string }>('/v1/me/niko', {})).code))
+        }
+      >
+        {code ? 'Make another code' : 'Make a code'}
+      </button>
+      {linked && (
+        <button
+          type="button"
+          className="z-btn z-btn--block z-btn--danger"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              await api.del('/v1/me/niko');
+              setLinked(false);
+              setCode(null);
+            })
+          }
+        >
+          End the link
+        </button>
+      )}
+    </section>
+  );
+}
+
 function BillPrefs() {
   const [showCurrency, setShowCurrency] = useShowCurrency();
   return (

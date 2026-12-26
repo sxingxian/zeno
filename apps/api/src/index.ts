@@ -17,6 +17,7 @@ import { legalTick } from './lib/legal';
 import { billingRoutes, stripeWebhook } from './routes/billing';
 import { billRoutes, participantRoutes } from './routes/bills';
 import { meRoutes } from './routes/me';
+import { meNikoRoutes, nikoRoutes } from './routes/niko';
 import { adRoutes } from './routes/ads';
 import { authRoutes } from './routes/auth';
 import { fxRoutes } from './routes/fx';
@@ -247,6 +248,15 @@ export function createApp(
     }),
   );
   app.use(
+    '/v1/niko/*',
+    bodyLimit({
+      maxSize: 8 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
+  app.use(
     '/v1/webhooks/resend',
     bodyLimit({
       maxSize: 64 * 1024,
@@ -269,7 +279,10 @@ export function createApp(
   app.route('/v1/scans', deps.scans ?? scanRoutes());
   app.route('/v1/auth', authRoutes());
   app.route('/v1/me/legal', meLegalRoutes());
+  app.route('/v1/me/niko', meNikoRoutes());
   app.route('/v1/me', meRoutes());
+  // Before '/v1' (participantRoutes), which asks for a session on every path under it.
+  app.route('/v1/niko', nikoRoutes());
   app.route('/v1/bills', billRoutes());
   app.route('/v1/fx', deps.fx ?? fxRoutes());
   app.route('/v1/ads', adRoutes());

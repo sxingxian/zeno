@@ -5135,3 +5135,9 @@ html[data-theme='dark'] .cat-tile[aria-pressed='true'] {
 .legal-leave p {
   margin: 0;
 }
+
+.niko-code {
+  text-align: center;
+  font-size: 1.75rem;
+  letter-spacing: 0.12em;
+}
