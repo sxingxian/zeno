@@ -14,7 +14,7 @@
   "dependencies": {
     "@supabase/supabase-js": "2.118.0",
     "@zeno/core": "workspace:*",
-    "hono": "4.13.13",
+    "hono": "4.13.26",
     "jose": "6.2.13",
     "pdf-lib": "1.17.1",
     "stripe": "19.3.1",
