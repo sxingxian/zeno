@@ -6,6 +6,7 @@ import { DraftProvider } from './lib/draft';
 import { DESKTOP_QUERY, useMediaQuery } from './lib/format';
 import { AcceptTerms, LegalNotices } from './lib/legal';
 import { SessionProvider, useSession } from './lib/session';
+import { nikoAsked } from './lib/superior-niko';
 import { BillDetail, LocalBillDetail } from './routes/BillDetail';
 import { Check } from './routes/Check';
 import { History } from './routes/History';
@@ -144,6 +145,9 @@ function AppRoutes() {
         <Route path="/auth/confirmed" element={<EmailConfirmed />} />
         <Route path="/invite" element={<Invite />} />
         {signedIn && <Route path="/settings/plan" element={<PlanSettings />} />}
+        {!signedIn && nikoAsked() && (
+          <Route path="/settings/data" element={<Navigate to="/signin" replace />} />
+        )}
         <Route path="*" element={<DesktopGate />} />
       </Routes>
     );

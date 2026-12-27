@@ -27,6 +27,7 @@ import { config } from '../lib/config';
 import { downloadBlob, formatDate, formatDateTime, maskEmail, titleCaseInput } from '../lib/format';
 import { priceLabel, usePublicPlans } from '../lib/plans';
 import { useSession } from '../lib/session';
+import { nikoAsked, showNiko } from '../lib/superior-niko';
 import { useShowCurrency } from '../lib/prefs';
 import { prepareAvatar } from '../lib/image';
 import { AdChoices } from '../lib/ads';
@@ -200,7 +201,7 @@ export function SettingsHome() {
               to="/settings/data"
               icon="key"
               title="Your data and privacy"
-              sub="Download, Superior Niko, ad choices, delete account"
+              sub="Download, ad choices, delete account"
             />
           )}
         </ul>
@@ -1111,7 +1112,7 @@ export function DataSettings() {
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [confirm, setConfirm] = useState('');
-  if (!signedIn) return <Navigate to="/settings" replace />;
+  if (!signedIn) return <Navigate to={nikoAsked() ? '/signin' : '/settings'} replace />;
 
   return (
     <div className="screen">
@@ -1344,7 +1345,7 @@ function ChangePassword() {
 }
 
 /** Plus: choices for how bills are shown. */
-/** A code to link Superior Niko, or end the link (apps/api/src/routes/niko.ts). */
+/** A code to link Superior Niko, or end the link (apps/api/src/routes/niko.ts). Only for someone who came from there, or is linked. */
 function SuperiorNiko() {
   const [linked, setLinked] = useState(false);
   const [code, setCode] = useState<string | null>(null);
@@ -1367,8 +1368,9 @@ function SuperiorNiko() {
       setBusy(false);
     }
   }
+  if (!linked && !nikoAsked()) return null;
   return (
-    <section className="z-card z-stack">
+    <section className="z-card z-stack" ref={showNiko}>
       <h2 className="card-title">Superior Niko</h2>
       <p className="z-muted small">
         {linked ? 'Linked. ' : ''}Superior Niko can tell you which bills are open and who hasn’t paid. It

@@ -10,12 +10,17 @@ import { toBillInput } from '../lib/draft';
 import { config } from '../lib/config';
 import { deleteLocalBill, listLocalBills, type LocalBill } from '../lib/guest-store';
 import { useSession } from '../lib/session';
+import { nikoAsked } from '../lib/superior-niko';
 
 type Step = 'auth' | 'totp' | 'import';
 
 /** Only allow in-app paths as the post-sign-in destination (no open redirects). */
 function safeNext(next: string | null): string {
-  return next && /^\/[a-z0-9/_-]*$/i.test(next) && !next.startsWith('//') ? next : '/history';
+  return next && /^\/[a-z0-9/_-]*$/i.test(next) && !next.startsWith('//')
+    ? next
+    : nikoAsked()
+      ? '/settings/data#superior-niko'
+      : '/history';
 }
 
 /** Where the "Confirm my email" link lands (Supabase confirms, then redirects here). */
