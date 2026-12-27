@@ -16,7 +16,7 @@ select pg_temp.ok(not public.niko_exchange('code-2', 'tok-x'), 'a wrong code is 
 select pg_temp.ok(public.niko_exchange('code-1', 'tok-1'), 'a code is swapped for a token');
 select pg_temp.ok(not public.niko_exchange('code-1', 'tok-2'), 'a code works once');
 select pg_temp.ok((select u.user_id = '00000000-0000-0000-0000-0000000000a1' and u.asked = 1 from public.niko_user('tok-1') u), 'the token is its owner''s, and counted');
-select pg_temp.ok((select u.asked = 2 from public.niko_user('tok-1') u), 'each question counts');
+select pg_temp.ok((select u.asked = 2 and u.everything from public.niko_user('tok-1') u), 'each question counts, and a new link covers everything');
 select pg_temp.ok(not exists (select 1 from public.niko_user('tok-2')), 'an unknown token is nobody''s');
 select public.niko_code('00000000-0000-0000-0000-0000000000a1', 'code-3');
 select pg_temp.ok(exists (select 1 from public.niko_user('tok-1')), 'making a new code keeps the link');
@@ -40,8 +40,14 @@ insert into t select public.save_bill('00000000-0000-0000-0000-0000000000a1', '{
 update public.bill_participants set user_id = '00000000-0000-0000-0000-0000000000b1', invite_status = 'pending' where bill_id = (select id from t) and position = 1;
 select pg_temp.ok((select array_agg(person || ' ' || cents || ' ' || payer order by person) = '{"Ben 250 Alicia","Chen 350 Alicia"}' and bool_and(payer_me) and not bool_or(person_me) from public.niko_unpaid('00000000-0000-0000-0000-0000000000a1')), 'the owner sees everyone still to pay');
 select pg_temp.ok(not exists (select 1 from public.niko_unpaid('00000000-0000-0000-0000-0000000000b1')), 'a bill someone hasn''t accepted says nothing');
+select pg_temp.ok(public.niko_bill('00000000-0000-0000-0000-0000000000b1', '') is null, 'nor what was ordered on it');
 update public.bill_participants set invite_status = 'accepted' where bill_id = (select id from t) and position = 1;
 select pg_temp.ok((select count(*) = 1 and bool_and(person_me and cents = 250 and payer = 'Alicia' and not payer_me) from public.niko_unpaid('00000000-0000-0000-0000-0000000000b1')), 'once accepted, only their own share');
+insert into public.bill_items (bill_id, position, name, qty, total_cents) select id, 0, 'Laksa', 2, 900 from t;
+insert into public.bill_allocations (bill_item_id, participant_id) select i.id, p.id from public.bill_items i join public.bill_participants p on p.bill_id = i.bill_id and p.position < 2 where i.bill_id = (select id from t);
+select pg_temp.ok((select j #>> '{items,0,name}' = 'Laksa' and j #> '{items,0,who}' = '["Alicia", "you"]' and jsonb_array_length(j -> 'people') = 3 from public.niko_bill('00000000-0000-0000-0000-0000000000b1', 'CAFE') j), 'then what was ordered, as the bill''s page shows');
+select pg_temp.ok(public.niko_bill('00000000-0000-0000-0000-0000000000b1', 'cafe%') is null and public.niko_bill('00000000-0000-0000-0000-0000000000c1', '') is null, 'only the place named, and only their own bills');
+select pg_temp.ok(not has_function_privilege('authenticated', 'public.niko_bill(uuid, text)', 'execute'), 'only the API can ask for it');
 update public.bills set fx_currency = 'USD', fx_total_cents = 700, fx_rate = 0.78, fx_date = '2026-10-23', fx_source = 'manual' where id = (select id from t);
 update public.bill_participants set fx_share_cents = 195 where bill_id = (select id from t) and position = 1;
 select pg_temp.ok((select currency = 'USD' and cents = 195 from public.niko_unpaid('00000000-0000-0000-0000-0000000000b1')), 'a converted bill says the converted share');

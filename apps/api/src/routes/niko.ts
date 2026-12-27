@@ -11,8 +11,9 @@ import { serviceClient } from '../lib/supabase';
 
 /**
  * Superior Niko's questions about someone's bills, for a person who linked it (20261226000100_superior_niko.sql). Look
- * only: which bills are open and who hasn't paid, as the bill's own page shows. Never items, payment details, usernames
- * or emails.
+ * only, as the bill's own page shows: which bills are open, who hasn't paid, and, for a link made with a code that said
+ * so (`everything`), what was ordered. Superior Niko keeps that last apart from its AI unless the person says otherwise
+ * there. Never payment details, usernames or emails.
  */
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // no 0/O, 1/I/L
 const CODE = /^[2-9A-HJKMNP-Z]{8}$/;
@@ -87,32 +88,38 @@ export function nikoRoutes() {
     return c.json({ token }, 201);
   });
   app.post('/ask', async (c) => {
-    const userId = await holder(c);
+    const { userId, everything } = await holder(c);
     const { ask, name } = await parseJson(
       c,
-      z.object({ ask: z.enum(['open', 'unpaid']), name: z.string().max(80).default('') }),
+      z.object({ ask: z.enum(['open', 'unpaid', 'items']), name: z.string().max(80).default('') }),
     );
+    if (ask === 'items')
+      return c.json(
+        everything
+          ? ordered(await rpc<Bill | null>(c.env, 'niko_bill', { p_user: userId, p_name: name.trim() }), name)
+          : OLDER,
+      );
     const shares = await rpc<Share[]>(c.env, 'niko_unpaid', { p_user: userId });
     return c.json(ask === 'open' ? openBills(shares) : unpaid(shares, name));
   });
   app.delete('/', async (c) => {
-    await end(c.env, await holder(c));
+    await end(c.env, (await holder(c)).userId);
     return c.json({ ok: true });
   });
   return app;
 }
 
-async function holder(c: Context<AppEnv>): Promise<string> {
+async function holder(c: Context<AppEnv>): Promise<{ userId: string; everything: boolean }> {
   const token = /^Bearer ([\w-]{43})$/.exec(c.req.header('Authorization') ?? '')?.[1];
   if (!token) throw unauthorized('ended');
   const [row] =
-    (await rpc<{ user_id: string; asked: number }[] | null>(c.env, 'niko_user', {
+    (await rpc<{ user_id: string; asked: number; everything?: boolean }[] | null>(c.env, 'niko_user', {
       p_token_hash: await sha256Hex(token),
     })) ?? [];
   if (!row) throw unauthorized('ended');
   if (row.asked > HOURLY) throw tooMany();
   await assertTermsAccepted(c.env, row.user_id);
-  return row.user_id;
+  return { userId: row.user_id, everything: row.everything === true };
 }
 
 // ---------------------------------------------------------------- the answers
@@ -131,8 +138,12 @@ interface Answer {
   say: string;
   rows: [string, string][];
 }
+const OLDER: Answer = {
+  say: 'This link only covers what is open and who hasn’t paid. To let me see what was ordered too, end it on Zeno’s page here, then link again with a new code from Zeno.',
+  rows: [],
+};
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const titleOf = (s: Share) =>
+const titleOf = (s: Pick<Share, 'merchant' | 'bill_date'>) =>
   `${s.merchant ?? 'Bill'}, ${Number(s.bill_date.slice(8, 10))} ${MONTHS[Number(s.bill_date.slice(5, 7)) - 1]}${s.bill_date.slice(0, 4) === String(new Date().getUTCFullYear()) ? '' : ` ${s.bill_date.slice(0, 4)}`}`;
 const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 const listed = (parts: string[]) =>
@@ -204,5 +215,36 @@ export function unpaid(shares: Share[], name: string): Answer {
         p[0]!.payer_me ? p[0]!.person : `${p[0]!.person} to ${p[0]!.payer}`,
         `${total(p)}, for ${listed([...new Set(p.map(titleOf))].slice(0, 5))}`,
       ]),
+  };
+}
+
+export interface Bill {
+  merchant: string | null;
+  date: string;
+  currency: string;
+  cents: number;
+  people: { name: string; me: boolean; cents: number; paid: boolean }[];
+  items: { name: string; qty: number; cents: number; who: string[] }[];
+}
+/** What was ordered and who had it; for a bill split without items, everyone's share. */
+export function ordered(bill: Bill | null, name: string): Answer {
+  if (!bill)
+    return {
+      say: name.trim() ? `I can’t find a bill from “${name.trim()}”.` : 'You have no bills in Zeno yet.',
+      rows: [],
+    };
+  const money = (cents: number) => `${bill.currency} ${formatAmount(cents, bill.currency)}`;
+  const names = bill.people.map((p) => (p.me ? 'you' : p.name));
+  const mine = bill.people.find((p) => p.me);
+  return {
+    say: `${titleOf({ merchant: bill.merchant, bill_date: bill.date })}: ${money(bill.cents)}${names.length > 1 ? `, split between ${listed(names)}` : ''}.${mine ? ` Your share is ${money(mine.cents)}.` : ''}`,
+    rows: bill.items.length
+      ? bill.items
+          .slice(0, 30)
+          .map((i) => [
+            i.qty > 1 ? `${i.qty} × ${i.name}` : i.name,
+            `${money(i.cents)}${i.who.length ? `, ${listed(i.who)}` : ''}`,
+          ])
+      : bill.people.map((p) => [p.me ? 'You' : p.name, `${money(p.cents)}${p.paid ? ', paid' : ''}`]),
   };
 }

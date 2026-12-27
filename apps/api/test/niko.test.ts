@@ -4,7 +4,7 @@ import type { Env } from '../src/env';
 import { createApp } from '../src/index';
 import { sha256Hex } from '../src/lib/crypto';
 import { resetTermsGate } from '../src/lib/legal-gate';
-import { openBills, unpaid, type Share } from '../src/routes/niko';
+import { openBills, ordered, unpaid, type Bill, type Share } from '../src/routes/niko';
 
 const SECRET = 'test-secret-test-secret-test-secret-123';
 const SUPABASE_URL = 'https://proj.supabase.co';
@@ -159,6 +159,36 @@ describe('Superior Niko: answers', () => {
         ['Taxi, 23 Oct', 'SGD 2.50 to come from Eli'],
       ],
     });
+  });
+
+  it('says what was ordered and who had it, only to a link made with a new code', async () => {
+    const bill: Bill = {
+      merchant: 'Cafe',
+      date: '2026-10-23',
+      currency: 'SGD',
+      cents: 900,
+      people: [
+        { name: 'Alicia', me: true, cents: 450, paid: true },
+        { name: 'Ben', me: false, cents: 450, paid: false },
+      ],
+      items: [{ name: 'Laksa', qty: 2, cents: 900, who: ['you', 'Ben'] }],
+    };
+    const say = 'Cafe, 23 Oct: SGD 9.00, split between you and Ben. Your share is SGD 4.50.';
+    expect(ordered(bill, '')).toEqual({ say, rows: [['2 × Laksa', 'SGD 9.00, you and Ben']] });
+    expect(ordered({ ...bill, items: [] }, '').rows).toEqual([
+      ['You', 'SGD 4.50, paid'],
+      ['Ben', 'SGD 4.50'],
+    ]);
+    expect(ordered(null, ' Zed ').say).toBe('I can’t find a bill from “Zed”.');
+    db['POST /rest/v1/rpc/niko_bill'] = () => bill;
+    const ask = async (everything?: boolean) => {
+      db['POST /rest/v1/rpc/niko_user'] = () => [{ user_id: ALICIA, asked: 1, everything }];
+      return (await call('POST', '/v1/niko/ask', TOKEN, { ask: 'items', name: ' cafe ' })).json;
+    };
+    expect(await ask()).toMatchObject({ say: expect.stringContaining('new code'), rows: [] });
+    expect(calls.some((c) => c.key.endsWith('niko_bill'))).toBe(false);
+    expect((await ask(true)).say).toBe(say);
+    expect(calls.at(-1)!.body).toEqual({ p_user: ALICIA, p_name: 'cafe' });
   });
 
   it('says who hasn’t paid, one person or one bill if named', () => {

@@ -1373,8 +1373,9 @@ function SuperiorNiko() {
     <section className="z-card z-stack" ref={showNiko}>
       <h2 className="card-title">Superior Niko</h2>
       <p className="z-muted small">
-        {linked ? 'Linked. ' : ''}Superior Niko can tell you which bills are open and who hasn’t paid. It
-        can’t change or send anything, and never sees what was ordered, payment details or emails.
+        {linked ? 'Linked. ' : ''}Superior Niko can see what you see here: which bills are open, who hasn’t
+        paid, and what was ordered. Its AI reads what was ordered only if you say yes there. It can’t change
+        or send anything, and never sees payment details or emails.
       </p>
       {code && (
         <div role="status" className="z-stack">

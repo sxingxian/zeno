@@ -26,7 +26,7 @@ Please email zeno-support@app.midnightpoetry.studio with "SECURITY" in the subje
 - Workers Rate Limiting per user or hashed IP, on top of database-enforced scan quotas.
 - Stripe webhooks verified against the live or test signing secret (the event must match the mode), fetched fresh from Stripe, and de-duplicated. A test key can never be used for live payments.
 - CSV exports neutralise spreadsheet formulas.
-- Superior Niko (another studio app) can look only after the person links it: an 8-character code (keyed hash, ten minutes, once) is swapped for a 256-bit token (SHA-256 kept). `/v1/niko` takes only that token, answers two questions (open bills, who hasn't paid) at most 120 times an hour, and can change nothing. On someone else's bill it says only the person's own share, and only once they accepted. Suspending or deleting the account, or ending the link in Your data, stops it.
+- Superior Niko (another studio app) can look only after the person links it: an 8-character code (keyed hash, ten minutes, once) is swapped for a 256-bit token (SHA-256 kept). `/v1/niko` takes only that token, answers three questions (open bills, who hasn't paid and, for links made with a code since 28 Dec 2026, one bill's items and shares) at most 120 times an hour, and can change nothing. Someone else's bill says nothing until the person accepted it; then what is owed says only their own share, and the items are what the bill's page shows them. Suspending or deleting the account, or ending the link in Your data, stops it.
 
 **Admin**
 - Separate Supabase session storage key from the app. Email code + authenticator required; roles: owner, support, compliance, viewer.
