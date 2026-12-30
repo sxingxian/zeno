@@ -30,10 +30,9 @@ describe('the page Superior Niko shows to link this app', () => {
       /^default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'[^;]*; frame-ancestors https:\/\/app\.midnightpoetry\.studio;/,
     );
     expect(h['X-Frame-Options']).toBeUndefined();
-    // Without these two its frame stays empty.
     expect(h['Cross-Origin-Embedder-Policy']).toBe('require-corp');
     expect(h['Cross-Origin-Resource-Policy']).toBe('same-site');
     expect(h['X-Content-Type-Options']).toBe('nosniff');
-    expect(csp(env, off, 'n')).toContain("frame-ancestors 'none'");
+    expect(csp(env, off, 'n')).toContain('frame-ancestors https://app.midnightpoetry.studio');
   });
 });

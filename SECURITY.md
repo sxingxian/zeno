@@ -27,7 +27,8 @@ Please email zeno-support@app.midnightpoetry.studio with "SECURITY" in the subje
 - Stripe webhooks verified against the live or test signing secret (the event must match the mode), fetched fresh from Stripe, and de-duplicated. A test key can never be used for live payments.
 - CSV exports neutralise spreadsheet formulas.
 - Superior Niko (another studio app) can look only after the person links it: an 8-character code (keyed hash, ten minutes, once) is swapped for a 256-bit token (SHA-256 kept). `/v1/niko` takes only that token, answers three questions (open bills, who hasn't paid and, for links made with a code since 28 Dec 2026, one bill's items and shares) at most 120 times an hour, and can change nothing. Someone else's bill says nothing until the person accepted it; then what is owed says only their own share, and the items are what the bill's page shows them. Suspending or deleting the account, or ending the link in Your data, stops it.
-- Superior Niko can show one page of this app in a frame, `/niko-link`, so that the person links it without leaving Superior Niko. They must be signed in here and tap Allow; the page makes the same code and tells it to `https://app.midnightpoetry.studio` alone. Only that address may frame it (its own `frame-ancestors`), its policy allows less than the app's, and every other page stays unframeable. Signing in happens in a new tab, never in the frame.
+- Superior Niko opens this app inside itself, as a browser would, so `https://app.midnightpoetry.studio` alone may show it in a frame (`frame-ancestors`); no other site can. It can't read the app: `/niko-frame.js` tells it only the path of the open page, does what its back, forward and reload buttons ask, and opens other sites' pages in a tab of their own.
+- Superior Niko also shows the page `/niko-link`, so that the person links it without leaving Superior Niko. They must be signed in here and tap Allow; the page makes the same code and tells it to `https://app.midnightpoetry.studio` alone. Only that address may frame it (its own `frame-ancestors`), its policy allows less than the app's, and every other page stays unframeable. Signing in happens in a new tab, never in the frame.
 
 **Admin**
 - Separate Supabase session storage key from the app. Email code + authenticator required; roles: owner, support, compliance, viewer.
@@ -36,7 +37,7 @@ Please email zeno-support@app.midnightpoetry.studio with "SECURITY" in the subje
 
 **Front ends**
 - Strict Content-Security-Policy on all three sites: no `unsafe-inline` or `unsafe-eval`; the landing page allows its few inline snippets by SHA-256 hash, generated at build time.
-- HSTS (preload), `X-Content-Type-Options`, `frame-ancestors 'none'`, a narrow `Permissions-Policy`, COOP.
+- HSTS (preload), `X-Content-Type-Options`, `frame-ancestors` (nobody; for the app, Superior Niko alone), a narrow `Permissions-Policy`, COOP.
 - Self-hosted fonts; no third-party scripts except Cloudflare Turnstile on the app and admin sign-in.
 - The service worker precaches the app shell only; it never caches API responses.
 

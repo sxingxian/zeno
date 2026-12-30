@@ -61,7 +61,9 @@ export function csp(env: Env, ads: AdState, nonce: string): string {
     "media-src 'self' blob:",
     "base-uri 'none'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    // Superior Niko opens the app inside itself, as a browser would; nobody else may frame it. (X-Frame-Options can't name
+    // an address: browsers that know frame-ancestors go by that, and older ones show nothing.)
+    'frame-ancestors https://app.midnightpoetry.studio',
     "object-src 'none'",
     'upgrade-insecure-requests',
   ];
@@ -131,7 +133,7 @@ const PAGE_HEADERS: Record<string, string> = {
 
 /**
  * /niko-link: the page that links this app to Superior Niko, which shows it in a frame. Only that address may frame it,
- * and it can do less than the app. Superior Niko's own pages frame nothing that doesn't send the two Cross-Origin headers.
+ * and it can do less than the app. The two Cross-Origin headers let an isolated page show it too.
  */
 export const NIKO_LINK = '/niko-link';
 export function nikoLinkHeaders(env: Env): Record<string, string> {
