@@ -129,6 +129,31 @@ const PAGE_HEADERS: Record<string, string> = {
   'X-Robots-Tag': 'noindex',
 };
 
+/**
+ * /niko-link: the page that links this app to Superior Niko, which shows it in a frame. Only that address may frame it,
+ * and it can do less than the app. Superior Niko's own pages frame nothing that doesn't send the two Cross-Origin headers.
+ */
+export const NIKO_LINK = '/niko-link';
+export function nikoLinkHeaders(env: Env): Record<string, string> {
+  const { 'X-Frame-Options': _, ...rest } = PAGE_HEADERS;
+  return {
+    ...rest,
+    'Content-Security-Policy': [
+      "default-src 'none'",
+      "script-src 'self'",
+      "style-src 'self'",
+      `connect-src 'self' ${env.API_URL.replace(/\/$/, '')} https://*.supabase.co`,
+      'frame-ancestors https://app.midnightpoetry.studio',
+      "base-uri 'none'",
+      "form-action 'none'",
+      'upgrade-insecure-requests',
+    ].join('; '),
+    'Cross-Origin-Embedder-Policy': 'require-corp',
+    'Cross-Origin-Resource-Policy': 'same-site',
+    'Cache-Control': 'no-cache',
+  };
+}
+
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
@@ -150,6 +175,12 @@ export default {
       res = await env.ASSETS.fetch(new Request(new URL('/', url), request));
     }
     if (!(res.headers.get('Content-Type') ?? '').includes('text/html')) return res;
+
+    if (url.pathname === NIKO_LINK) {
+      const headers = new Headers(res.headers);
+      for (const [k, v] of Object.entries(nikoLinkHeaders(env))) headers.set(k, v);
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+    }
 
     const ads = await adState(env);
     const n = nonce();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adsTxt, csp, googleAds } from './index';
+import { adsTxt, csp, googleAds, nikoLinkHeaders } from './index';
 
 const env = { API_URL: 'https://zenoapi.midnightpoetry.studio' } as Parameters<typeof csp>[0];
 const off = { network: false, client: null, rewarded: false, rewardedPublisher: null };
@@ -20,5 +20,20 @@ describe('app worker: ads and security policy', () => {
     expect(adsTxt(on)).toBe('google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0\n');
     const both = { ...on, network: true, client: 'ca-pub-1234567890123456' };
     expect(adsTxt(both)).toBe('google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0\n');
+  });
+});
+
+describe('the page Superior Niko shows to link this app', () => {
+  it('may be framed by Superior Niko alone, and can do less than the app', () => {
+    const h = nikoLinkHeaders(env);
+    expect(h['Content-Security-Policy']).toMatch(
+      /^default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'[^;]*; frame-ancestors https:\/\/app\.midnightpoetry\.studio;/,
+    );
+    expect(h['X-Frame-Options']).toBeUndefined();
+    // Without these two its frame stays empty.
+    expect(h['Cross-Origin-Embedder-Policy']).toBe('require-corp');
+    expect(h['Cross-Origin-Resource-Policy']).toBe('same-site');
+    expect(h['X-Content-Type-Options']).toBe('nosniff');
+    expect(csp(env, off, 'n')).toContain("frame-ancestors 'none'");
   });
 });

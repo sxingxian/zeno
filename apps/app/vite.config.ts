@@ -27,12 +27,16 @@ export default defineConfig({
           { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
           { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
-        shortcuts: [{ name: 'Scan a receipt', url: '/scan', icons: [{ src: '/icon-192.png', sizes: '192x192' }] }],
+        shortcuts: [
+          { name: 'Scan a receipt', url: '/scan', icons: [{ src: '/icon-192.png', sizes: '192x192' }] },
+        ],
       },
       workbox: {
         navigateFallback: '/index.html',
         // Never cache API calls, auth or anything cross-origin: bills are personal.
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/niko-link/],
+        // Superior Niko's linking page is its own page, always from the network.
+        globIgnores: ['**/node_modules/**/*', 'niko-link.html'],
         globPatterns: ['**/*.{js,css,html,svg,woff2}', '*.png', 'icons/*.png'],
         runtimeCaching: [],
         cleanupOutdatedCaches: true,
@@ -44,10 +48,16 @@ export default defineConfig({
     sourcemap: false,
     chunkSizeWarningLimit: 600,
     rollupOptions: {
+      input: ['index.html', 'niko-link.html'],
       output: {
         manualChunks(id) {
           if (id.includes('@supabase')) return 'supabase';
-          if (id.includes('node_modules/react') || id.includes('node_modules/scheduler') || id.includes('react-router')) return 'react';
+          if (
+            id.includes('node_modules/react') ||
+            id.includes('node_modules/scheduler') ||
+            id.includes('react-router')
+          )
+            return 'react';
           if (id.includes('node_modules/zod')) return 'zod';
           return undefined;
         },
