@@ -205,7 +205,7 @@ function JoinBill({ token }: { token: string }) {
           <p className="fine-print">
             <Icon name="shieldcheck" size={20} />
             <span>
-              No app or account needed. We keep your first name and what you tap with this bill, nothing else.{' '}
+              No app or account needed. We keep your first name and what you tap with this bill.{' '}
               <a href={`${config.siteUrl}/privacy`} target="_blank" rel="noopener">
                 Privacy policy
               </a>
