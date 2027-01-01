@@ -342,7 +342,7 @@ Every account picks a unique username once (5–20 letters or digits, no symbols
 An account holder sends a link or shows a QR code; friends open it without an account, take a name and tap what they had. Each friend is an anonymous Supabase session, started once per browser after Turnstile.
 
 - **Deploy order:** **Deploy Supabase** first (migration `20270101000100_claim_links.sql`), then `zeno-api`, then `zeno-app`. The migration works with the API already running, and both the new API and the new app need it.
-- **A whole table on one Wi-Fi** starts its guest sessions from one address. Supabase → Authentication → Rate Limits → **anonymous sign-ins** defaults to 30 an hour per address; raise it (for example to 150) so a busy restaurant doesn't run out. Turnstile still checks each one.
+- **Many guests on one Wi-Fi** start their sessions from one address. Supabase → Authentication → Rate Limits → **anonymous sign-ins** defaults to 30 an hour per address, and that's fine to keep: at the limit, new friends are offered a free account (which doesn't count towards it) or mobile data. Raise it only if that screen turns up often. Turnstile still checks each one.
 - Links close after 30 days. The daily purge (03:10 Singapore time) then deletes the link with the names and picks on it: at once if the bill was locked, or after another 30 days if it never was, so the payer can still renew it. The saved bill stays.
 - Nothing needs switching on, and there are no new secrets.
 

@@ -243,7 +243,46 @@ export function savePayLine(v: string): void {
 export const PAY_LINE_MAX = 80;
 
 /** Signing out: links and the pay line belong to the person, not the phone. */
+const LATER = 'zeno-join-later';
+const LATER_MS = 60 * 60 * 1000;
+/**
+ * The bill a friend was opening when they went to create an account. The
+ * confirmation email opens another tab, so this one waits on the phone rather
+ * than in the tab: an hour at most, and gone once the bill opens.
+ */
+export function joinLater(token: string): void {
+  try {
+    localStorage.setItem(LATER, JSON.stringify({ token, until: Date.now() + LATER_MS }));
+  } catch {
+    /* storage off: they can open the link again */
+  }
+}
+export function laterToken(): string | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LATER) ?? 'null') as {
+      token?: unknown;
+      until?: unknown;
+    } | null;
+    if (!v) return null;
+    const left = Number(v.until) - Date.now();
+    if (left > 0 && left <= LATER_MS && typeof v.token === 'string' && /^[A-Za-z0-9_-]{40,60}$/.test(v.token))
+      return v.token;
+    localStorage.removeItem(LATER);
+  } catch {
+    /* unreadable: nothing waiting */
+  }
+  return null;
+}
+export function forgetLater(): void {
+  try {
+    localStorage.removeItem(LATER);
+  } catch {
+    /* storage off */
+  }
+}
+
 export function forgetLinks(): void {
+  forgetLater();
   try {
     localStorage.removeItem(LINKS);
     localStorage.removeItem(PAY);

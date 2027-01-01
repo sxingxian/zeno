@@ -3,6 +3,7 @@ import { Monkey } from '@zeno/ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router';
 import { ClaimList, ShareReceipt } from '../components/claim';
+import { GuestLimit } from '../components/GuestLimit';
 import { Icon } from '../components/Icon';
 import { discountNoun } from '../components/extras';
 import { Avatar, ErrorNote, Spinner } from '../components/ui';
@@ -17,9 +18,13 @@ import {
   owedText,
   useLinkView,
   withPick,
+  forgetLater,
+  joinLater,
+  laterToken,
   type LinkView,
   type PickMode,
 } from '../lib/links';
+import { guestError, isGuestLimit } from '../lib/guest-start';
 import { useSession } from '../lib/session';
 import { languageOf } from '../lib/translate';
 import { useTurnstile } from '../lib/turnstile';
@@ -43,9 +48,9 @@ export function takeToken(): string | null {
     return hash;
   }
   try {
-    return sessionStorage.getItem(KEY);
+    return sessionStorage.getItem(KEY) ?? laterToken();
   } catch {
-    return null;
+    return laterToken();
   }
 }
 
@@ -54,7 +59,7 @@ export function Join() {
   const { ready, session, startGuest } = useSession();
   const [token, setToken] = useState<string | null>(takeToken);
   const { element, getToken } = useTurnstile(ready && !session);
-  const [startError, setStartError] = useState(false);
+  const [startError, setStartError] = useState<{ full: boolean; text: string } | null>(null);
   const starting = useRef(false);
 
   // Another link opened in the same tab.
@@ -70,12 +75,12 @@ export function Join() {
   const begin = useCallback(async () => {
     if (starting.current) return;
     starting.current = true;
-    setStartError(false);
+    setStartError(null);
     try {
       const captcha = await getToken();
       await startGuest(captcha || undefined);
-    } catch {
-      setStartError(true);
+    } catch (e) {
+      setStartError({ full: isGuestLimit(e), text: guestError(e).text });
     } finally {
       starting.current = false;
     }
@@ -90,9 +95,16 @@ export function Join() {
   if (!session)
     return (
       <JoinShell>
-        {startError ? (
+        {startError?.full ? (
+          <GuestLimit
+            toDo="open the bill"
+            next="/join"
+            onAccount={() => joinLater(token)}
+            onRetry={() => void begin()}
+          />
+        ) : startError ? (
           <div className="join-wait">
-            <ErrorNote message="The quick security check didn’t go through." />
+            <ErrorNote message={startError.text} />
             <button type="button" className="z-btn" onClick={() => void begin()}>
               Try again
             </button>
@@ -112,6 +124,8 @@ function JoinBill({ token }: { token: string }) {
     [token],
   );
   const { view, error, closed, change } = useLinkView(fetchView);
+  // Here now: nothing left waiting for after a sign-up.
+  useEffect(forgetLater, []);
   const [renaming, setRenaming] = useState(false);
   /** After the lock: looking at the share of a name that's in use on another phone. */
   const [looking, setLooking] = useState<string | null>(null);
@@ -392,7 +406,7 @@ function JoinBill({ token }: { token: string }) {
             <p className="z-muted">
               {merchant} · {payerName} paid
               {view.receipt.translated &&
-                `. Translated${language?.name ? ` from ${language.name}` : ''}, with the printed name underneath.`}
+                `. Item names have been translated${language?.name ? ` from ${language.name}` : ''}. The original names are shown below them.`}
             </p>
           </div>
           <ErrorNote message={error} />
@@ -460,7 +474,7 @@ function AddName({ onAdd }: { onAdd: (name: string) => void }) {
   );
 }
 
-function JoinShell({ children, right }: { children: ReactNode; right?: ReactNode }) {
+export function JoinShell({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
     <div className="join">
       <header className="join-top">

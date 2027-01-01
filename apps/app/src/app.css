@@ -6977,3 +6977,38 @@ li:last-child > .friend-line {
 .spend-title + p {
   margin: 4px 0 0;
 }
+
+/* No room for another guest on this Wi-Fi: an account, or another connection. */
+.guest-limit {
+  flex: 1;
+  display: grid;
+  align-content: center;
+  padding: 16px 16px 48px;
+}
+.guest-limit .z-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px 20px;
+}
+.guest-limit h1 {
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.15;
+}
+.guest-limit p {
+  margin: 0;
+}
+.guest-limit-note {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--z-surface-2);
+}
+.guest-limit-note svg {
+  flex: none;
+}
+.guest-limit-note .z-link {
+  color: var(--z-ink);
+}

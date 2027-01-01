@@ -9,6 +9,7 @@ import { api, supabase } from '../lib/clients';
 import { toBillInput } from '../lib/draft';
 import { config } from '../lib/config';
 import { deleteLocalBill, listLocalBills, type LocalBill } from '../lib/guest-store';
+import { laterToken } from '../lib/links';
 import { useSession } from '../lib/session';
 import { nikoAsked } from '../lib/superior-niko';
 
@@ -44,6 +45,8 @@ export function EmailConfirmed() {
   }, []);
   return (
     <SignIn
+      // A friend who signed up on the way to a bill goes back to it.
+      then={laterToken() ? '/join' : undefined}
       intro={
         <div className="z-auth-heading">
           <p className={`z-note small ${failed ? 'z-note--warn' : 'z-note--good'}`} role="status">
@@ -63,10 +66,19 @@ export function EmailConfirmed() {
   );
 }
 
-export function SignIn({ mode = 'signin', intro }: { mode?: 'signin' | 'signup'; intro?: ReactNode }) {
+export function SignIn({
+  mode = 'signin',
+  intro,
+  then,
+}: {
+  mode?: 'signin' | 'signup';
+  intro?: ReactNode;
+  /** Where to go after signing in, unless the address says. */
+  then?: string;
+}) {
   const { needsMfa, refreshMe } = useSession();
   const [params] = useSearchParams();
-  const next = safeNext(params.get('next'));
+  const next = safeNext(params.get('next') ?? then ?? null);
   const navigate = useNavigate();
 
   const [step, setStep] = useState<Step>(needsMfa ? 'totp' : 'auth');

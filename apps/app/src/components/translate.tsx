@@ -28,10 +28,10 @@ export function TranslateRow({
   const done = receipt.translation;
   if (!done && !language) return null;
   const title = done
-    ? `Translated to ${TRANSLATE_LABEL[done.to].english || TRANSLATE_LABEL[done.to].own}`
+    ? `Item names have been translated to ${TRANSLATE_LABEL[done.to].english || TRANSLATE_LABEL[done.to].own}`
     : language?.name
       ? `This receipt is in ${language.name}`
-      : 'Not in English?';
+      : 'Is this receipt in another language?';
   return (
     <section className="one-currency translate-row" aria-label="Item names">
       <Icon name="lang" size={22} />
@@ -39,10 +39,10 @@ export function TranslateRow({
         <strong>{title}</strong>
         <span className="z-muted small">
           {done
-            ? 'The printed name stays underneath.'
+            ? 'The original names are shown below them.'
             : plus
-              ? 'Names are shown as printed.'
-              : 'Translating the names is part of Plus.'}
+              ? 'Would you like to translate the item names?'
+              : 'Upgrade to Plus to translate the item names.'}
         </span>
       </span>
       {done ? (
@@ -119,7 +119,7 @@ function TranslateSheet({
   const [error, setError] = useState<string | null>(null);
   const picked = choices.includes(to) ? to : choices[0]!;
   return (
-    <Sheet open={open} onClose={() => (busy ? undefined : onClose())} title="Translate item names to">
+    <Sheet open={open} onClose={() => (busy ? undefined : onClose())} title="Choose a language">
       <div role="radiogroup" aria-label="Language" className="part-options">
         {choices.map((t) => (
           <button
@@ -136,7 +136,7 @@ function TranslateSheet({
         ))}
       </div>
       <div className="part-options">
-        <strong className="small">How it looks</strong>
+        <strong className="small">Preview</strong>
         <ul className="plain-list how-it-looks">
           {SAMPLE[picked].map(([name, printed]) => (
             <li key={printed}>
@@ -170,7 +170,9 @@ function TranslateSheet({
       >
         {busy ? 'Translating…' : 'Translate'}
       </button>
-      <p className="z-muted small center">Names only. Prices and quantities stay exactly as printed.</p>
+      <p className="z-muted small center">
+        Only the names are translated. Prices and quantities stay the same.
+      </p>
     </Sheet>
   );
 }
