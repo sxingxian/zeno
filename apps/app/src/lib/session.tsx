@@ -124,6 +124,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       async signOut() {
         await supabase.auth.signOut();
         forgetLinks();
+        // An unsaved bill is this person's: it isn't shown to whoever uses the phone next.
+        window.dispatchEvent(new Event('zeno:signed-out'));
         setMe(null);
       },
     }),

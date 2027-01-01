@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router';
+import { useOpenCheck } from './back';
 import { api } from './clients';
 import { billName, emptyReceipt, newDraft, useDraft } from './draft';
 import { useSession } from './session';
@@ -54,16 +55,18 @@ export function useManualEntry() {
   const { me, isGuest } = useSession();
   const { start } = useDraft();
   const navigate = useNavigate();
+  const openCheck = useOpenCheck();
   return useCallback(
-    (q: Quota | null, replace = false) => {
+    (q: Quota | null, fromScanner = false) => {
       const d = newDraft(emptyReceipt(), undefined, billName(me?.profile?.display_name ?? '') || 'You');
       start({
         ...d,
         scannedAt: undefined,
         ...(q ? { outOfScans: { resetsOn: q.resetsOn ?? null, guest: isGuest } } : {}),
       });
-      navigate('/check', { replace });
+      if (fromScanner) openCheck();
+      else navigate('/check');
     },
-    [me, isGuest, start, navigate],
+    [me, isGuest, start, navigate, openCheck],
   );
 }

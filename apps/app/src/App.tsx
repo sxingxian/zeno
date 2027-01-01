@@ -2,6 +2,7 @@ import { lazy, Suspense, useLayoutEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { Spinner } from './components/ui';
+import { useTrail } from './lib/back';
 import { DraftProvider } from './lib/draft';
 import { DESKTOP_QUERY, useMediaQuery } from './lib/format';
 import { AcceptTerms, LegalNotices } from './lib/legal';
@@ -48,6 +49,7 @@ const AccountShell = lazy(() => desk().then((m) => ({ default: m.AccountShell })
 function ScrollToTop() {
   const { pathname } = useLocation();
   const how = useNavigationType();
+  useTrail();
   useLayoutEffect(() => {
     if (how !== 'POP') window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [pathname, how]);

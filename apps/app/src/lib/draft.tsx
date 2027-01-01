@@ -348,6 +348,16 @@ function load(): Draft | null {
   }
 }
 
+/** Scanned or typed in, and not saved yet: worth coming back to. A saved bill being edited is still saved. */
+export function unfinished(d: Draft | null): d is Draft {
+  return !!d && !d.editing && (!!d.scannedAt || hasText(d.receipt));
+}
+
+/** Anything typed (or read) into a bill yet. */
+export function hasText(r: ParsedReceipt): boolean {
+  return r.items.some((i) => i.name.trim() || i.totalCents !== 0) || !!r.merchant?.trim();
+}
+
 interface DraftState {
   draft: Draft | null;
   start(d: Draft): void;
@@ -382,6 +392,10 @@ export function DraftProvider({ children }: { children: ReactNode }) {
     void deleteReceiptPhoto();
     setDraft(null);
   }, []);
+  useEffect(() => {
+    window.addEventListener('zeno:signed-out', clear);
+    return () => window.removeEventListener('zeno:signed-out', clear);
+  }, [clear]);
   const value = useMemo(() => ({ draft, start, update, clear }), [draft, start, update, clear]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -5,7 +5,7 @@ import { Link, Navigate, useSearchParams } from 'react-router';
 import { FriendsPanel } from './Friends';
 import { SpendingPanel } from './Spending';
 import { Icon } from '../components/Icon';
-import { Avatar, ErrorNote, PageHeader, SkeletonList, TabBar } from '../components/ui';
+import { Avatar, ErrorNote, PageHeader, Sheet, SkeletonList, TabBar } from '../components/ui';
 import { api } from '../lib/clients';
 import { formatDate, monthKey, monthLabel, shortDay } from '../lib/format';
 import { listLocalBills, type LocalBill } from '../lib/guest-store';
@@ -20,7 +20,7 @@ import { AccountMenu } from '../components/AccountMenu';
 import type { MyBill, Quota } from '../lib/types';
 import { quotaText } from './Scan';
 import { useCountry } from '../lib/tax';
-import { computeShares } from '../lib/draft';
+import { computeShares, unfinished, useDraft } from '../lib/draft';
 import { InstallHint } from '../components/InstallHint';
 import { receiptTaxName } from '@zeno/core';
 
@@ -45,6 +45,59 @@ interface Row {
 
 const CATEGORY_ICON = CATEGORY_STYLE;
 const OTHER = OTHER_STYLE;
+
+/** A bill left before it was saved (the Back button, mostly): carry on with it instead of scanning again. */
+function UnfinishedBill() {
+  const { draft, clear } = useDraft();
+  const [asking, setAsking] = useState(false);
+  if (!unfinished(draft)) return null;
+  const { receipt } = draft;
+  const count = receipt.items.length;
+  return (
+    <section className="request-card" aria-labelledby="unfinished">
+      <h2 id="unfinished" className="request-title">
+        Carry on with this bill?
+      </h2>
+      <div className="request-bill">
+        <span>
+          <strong>{receipt.merchant?.trim() || 'Receipt'}</strong>
+          <span>
+            {count} {count === 1 ? 'item' : 'items'} · not saved yet
+          </span>
+        </span>
+        <strong className="z-mono">{formatMoney(receipt.totalCents, receipt.currency)}</strong>
+      </div>
+      {draft.scannedAt && (
+        <p className="z-muted small">It’s already been read, so it won’t use another scan.</p>
+      )}
+      <div className="two-col">
+        <button type="button" className="z-btn z-btn--ghost" onClick={() => setAsking(true)}>
+          Discard
+        </button>
+        <Link to="/check" className="z-btn">
+          Carry on
+        </Link>
+      </div>
+      <Sheet open={asking} onClose={() => setAsking(false)} title="Discard this bill?">
+        <div className="z-stack">
+          <p className="z-muted">
+            {draft.scannedAt
+              ? 'It hasn’t been saved. Reading the receipt again uses another scan.'
+              : 'It hasn’t been saved yet.'}
+          </p>
+          <div className="btn-pair">
+            <button type="button" className="z-btn z-btn--block z-btn--soft z-btn--lg" onClick={clear}>
+              Discard
+            </button>
+            <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={() => setAsking(false)}>
+              Keep it
+            </button>
+          </div>
+        </div>
+      </Sheet>
+    </section>
+  );
+}
 
 export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
   const { ready, session, signedIn, isGuest, me } = useSession();
@@ -217,6 +270,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
         </main>
       ) : (
         <main className="screen-main history-main">
+          {!sharedOnly && <UnfinishedBill />}
           {!sharedOnly && <InstallHint />}
           <label className="search-pill history-search">
             <Icon name="search" size={18} />

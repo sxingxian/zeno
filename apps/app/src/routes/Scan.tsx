@@ -1,12 +1,13 @@
 import { joinParts, type JoinAnswers } from '@zeno/core';
 import { ApiRequestError, Monkey, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router';
+import { Navigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { KeepsGoing, PartGhost, ReceiptParts } from '../components/LongReceipt';
 import { ErrorNote, Sheet, Steps } from '../components/ui';
+import { inFlow, useGoBack, useOpenCheck } from '../lib/back';
 import { scanReceipt } from '../lib/clients';
-import { billName, emptyReceipt, newDraft, useDraft } from '../lib/draft';
+import { billName, emptyReceipt, newDraft, unfinished, useDraft, type Draft } from '../lib/draft';
 import {
   clearHandedPhoto,
   detectReceipt,
@@ -32,6 +33,9 @@ export function quotaText(q: Quota | null, tier: string | undefined): string {
   const fromAds = q.bonus ? ` · ${q.bonus} from ads` : '';
   return `${q.remaining ?? 0} of ${q.max} ${who} left ${per}${fromAds}`;
 }
+
+/** Chrome on Android: hears the Back button. Not in TypeScript's own list yet. */
+declare const CloseWatcher: new () => { onclose: (() => void) | null; destroy(): void };
 
 type Cam = 'starting' | 'live' | 'off';
 
@@ -62,8 +66,9 @@ function torchCapable(track: MediaStreamTrack | undefined): boolean {
  */
 export function Scan() {
   const { ready, session, me, isGuest } = useSession();
-  const { start } = useDraft();
-  const navigate = useNavigate();
+  const { draft, start } = useDraft();
+  const goBack = useGoBack();
+  const openCheck = useOpenCheck();
   const manualEntry = useManualEntry();
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -120,6 +125,15 @@ export function Scan() {
   longRef.current = long;
   useEffect(() => () => longRef.current?.parts.forEach((p) => URL.revokeObjectURL(p.url)), []);
   const partCamera = long?.view === 'camera';
+
+  // Android's Back button mid-way through a long receipt asks first, like Close: that scan is used.
+  const askOnBack = !!long && long.view !== 'ask' && !long.question && !leaving;
+  useEffect(() => {
+    if (!askOnBack || !('CloseWatcher' in window)) return;
+    const watcher = new CloseWatcher();
+    watcher.onclose = () => setLeaving(true);
+    return () => watcher.destroy();
+  }, [askOnBack]);
 
   useEffect(() => {
     if (!session) return;
@@ -187,7 +201,9 @@ export function Scan() {
   useEffect(() => {
     if (quota?.remaining !== 0 || busy || justScanned.current) return;
     stopCamera();
-    manualEntry(quota, true);
+    // A receipt that's been read but not saved isn't swapped for an empty bill.
+    if (unfinished(draft)) openCheck();
+    else manualEntry(quota, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quota]);
 
@@ -293,6 +309,17 @@ export function Scan() {
     return { left, top, width: right - left, height: bottom - top, whole: !pr.rect };
   }
 
+  /** Left with the Back button while the photo was being read. */
+  const left = () => window.location.pathname !== '/scan';
+
+  /** Open what was read. If the scanner was left meanwhile, it waits on History instead of jumping in. */
+  function openRead(d: Draft) {
+    // Another bill is open now: don't swap it for this one.
+    if (left() && inFlow(window.location.pathname)) return;
+    start(d);
+    if (!left()) openCheck();
+  }
+
   async function upload(prepare: () => Promise<PreparedPhoto>, fromCamera: boolean) {
     setError(null);
     setErrorCode(null);
@@ -338,16 +365,16 @@ export function Scan() {
           question: null,
         };
         setLong(first);
-        // No more photos to be had: carry on with what this one shows.
-        if (first.reads === 0) await finishLong(first);
+        // No more photos to be had, or nobody here to take them: carry on with what this one shows.
+        if (first.reads === 0 || left()) await finishLong(first);
         return;
       }
       const d = newDraft(res.receipt, res.check, ownerName);
       // Kept on this phone so it can be looked at while checking; deleted with the bill.
       if (d.scannedAt) await saveReceiptPhoto(image, d.scannedAt);
-      start(d);
-      navigate('/check');
+      openRead(d);
     } catch (e) {
+      if (left()) return;
       setStill(null);
       setReading(null);
       void video.current?.play().catch(() => undefined);
@@ -436,8 +463,7 @@ export function Scan() {
       const blobs = joined.order.map((i) => l.parts[i]!.blob);
       await saveReceiptPhoto(await stackPhotos(blobs).catch(() => blobs[0]!), d.scannedAt);
     }
-    start(d);
-    navigate('/check');
+    openRead(d);
   }
 
   async function readLong() {
@@ -503,7 +529,7 @@ export function Scan() {
 
   function cancelCrop() {
     endCrop()?.bitmap.close();
-    if (handed && !long) navigate('/history');
+    if (handed && !long) goBack('/history');
     else void startCamera();
   }
 
@@ -545,11 +571,12 @@ export function Scan() {
 
   function manual(outOf?: Quota | null) {
     stopCamera();
+    if (outOf && unfinished(draft)) return openCheck();
     // Typed in, not scanned.
     const d = { ...newDraft(emptyReceipt(), undefined, ownerName), scannedAt: undefined };
     // Out of scans: open straight on typing the bill in, with a note saying why.
     start(outOf ? { ...d, outOfScans: { resetsOn: outOf.resetsOn ?? null, guest: isGuest } } : d);
-    navigate('/check', { replace: !!outOf });
+    openCheck();
   }
 
   // The part the next photo carries on from, and how far along it is.
@@ -566,7 +593,7 @@ export function Scan() {
           className="z-btn z-btn--block z-btn--soft z-btn--lg"
           onClick={() => {
             stopCamera();
-            navigate('/history');
+            goBack('/history');
           }}
         >
           Leave
@@ -698,9 +725,17 @@ export function Scan() {
               <Icon name="close" />
             </button>
           ) : (
-            <Link to="/history" className="cam-btn" aria-label="Close" onClick={stopCamera}>
+            <button
+              type="button"
+              className="cam-btn"
+              aria-label="Close"
+              onClick={() => {
+                stopCamera();
+                goBack('/history');
+              }}
+            >
               <Icon name="close" />
-            </Link>
+            </button>
           )}
           {long ? (
             <p className="cam-pill">{long.view === 'ask' ? 'Long receipt' : `Part ${at + 1}`}</p>

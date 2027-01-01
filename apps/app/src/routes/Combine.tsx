@@ -15,6 +15,7 @@ import { PayLine } from '../components/claim';
 import { useInDesk } from '../components/desk';
 import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, FlowHeader, PageHeader, Sheet, SkeletonList } from '../components/ui';
+import { useGoBack } from '../lib/back';
 import { api } from '../lib/clients';
 import {
   billsTitle,
@@ -742,7 +743,7 @@ export function ShareTotals({
   /** Where Done goes; the list of bills when left out. */
   doneTo?: string;
 }) {
-  const navigate = useNavigate();
+  const goBack = useGoBack();
   const desk = useInDesk();
   const [preview, setPreview] = useState<{ url: string; blob: Blob } | null>(null);
   const [pay, setPay] = useState(readPayLine);
@@ -875,7 +876,7 @@ export function ShareTotals({
         <button
           type="button"
           className="z-btn z-btn--block z-btn--lg"
-          onClick={() => navigate(doneTo ?? (desk ? '/receipts' : '/history'))}
+          onClick={() => goBack(doneTo ?? (desk ? '/receipts' : '/history'))}
         >
           Done
         </button>

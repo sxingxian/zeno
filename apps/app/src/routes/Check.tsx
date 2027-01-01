@@ -41,7 +41,8 @@ import { languageOf } from '../lib/translate';
 import { loadReceiptPhoto } from '../lib/receipt-photo';
 import { EarnScansSheet, useRewardOffer } from '../components/EarnScans';
 import { useInDesk } from '../components/desk';
-import { computeShares, itemsKey, setCredit, useDraft } from '../lib/draft';
+import { useGoBack } from '../lib/back';
+import { computeShares, hasText, itemsKey, setCredit, unfinished, useDraft } from '../lib/draft';
 import { extraPeople, tryShares } from '../lib/extras';
 import { useSession } from '../lib/session';
 import { CATEGORIES, formatDate } from '../lib/format';
@@ -95,6 +96,7 @@ function differenceReason(r: ParsedReceipt, taxName: string): string {
 export function Check() {
   const { draft, update } = useDraft();
   const navigate = useNavigate();
+  const goBack = useGoBack();
   const [itemEdit, setItemEdit] = useState<number | null>(null);
   const [adjEdit, setAdjEdit] = useState<number | null>(null);
   const [asking, setAsking] = useState<number | null>(null);
@@ -145,31 +147,29 @@ export function Check() {
 
   const check = useMemo(() => (draft ? checkArithmetic(draft.receipt) : null), [draft]);
   // Router navigations run as transitions, so after clearing the draft on the way
-  // out this screen renders once more: stay blank instead of bouncing to /scan.
+  // out this screen renders once more: stay blank instead of bouncing to History.
   if (!draft || !check)
-    return leaving.current ? null : <Navigate to={desk ? '/receipts' : '/scan'} replace />;
+    return leaving.current ? null : <Navigate to={desk ? '/receipts' : '/history'} replace />;
 
   const r = draft.receipt;
   const cur = r.currency;
   // Editing a saved bill: Back returns to that bill (asking first if anything changed).
   const editingBill = draft.editing?.entry === 'check' ? draft.editing : null;
-  // Where Back goes: the bill being edited; on a computer (no camera) Receipts; when out of scans History;
-  // otherwise the scanner, to retake the photo.
-  const leaveTo = editingBill?.returnTo ?? (desk ? '/receipts' : draft?.outOfScans ? '/history' : null);
+  // Where Back goes: the bill being edited; on a computer Receipts; otherwise History, where a bill that
+  // isn't saved yet waits to be carried on with. Never the scanner: that would cost another scan.
+  const leaveTo = editingBill?.returnTo ?? (desk ? '/receipts' : '/history');
   function leave() {
     setConfirmLeave(false);
     leaving.current = true;
     clear();
-    navigate(leaveTo ?? '/history', { replace: true });
+    goBack(leaveTo);
   }
   function back() {
-    if (!leaveTo) return navigate('/scan');
-    const typedSomething = editingBill
-      ? draft!.dirty
-      : r.items.some((i) => i.name.trim() || i.totalCents !== 0) || !!r.merchant?.trim();
-    if (typedSomething) setConfirmLeave(true);
+    if (!desk && unfinished(draft)) return goBack(leaveTo);
+    if (editingBill ? draft!.dirty : hasText(r)) setConfirmLeave(true);
     else leave();
   }
+  const retake = () => navigate('/scan', { replace: true });
   const itemsTotal = sum(r.items.map((i) => i.totalCents));
   const promos = itemPromosCents(r.items);
   // The amount to split: items plus the charges that count.
@@ -245,12 +245,7 @@ export function Check() {
               <img src={photoUrl} alt="" />
             </button>
           ) : editingBill || draft.outOfScans || desk ? undefined : (
-            <button
-              type="button"
-              className="z-icon-btn glass"
-              aria-label="Retake photo"
-              onClick={() => navigate('/scan')}
-            >
+            <button type="button" className="z-icon-btn glass" aria-label="Retake photo" onClick={retake}>
               <Icon name="camera" />
             </button>
           )
@@ -578,7 +573,7 @@ export function Check() {
               {!editingBill && !draft.outOfScans && !desk && (
                 <p className="small">
                   Read twice and still off? Retake with just the receipt in the frame.{' '}
-                  <button type="button" className="z-link" onClick={() => navigate('/scan')}>
+                  <button type="button" className="z-link" onClick={retake}>
                     Retake
                   </button>
                 </p>
@@ -595,7 +590,7 @@ export function Check() {
               {!editingBill && !draft.outOfScans && !desk && (
                 <p className="small">
                   Read twice and still off? Retake with just the receipt in the frame.{' '}
-                  <button type="button" className="z-link" onClick={() => navigate('/scan')}>
+                  <button type="button" className="z-link" onClick={retake}>
                     Retake
                   </button>
                 </p>

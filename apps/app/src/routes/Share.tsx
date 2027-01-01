@@ -1,9 +1,10 @@
 import { includedLabel, isCounted, isIncludedCharge, sum, withCountedFlags } from '@zeno/core';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, FlowHeader, isOnZeno, PaidTick, ZenoBadge } from '../components/ui';
+import { useGoBack } from '../lib/back';
 import { api } from '../lib/clients';
 import { billName, computeShares, toBillInput, useDraft, type Draft } from '../lib/draft';
 import { config } from '../lib/config';
@@ -96,7 +97,7 @@ export function Share() {
   // Your own full name from your profile, also on bills saved before names were shown in full.
   const myName = billName(me?.profile?.display_name ?? '') || null;
   const myAvatar = useMyAvatar();
-  const navigate = useNavigate();
+  const goBack = useGoBack();
   const [size, setSize] = useState<ShareSize>('chat');
   // The picture, or for a big group the PDF (with its first page to show).
   const [preview, setPreview] = useState<{ url: string; blob: Blob; pages?: number } | null>(null);
@@ -250,7 +251,7 @@ export function Share() {
       const { path, warnings } = await saveDraft(d, signedIn);
       leaving.current = true;
       clear();
-      navigate(path, { replace: true, state: warnings.length ? { warnings } : undefined });
+      goBack(path, warnings.length ? { warnings } : undefined);
     } catch (e) {
       setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
     } finally {
@@ -269,8 +270,8 @@ export function Share() {
             const to = d.editing.returnTo;
             leaving.current = true;
             if (!d.dirty) clear();
-            navigate(to, { replace: true });
-          } else navigate('/split');
+            goBack(to);
+          } else goBack('/split');
         }}
       />
       <main className="screen-main share-main">

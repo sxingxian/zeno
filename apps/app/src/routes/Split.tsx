@@ -26,6 +26,7 @@ import {
   tintVar,
 } from '../components/ui';
 import { ApiRequestError, errorMessage, Monkey } from '@zeno/ui';
+import { useGoBack } from '../lib/back';
 import { api } from '../lib/clients';
 import { titleCaseInput } from '../lib/format';
 import { listLocalBills } from '../lib/guest-store';
@@ -56,6 +57,7 @@ export function Split() {
   const { signedIn, me } = useSession();
   const myAvatar = useMyAvatar();
   const navigate = useNavigate();
+  const goBack = useGoBack();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const [sizing, setSizing] = useState<number | null>(null);
@@ -69,7 +71,7 @@ export function Split() {
   const tax = useReceiptTax(draft?.receipt.currency).name;
   const desk = useInDesk();
   if (!draft || !result)
-    return leaving.current ? null : <Navigate to={desk ? '/receipts' : '/scan'} replace />;
+    return leaving.current ? null : <Navigate to={desk ? '/receipts' : '/history'} replace />;
 
   const cur = draft.receipt.currency;
   const { shares, unassigned, fx } = result;
@@ -151,7 +153,7 @@ export function Split() {
       rememberLink(r.id, r.token);
       leaving.current = true;
       clear();
-      navigate(`/send/${r.id}`, { replace: true });
+      goBack(`/send/${r.id}`);
     } catch (e) {
       setSendError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
     } finally {

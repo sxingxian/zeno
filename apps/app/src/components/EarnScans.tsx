@@ -2,6 +2,7 @@ import { ApiRequestError } from '@zeno/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { consentCurrent, useAdConfig, useConsent } from '../lib/ads';
+import { inFlow } from '../lib/back';
 import { api } from '../lib/clients';
 import { formatDate } from '../lib/format';
 import { rememberQuota, useManualEntry } from '../lib/quota';
@@ -211,7 +212,8 @@ export function EarnScansSheet({
               className="z-btn z-btn--lg z-btn--block"
               onClick={() => {
                 onClose();
-                navigate('/scan');
+                // From Check (out of scans) the scanner takes its place; from History it opens on top.
+                navigate('/scan', { replace: inFlow(window.location.pathname) });
               }}
             >
               Scan a receipt

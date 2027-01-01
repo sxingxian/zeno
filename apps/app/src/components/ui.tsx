@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from './Icon';
 import { useDeskTop, useInDesk } from './desk';
+import { useGoBack } from '../lib/back';
 import { knownQuota } from '../lib/quota';
 import { handOverPhoto } from '../lib/receipt-detect';
 import type { Quota } from '../lib/types';
@@ -193,25 +194,14 @@ export function FlowHeader({
   action?: ReactNode;
 }) {
   const navigate = useNavigate();
+  const backToScreen = useGoBack();
+  const goBack = () => (onBack ? onBack() : backTo ? backToScreen(backTo) : navigate(-1));
   const desk = useInDesk();
-  if (desk)
-    return (
-      <DeskFlowHead
-        title={title}
-        step={step}
-        action={action}
-        onBack={() => (onBack ? onBack() : backTo ? navigate(backTo) : navigate(-1))}
-      />
-    );
+  if (desk) return <DeskFlowHead title={title} step={step} action={action} onBack={goBack} />;
   return (
     <header className="flow-header">
       <div className="z-between">
-        <button
-          type="button"
-          className="z-icon-btn glass"
-          aria-label="Back"
-          onClick={() => (onBack ? onBack() : backTo ? navigate(backTo) : navigate(-1))}
-        >
+        <button type="button" className="z-icon-btn glass" aria-label="Back" onClick={goBack}>
           <Icon name="back" />
         </button>
         <h1 className="flow-title">{title}</h1>
