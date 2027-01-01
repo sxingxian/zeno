@@ -438,7 +438,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
                   <h2 className="month">{monthLabel(k)}</h2>
                   {i === 0 && canCombine && (
                     <Link to="/combine" className="combine-link">
-                      <Icon name="divide" size={17} /> Combine bills
+                      <Icon name="merge" size={17} /> Combine bills
                     </Link>
                   )}
                 </div>

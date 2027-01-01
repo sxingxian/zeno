@@ -782,7 +782,7 @@ export function Receipts() {
       actions={
         <>
           <Link to="/combine" className="z-btn z-btn--ghost">
-            <Icon name="divide" size={18} /> Combine bills
+            <Icon name="merge" size={18} /> Combine bills
           </Link>
           <button
             type="button"
