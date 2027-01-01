@@ -23,6 +23,7 @@ import {
   SettingsHome,
 } from './routes/Settings';
 import { Share } from './routes/Share';
+import { KindPage, SpendingDesk } from './routes/Spending';
 import { EmailConfirmed, SignIn } from './routes/SignIn';
 import { Combine } from './routes/Combine';
 import { ChooseUsername } from './routes/ChooseUsername';
@@ -135,6 +136,8 @@ function AppRoutes() {
             <Route path="/bills/:id" element={<BillDetail desktop />} />
             <Route path="/friends" element={<FriendsDesk />} />
             <Route path="/friends/:ref" element={<FriendsDesk />} />
+            <Route path="/spending" element={<SpendingDesk />} />
+            <Route path="/spending/:kind" element={<SpendingDesk />} />
             <Route path="/splits" element={<Splits />} />
             <Route path="/shared" element={<Splits />} />
             <Route path="/reports" element={<Reports />} />
@@ -187,6 +190,8 @@ function AppRoutes() {
       <Route path="/history" element={<History />} />
       <Route path="/friends" element={<Navigate to="/history?show=friends" replace />} />
       <Route path="/friends/:ref" element={<FriendPage />} />
+      <Route path="/spending" element={<Navigate to="/history?show=spending" replace />} />
+      <Route path="/spending/:kind" element={<KindPage />} />
       <Route path="/shared" element={<History sharedOnly />} />
       <Route path="/bills/:id" element={<BillDetail />} />
       <Route path="/receipts/:id" element={<BillDetail />} />

@@ -51,7 +51,9 @@ export interface LinkView {
     date: string | null;
     currency: string;
     totalCents: number;
-    items: { name: string; qty: number; totalCents: number }[];
+    items: { name: string; qty: number; totalCents: number; printed?: string }[];
+    /** The names are translations. */
+    translated?: boolean;
     adjustments: Pick<
       Adjustment,
       'kind' | 'label' | 'amountCents' | 'ratePercent' | 'afterCharges' | 'credit'

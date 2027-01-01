@@ -62,14 +62,18 @@ export type ScanPhase = 'reading' | 'backup' | 'second_pass' | 'recheck';
  * then the result. A slow read keeps going instead of timing out.
  * Errors come back as ApiRequestError, the same as the other API calls.
  */
-export async function scanReceipt<T>(form: FormData, onPhase: (p: ScanPhase) => void): Promise<T> {
+export async function scanReceipt<T>(
+  form: FormData,
+  onPhase: (p: ScanPhase) => void,
+  path = '/v1/scans',
+): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const headers: Record<string, string> = {
     Accept: 'application/x-ndjson',
     'X-Zeno-Device': deviceHint(),
   };
   if (data.session?.access_token) headers.Authorization = `Bearer ${data.session.access_token}`;
-  const res = await fetch(`${config.apiUrl}/v1/scans`, {
+  const res = await fetch(`${config.apiUrl}${path}`, {
     method: 'POST',
     headers,
     body: form,

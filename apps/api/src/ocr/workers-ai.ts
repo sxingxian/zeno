@@ -2,9 +2,11 @@ import {
   checkArithmetic,
   formatMoney,
   parseModelReceipt,
+  readPart,
   RECEIPT_JSON_SCHEMA,
   type ArithmeticResult,
   type ParsedReceipt,
+  type ReceiptPart,
 } from '@zeno/core';
 import type { Env } from '../env';
 
@@ -18,6 +20,8 @@ import type { Env } from '../env';
 
 export type OcrOutcome =
   | { ok: true; receipt: ParsedReceipt; check: ArithmeticResult; model: string; latencyMs: number }
+  /** Part of a long receipt: lines with prices, and no total in the photo (or one of several photos). */
+  | { ok: 'part'; part: ReceiptPart; model: string; latencyMs: number }
   | {
       ok: false;
       reason: 'unreadable' | 'timeout' | 'error';
@@ -50,6 +54,10 @@ export interface OcrHooks {
   onPhase?: (phase: OcrPhase) => void;
   /** Overrides the time budget for this scan (streamed scans can wait longer). */
   budgetMs?: number;
+  /** The app can take the rest in more photos: a receipt that is cut off comes back as a part. */
+  long?: boolean;
+  /** One of the later photos of a long receipt. Always comes back as a part. */
+  part?: boolean;
 }
 
 export interface OcrProvider {
@@ -153,6 +161,16 @@ Example: {"m":"Kopi Corner","d":"21/10/2026","t":"13:05","k":"SG","c":"SGD","i":
 Example with prices that include GST: {"m":"Toast Box","d":"22-10-26","t":"08:10","k":"SG","c":"SGD","i":[["Kopi",1,"1.90",null]],"s":null,"a":[["tax","GST 9% incl.","0.16",9]],"x":["tax"],"T":"1.90"}
 Example with item promos: {"m":"7-Eleven","d":"26 Oct 2026","t":"10:55","k":"SG","c":"SGD","i":[["Iced coffee can",1,"2.60","1.60"],["Sour candy",1,"1.30","0.30"]],"s":null,"a":[["tax","GST AMT","0.16",null]],"x":["tax"],"T":"2.00"}`;
 
+/**
+ * Sent only when the app can take a long receipt in parts, so an ordinary scan
+ * asks exactly what it always has.
+ */
+const SYSTEM_LONG = `${SYSTEM}
+A long receipt can run past the edge of the photo. When the final total isn't in the photo, give "T":null and add "z":1.
+Never add the prices up yourself. Leave out a line that is cut through so its price can't be read.`;
+const ASK_PART = `This photo is one part of a long receipt, continued from another photo. Return the JSON for what this photo shows,
+every line from top to bottom. It may have no shop name, date or total: give null for what isn't there, and never guess it.`;
+
 /** The named-field shape, for the text model's JSON mode (second pass). */
 const SYSTEM_FULL = `You read receipt text and return its contents as JSON.
 ${RULES}
@@ -183,6 +201,7 @@ export function expandCompact(raw: unknown): unknown {
     })),
     total: o.T ?? null,
     included: Array.isArray(o.x) ? o.x : null,
+    ...(o.z ? { cut: true } : {}),
   };
 }
 
@@ -281,6 +300,10 @@ type Parsed = ReturnType<typeof parseModelReceipt>;
 interface Attempt {
   model: string;
   parsed: Parsed | null;
+  /** What the photo shows, when it may be one of several. */
+  part: ReceiptPart | null;
+  /** The reader says the receipt runs past the photo. */
+  cut: boolean;
   error: unknown;
 }
 
@@ -335,13 +358,28 @@ export class WorkersAiOcr implements OcrProvider {
 
   private read(model: string, messages: unknown[], deadline: number): Promise<Attempt> {
     return this.run(model, inputFor(model, messages as ChatMessage[]), deadline - Date.now()).then(
-      (r) => ({ model, parsed: parseModelReceipt(expandCompact(extractJson(r))), error: null }),
-      (error: unknown) => ({ model, parsed: null, error }),
+      (r) => {
+        const raw = expandCompact(extractJson(r));
+        const part = readPart(raw);
+        return {
+          model,
+          parsed: parseModelReceipt(raw),
+          part,
+          cut: !!part && part.total == null && !!(raw as { cut?: boolean }).cut,
+          error: null,
+        };
+      },
+      (error: unknown) => ({ model, parsed: null, part: null, cut: false, error }),
     );
   }
 
   /** Main model, hedged by the fallback model; resolves with the first valid read, else the most useful failure. */
-  private race(messages: unknown[], deadline: number, onPhase?: (p: OcrPhase) => void): Promise<Attempt> {
+  private race(
+    messages: unknown[],
+    deadline: number,
+    onPhase?: (p: OcrPhase) => void,
+    enough: (a: Attempt) => boolean = (a) => !!a.parsed?.ok,
+  ): Promise<Attempt> {
     const primary = this.env.OCR_MODEL;
     const fallback = (this.env.OCR_FALLBACK_MODEL ?? '').trim();
     const hedge = fallback && fallback !== primary ? fallback : null;
@@ -362,7 +400,7 @@ export class WorkersAiOcr implements OcrProvider {
           pending -= 1;
           outcomes.push(a);
           if (done) return;
-          if (a.parsed?.ok) return finish(a);
+          if (enough(a)) return finish(a);
           // The daily allowance is per account: another model would fail the same way.
           if (a.error && a.model === hedge) {
             // For Cloudflare logs: a backup model that can't take this input shows up here.
@@ -526,14 +564,41 @@ export class WorkersAiOcr implements OcrProvider {
         { type: 'image_url', image_url: { url: dataUrl } },
       ],
     };
-    const messages = [{ role: 'system', content: SYSTEM }, photo];
+    const long = !!(hooks.long || hooks.part);
+    if (hooks.part) photo.content[0]!.text = ASK_PART;
+    const messages = [{ role: 'system', content: long ? SYSTEM_LONG : SYSTEM }, photo];
 
     let model = this.env.OCR_MODEL;
     try {
-      const first = await this.race(messages, deadline, hooks.onPhase);
+      if (hooks.part) {
+        // One reading: whether it all adds up is only known once the parts are joined.
+        const a = await this.race(messages, deadline, hooks.onPhase, (x) => x.part != null);
+        model = a.model;
+        if (a.error != null && !a.part) throw a.error;
+        const latencyMs = Date.now() - started;
+        return a.part
+          ? { ok: 'part', part: a.part, model, latencyMs }
+          : { ok: false, reason: 'unreadable', model, latencyMs };
+      }
+      const first = await this.race(
+        messages,
+        deadline,
+        hooks.onPhase,
+        (x) => !!x.parsed?.ok || (long && x.cut),
+      );
       model = first.model;
+      // Cut off: nothing to read again until the rest is photographed.
+      if (long && !first.parsed?.ok && first.cut && first.part)
+        return { ok: 'part', part: first.part, model, latencyMs: Date.now() - started };
       let parsed = first.parsed;
-      if (!parsed?.ok && first.error == null && deadline - Date.now() >= this.timing.secondPassMinMs) {
+      // Both readers saw lines and no total: another pass over the same photo won't find one.
+      const noTotal = long && !!first.part && first.part.total == null;
+      if (
+        !parsed?.ok &&
+        !noTotal &&
+        first.error == null &&
+        deadline - Date.now() >= this.timing.secondPassMinMs
+      ) {
         // A model answered but not with a usable receipt: transcribe, then structure with a text model.
         hooks.onPhase?.('second_pass');
         parsed = (await this.transcribeAndStructure(model, photo as ChatMessage, deadline)) ?? parsed;
@@ -560,6 +625,8 @@ export class WorkersAiOcr implements OcrProvider {
           latencyMs,
         };
       }
+      // Every line was read but never a total: the person can add the rest, or carry on without it.
+      if (noTotal) return { ok: 'part', part: first.part!, model, latencyMs };
       if (first.error != null && !parsed) throw first.error;
       return { ok: false, reason: 'unreadable', model, latencyMs };
     } catch (e) {

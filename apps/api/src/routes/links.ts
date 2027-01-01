@@ -64,6 +64,7 @@ type LinkReceipt = Pick<
   | 'totalCents'
   | 'fx'
   | 'treat'
+  | 'translation'
 >;
 type Pick<T, K extends keyof T> = { [P in K]: T[P] };
 
@@ -102,6 +103,7 @@ const receiptOf = (b: BillInput): LinkReceipt => ({
   totalCents: b.totalCents,
   fx: b.fx,
   treat: b.treat,
+  translation: b.translation,
 });
 
 /** Things that changed under someone's finger are 409 with a code the app explains. */
@@ -166,10 +168,12 @@ async function loadBill(env: Env, billId: string) {
       totalCents: Number(i.total_cents),
       unitPriceCents: i.unit_price_cents == null ? null : Number(i.unit_price_cents),
       discountCents: Number(i.discount_cents ?? 0),
+      ...(i.printed_name ? { printed: i.printed_name as string } : {}),
     })),
     subtotalCents: b.subtotal_cents == null ? null : Number(b.subtotal_cents),
     adjustments: b.adjustments ?? [],
     treat: b.treat ?? null,
+    translation: b.translation ?? null,
     totalCents: Number(b.total_cents),
     fx:
       b.fx_currency && b.fx_rate != null && b.fx_source
@@ -213,7 +217,13 @@ async function view(env: Env, link: LinkRow, user: AuthUser) {
     date: r.date,
     currency: r.currency,
     totalCents: r.totalCents,
-    items: r.items.map((i) => ({ name: i.name, qty: i.qty, totalCents: i.totalCents })),
+    items: r.items.map((i) => ({
+      name: i.name,
+      qty: i.qty,
+      totalCents: i.totalCents,
+      ...(i.printed ? { printed: i.printed } : {}),
+    })),
+    translated: !!r.translation,
     adjustments: r.adjustments
       .filter((a) => a.counted !== false)
       // Enough to work out every share on the phone, exactly as the server does.

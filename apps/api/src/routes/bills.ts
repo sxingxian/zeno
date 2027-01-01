@@ -8,6 +8,7 @@ import {
   Platform,
   ReceiptItemSchema,
   splitBill,
+  TranslationSchema,
   TreatSchema,
   validPortion,
   validTreat,
@@ -97,6 +98,8 @@ export const BillInput = z
     splitMode: z.enum(['items', 'even']).default('items'),
     /** Someone's treat: who pays nothing, and who shares their cost. */
     treat: TreatSchema.nullable().default(null),
+    /** Set while the names are translations; each item has its own printed name. */
+    translation: TranslationSchema.nullable().default(null),
     status: z.enum(['open', 'settled']).default('open'),
     platform: Platform.default('pwa'),
     /** Settle in another currency: shares are converted at this rate (to per one unit of `currency`). */
@@ -227,6 +230,7 @@ export function buildBillPayload(b: BillInput) {
     totalCents: b.totalCents,
     adjustments: b.adjustments,
     treat: validTreat(b.treat, b.participants.length),
+    translation: b.translation,
     splitMode: b.splitMode,
     status: b.status,
     platform: b.platform,
@@ -237,6 +241,7 @@ export function buildBillPayload(b: BillInput) {
       totalCents: it.totalCents,
       unitPriceCents: it.unitPriceCents ?? null,
       discountCents: it.discountCents ?? 0,
+      printed: it.printed && it.printed !== it.name ? it.printed : null,
     })),
     participants: b.participants.map((p, position) => ({
       position,

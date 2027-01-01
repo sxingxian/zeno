@@ -19,6 +19,10 @@ export const ERROR_COPY: Record<string, string> = {
   ocr_failed: 'Zeno couldn’t read the receipt just now. Please try again, or type it in.',
   ocr_timeout:
     'Reading the receipt took too long. Try again with the receipt flat, filling the frame, in good light.',
+  photos_used_up: 'That receipt has used all its photos. Carry on with what’s been read.',
+  translate_failed: 'The names couldn’t be translated just now. Please try again.',
+  translations_used_up: 'That’s all the translations for today. Please try again tomorrow.',
+  too_many_kinds: 'You’ve moved as many items as Zeno can remember.',
   image_too_large: 'That photo is too large. Try again with a smaller one.',
   unsupported_image: 'Please use a JPEG, PNG or WebP photo.',
   challenge_failed: 'Please complete the check and try again.',

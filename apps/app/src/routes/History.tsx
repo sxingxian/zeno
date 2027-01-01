@@ -3,6 +3,7 @@ import { ApiRequestError, Monkey, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router';
 import { FriendsPanel } from './Friends';
+import { SpendingPanel } from './Spending';
 import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, PageHeader, SkeletonList, TabBar } from '../components/ui';
 import { api } from '../lib/clients';
@@ -22,6 +23,12 @@ import { useCountry } from '../lib/tax';
 import { computeShares } from '../lib/draft';
 import { InstallHint } from '../components/InstallHint';
 import { receiptTaxName } from '@zeno/core';
+
+const SECTIONS = [
+  { id: 'bills', label: 'Bills' },
+  { id: 'friends', label: 'Friends' },
+  { id: 'spending', label: 'Spending' },
+] as const;
 
 interface Row {
   id: string;
@@ -52,7 +59,8 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
 
   const [links, setLinks] = useState<OpenLink[]>([]);
   const [params, setParams] = useSearchParams();
-  const friends = !sharedOnly && params.get('show') === 'friends';
+  const asked = sharedOnly ? null : params.get('show');
+  const show = SECTIONS.find((s) => s.id === asked)?.id ?? 'bills';
 
   const load = useCallback(
     async (before?: string) => {
@@ -186,25 +194,26 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
       </PageHeader>
       {!sharedOnly && (
         <div className="z-seg history-seg" role="group" aria-label="Show">
-          <button
-            type="button"
-            aria-pressed={!friends}
-            onClick={() => setParams({}, { replace: true, preventScrollReset: true })}
-          >
-            Bills
-          </button>
-          <button
-            type="button"
-            aria-pressed={friends}
-            onClick={() => setParams({ show: 'friends' }, { replace: true, preventScrollReset: true })}
-          >
-            Friends
-          </button>
+          {SECTIONS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              aria-pressed={s.id === show}
+              onClick={() =>
+                setParams(s.id === 'bills' ? {} : { show: s.id }, {
+                  replace: true,
+                  preventScrollReset: true,
+                })
+              }
+            >
+              {s.label}
+            </button>
+          ))}
         </div>
       )}
-      {friends ? (
+      {show !== 'bills' ? (
         <main className="screen-main history-main">
-          <FriendsPanel />
+          {show === 'friends' ? <FriendsPanel /> : <SpendingPanel />}
         </main>
       ) : (
         <main className="screen-main history-main">

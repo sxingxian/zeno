@@ -14,6 +14,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { RemindSheet, SaidPaidCard, type Reminder } from '../components/claim';
 import { Icon } from '../components/Icon';
+import { Printed } from '../components/translate';
 import { Avatar, ErrorNote, FlowHeader, isOnZeno, PaidTick, Sheet, Spinner } from '../components/ui';
 import { api } from '../lib/clients';
 import { DeskPage, SectionError, SkeletonCard } from '../components/desk';
@@ -208,6 +209,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                 <span>
                   {it.qty > 1 ? `${it.qty} ` : ''}
                   {it.name}
+                  <Printed name={it.printed_name} />
                   {b.split_mode === 'items' && <span className="receipt-who">{whoHad(it.id)}</span>}
                 </span>
                 <span>{formatMoney(Number(it.total_cents) + off, cur, { symbol: false })}</span>
@@ -748,6 +750,7 @@ export function LocalBillDetail() {
                   <span>
                     {it.qty > 1 ? `${it.qty} ` : ''}
                     {it.name}
+                    <Printed name={it.printed} />
                   </span>
                   <span>{formatMoney(itemPriceBeforePromo(it), cur, { symbol: false })}</span>
                 </li>

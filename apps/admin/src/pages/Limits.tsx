@@ -38,7 +38,15 @@ const TIERS: { id: Tier; label: string }[] = [
   { id: 'paid', label: 'Plus' },
 ];
 /** `fallback`: what the system uses when the setting has never been saved. */
-const SETTINGS: { key: string; label: string; help: string; unit: string; fallback: number }[] = [
+const SETTINGS: {
+  key: string;
+  label: string;
+  help: string;
+  unit: string;
+  fallback: number;
+  /** The most it can be, when that's less than the usual ceiling. */
+  max?: number;
+}[] = [
   {
     fallback: 90,
     key: 'history_days_free',
@@ -59,6 +67,14 @@ const SETTINGS: { key: string; label: string; help: string; unit: string; fallba
     label: 'Guest scans per network per day',
     help: 'Extra ceiling across all guest sessions on one network (hashed IP).',
     unit: 'scans',
+  },
+  {
+    fallback: 4,
+    max: 4,
+    key: 'scan_max_photos',
+    label: 'Photos for one long receipt',
+    help: 'Counts as one scan, but each photo is one AI reading. 1 turns long receipts off.',
+    unit: 'photos',
   },
   {
     fallback: 50,
@@ -124,7 +140,7 @@ export function LimitsPage() {
     ) ||
     changedSettings.some((s) => {
       const n = Number(settingDraft[s.key]);
-      return !Number.isInteger(n) || n < 1 || n > 36500;
+      return !Number.isInteger(n) || n < 1 || n > (s.max ?? 36500);
     });
   const count = changedLimits.length + changedSettings.length;
 

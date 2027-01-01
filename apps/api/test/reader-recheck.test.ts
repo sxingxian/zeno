@@ -78,7 +78,7 @@ describe('a scan that does not add up is read again before anyone sees it', () =
       onPhase: (p) => phases.push(p),
     });
     expect(out.ok).toBe(true);
-    if (!out.ok) return;
+    if (out.ok !== true) return;
     expect(calls).toEqual(['main', 'main']);
     expect(phases).toEqual(['reading', 'recheck']);
     expect(out.check.ok).toBe(true);
@@ -90,7 +90,7 @@ describe('a scan that does not add up is read again before anyone sees it', () =
   it('then the other model, when the first still gets it wrong', async () => {
     const { env, calls } = envWith({ main: { response: WRONG }, backup: { response: RIGHT } });
     const out = await new WorkersAiOcr(env, FAST).extract(JPEG, 'image/jpeg');
-    expect(out.ok && out.check.ok).toBe(true);
+    expect(out.ok === true && out.check.ok).toBe(true);
     expect(calls).toEqual(['main', 'main', 'backup']);
   });
 
@@ -102,7 +102,7 @@ describe('a scan that does not add up is read again before anyone sees it', () =
     });
     const out = await new WorkersAiOcr(env, FAST).extract(JPEG, 'image/jpeg');
     expect(out.ok).toBe(true);
-    if (!out.ok) return;
+    if (out.ok !== true) return;
     expect(out.check.ok).toBe(false);
     expect(out.receipt.inclusive).toEqual(['tax']);
     expect(calls).toEqual(['main', 'main', 'backup', 'main', 'text']);
@@ -111,7 +111,7 @@ describe('a scan that does not add up is read again before anyone sees it', () =
   it('takes no second read when the first adds up', async () => {
     const { env, calls } = envWith({ main: { response: RIGHT } });
     const out = await new WorkersAiOcr(env, FAST).extract(JPEG, 'image/jpeg');
-    expect(out.ok && out.check.ok).toBe(true);
+    expect(out.ok === true && out.check.ok).toBe(true);
     expect(calls).toEqual(['main']);
   });
 });

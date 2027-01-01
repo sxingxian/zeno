@@ -10,3 +10,6 @@ export * from './fees';
 export * from './legal';
 export * from './combine';
 export * from './extras';
+export * from './long';
+export * from './kinds';
+export * from './language';

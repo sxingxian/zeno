@@ -1,8 +1,10 @@
+import { joinParts, type JoinAnswers } from '@zeno/core';
 import { ApiRequestError, Monkey, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
-import { ErrorNote, Steps } from '../components/ui';
+import { KeepsGoing, PartGhost, ReceiptParts } from '../components/LongReceipt';
+import { ErrorNote, Sheet, Steps } from '../components/ui';
 import { scanReceipt } from '../lib/clients';
 import { billName, emptyReceipt, newDraft, useDraft } from '../lib/draft';
 import {
@@ -17,9 +19,10 @@ import {
 } from '../lib/receipt-detect';
 import { useSession } from '../lib/session';
 import { CropEditor } from '../components/CropEditor';
+import { photosLeft, readWaiting, stackPhotos, type LongReceipt } from '../lib/long-receipt';
 import { saveReceiptPhoto } from '../lib/receipt-photo';
 import { knownQuota, loadQuota, rememberQuota, useManualEntry } from '../lib/quota';
-import type { Quota, ScanResponse } from '../lib/types';
+import type { PartResponse, Quota, ScanResponse } from '../lib/types';
 
 export function quotaText(q: Quota | null, tier: string | undefined): string {
   if (!q) return '';
@@ -31,6 +34,20 @@ export function quotaText(q: Quota | null, tier: string | undefined): string {
 }
 
 type Cam = 'starting' | 'live' | 'off';
+
+/**
+ * The receipt as found, kept right up to the top or bottom of the photo where
+ * it comes near one: a part runs off the edge, so its first or last line may
+ * be there.
+ */
+function partRect(found: Rect | null, v: HTMLVideoElement): Rect | null {
+  if (!found) return null;
+  const h = v.videoHeight;
+  const top = found.y < h * 0.12 ? 0 : Math.max(0, found.y - h * 0.02);
+  const end = found.y + found.h;
+  const bottom = end > h * 0.88 ? h : Math.min(h, end + h * 0.02);
+  return { x: found.x, y: top, w: found.w, h: bottom - top };
+}
 
 /** Torch is only offered where the browser exposes it (mostly Android Chrome). */
 function torchCapable(track: MediaStreamTrack | undefined): boolean {
@@ -95,6 +112,15 @@ export function Scan() {
   const [handed] = useState(() => peekHandedPhoto());
   const handedSent = useRef(false);
 
+  // A receipt too long for one photo, being put together.
+  const [long, setLong] = useState<LongReceipt | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const partId = useRef(0);
+  const longRef = useRef(long);
+  longRef.current = long;
+  useEffect(() => () => longRef.current?.parts.forEach((p) => URL.revokeObjectURL(p.url)), []);
+  const partCamera = long?.view === 'camera';
+
   useEffect(() => {
     if (!session) return;
     loadQuota().then((q) => {
@@ -134,7 +160,7 @@ export function Scan() {
   }, []);
 
   // The camera runs only while this screen is visible, and only once there are scans left.
-  const mayScan = quotaChecked && quota?.remaining !== 0 && !handed;
+  const mayScan = long ? partCamera : quotaChecked && quota?.remaining !== 0 && !handed;
   useEffect(() => {
     if (!session || !mayScan) return;
     void startCamera();
@@ -289,8 +315,10 @@ export function Scan() {
       timers.push(window.setTimeout(() => setStage((s) => (s === 'reading' ? 'long' : s)), 12_000));
       const form = new FormData();
       form.append('image', image, 'receipt.jpg');
+      // This app can take the rest of a receipt that runs past the photo.
+      form.append('long', '1');
       // Progress comes from the API while it reads: a second reader, then a closer look.
-      const res = await scanReceipt<ScanResponse>(form, (p) => {
+      const res = await scanReceipt<ScanResponse | PartResponse>(form, (p) => {
         if (p === 'backup' || p === 'second_pass' || p === 'recheck') setStage(p);
         else setStage((s) => (s === 'sending' ? 'reading' : s));
       });
@@ -299,6 +327,21 @@ export function Scan() {
       justScanned.current = true;
       rememberQuota(res.quota);
       stopCamera();
+      if (res.part) {
+        const first: LongReceipt = {
+          scanId: res.scanId,
+          reads: res.scanId ? res.photosLeft : 0,
+          parts: [{ id: partId.current++, blob: image, url: URL.createObjectURL(image), part: res.part }],
+          view: 'ask',
+          retake: null,
+          answers: {},
+          question: null,
+        };
+        setLong(first);
+        // No more photos to be had: carry on with what this one shows.
+        if (first.reads === 0) await finishLong(first);
+        return;
+      }
       const d = newDraft(res.receipt, res.check, ownerName);
       // Kept on this phone so it can be looked at while checking; deleted with the bill.
       if (d.scannedAt) await saveReceiptPhoto(image, d.scannedAt);
@@ -340,9 +383,83 @@ export function Scan() {
     }
   }
 
+  // ------------------------------------------------ a receipt in several photos
+
+  function addPart(blob: Blob) {
+    if (!long) return;
+    const made = { id: partId.current++, blob, url: URL.createObjectURL(blob), part: null };
+    const parts = [...long.parts];
+    if (long.retake != null) {
+      const old = parts[long.retake];
+      if (old) URL.revokeObjectURL(old.url);
+      parts[long.retake] = made;
+    } else parts.push(made);
+    const next: LongReceipt = { ...long, parts, retake: null, answers: {} };
+    // A retake goes back to the list; so does the last photo there can be.
+    const more = long.retake == null && photosLeft(next) > 0;
+    setLong({ ...next, view: more ? 'camera' : 'parts' });
+    if (more && !stream.current) void startCamera();
+  }
+
+  async function partShutter(v: HTMLVideoElement) {
+    setBusy(true);
+    setError(null);
+    try {
+      addPart(await encodeReceipt(v, v.videoWidth, v.videoHeight, partRect(lastRect.current, v)));
+    } catch {
+      setError(errorMessage('request_failed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Join what's been read. Stops to ask only when nothing printed can settle it. */
+  async function finishLong(l: LongReceipt, answers: JoinAnswers = l.answers) {
+    const joined = joinParts(
+      l.parts.flatMap((p) => (p.part ? [p.part] : [])),
+      answers,
+    );
+    if (!joined) {
+      setLong({ ...l, view: 'parts' });
+      setError(errorMessage('receipt_unreadable'));
+      return;
+    }
+    if (joined.question) {
+      setLong({ ...l, view: 'parts', answers, question: joined.question });
+      return;
+    }
+    const d = {
+      ...newDraft(joined.receipt, joined.check, ownerName),
+      joined: { photos: l.parts.length, repeated: joined.repeated },
+    };
+    if (d.scannedAt) {
+      const blobs = joined.order.map((i) => l.parts[i]!.blob);
+      await saveReceiptPhoto(await stackPhotos(blobs).catch(() => blobs[0]!), d.scannedAt);
+    }
+    start(d);
+    navigate('/check');
+  }
+
+  async function readLong() {
+    if (!long) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = { ...long, ...(await readWaiting(long)) };
+      setLong(next);
+      if (next.parts.every((p) => p.part)) await finishLong(next);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function shutter() {
     if (busy) return;
     const v = video.current;
+    if (partCamera && cam === 'live' && v?.videoWidth) {
+      void partShutter(v);
+      return;
+    }
     if (cam === 'live' && v && v.videoWidth) {
       // Framed automatically: the receipt as found now, else as last seen, else the whole frame.
       void upload(() => prepareCameraFrame(v, lastRect.current), true);
@@ -355,7 +472,7 @@ export function Scan() {
     if (!file) return;
     setError(null);
     setErrorCode(null);
-    if (outOfScans) return manual(quota);
+    if (outOfScans && !long) return manual(quota);
     if (!file.type.startsWith('image/')) return setError(errorMessage('unsupported_image'));
     if (file.size > 25 * 1024 * 1024) return setError(errorMessage('image_too_large'));
     stopCamera();
@@ -367,6 +484,11 @@ export function Scan() {
       const preview = await encodeReceipt(bitmap, width, height, null, 1600);
       setCropping({ bitmap, preview, url: URL.createObjectURL(preview), width, height, rect });
     } catch {
+      if (long) {
+        setError(errorMessage('unsupported_image'));
+        void startCamera();
+        return;
+      }
       // A format this browser can't open: read it as it is, no crop.
       void upload(() => prepareReceiptPhoto(file), false);
     }
@@ -381,13 +503,24 @@ export function Scan() {
 
   function cancelCrop() {
     endCrop()?.bitmap.close();
-    if (handed) navigate('/history');
+    if (handed && !long) navigate('/history');
     else void startCamera();
   }
 
   function confirmCrop() {
     const c = endCrop();
     if (!c) return;
+    if (long) {
+      setBusy(true);
+      encodeReceipt(c.bitmap, c.width, c.height, c.rect)
+        .then(addPart)
+        .catch(() => setError(errorMessage('request_failed')))
+        .finally(() => {
+          c.bitmap.close();
+          setBusy(false);
+        });
+      return;
+    }
     const whole = c.rect.x <= 1 && c.rect.y <= 1 && c.rect.w >= c.width - 2 && c.rect.h >= c.height - 2;
     void upload(async () => {
       try {
@@ -419,41 +552,107 @@ export function Scan() {
     navigate('/check', { replace: !!outOf });
   }
 
+  // The part the next photo carries on from, and how far along it is.
+  const at = long ? (long.retake ?? long.parts.length) : 0;
+  const ghost = partCamera && at > 0 ? long?.parts[at - 1] : undefined;
+  const taken = long?.parts.length ?? 0;
+
+  const leaveSheet = (
+    <Sheet open={leaving} onClose={() => setLeaving(false)} title="Leave this receipt?">
+      <p className="z-muted sheet-text">The photos are deleted, and the scan has already been used.</p>
+      <div className="btn-pair">
+        <button
+          type="button"
+          className="z-btn z-btn--block z-btn--soft z-btn--lg"
+          onClick={() => {
+            stopCamera();
+            navigate('/history');
+          }}
+        >
+          Leave
+        </button>
+        <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={() => setLeaving(false)}>
+          Keep going
+        </button>
+      </div>
+    </Sheet>
+  );
+
+  if (long?.view === 'parts')
+    return (
+      <>
+        <ReceiptParts
+          long={long}
+          busy={busy}
+          error={error}
+          onRetake={(i) => {
+            setError(null);
+            setStill(null);
+            setLong({ ...long, view: 'camera', retake: i });
+          }}
+          onRemove={(i) => {
+            URL.revokeObjectURL(long.parts[i]!.url);
+            setLong({ ...long, parts: long.parts.filter((_, n) => n !== i), answers: {} });
+          }}
+          onAdd={() => {
+            setError(null);
+            setStill(null);
+            setLong({ ...long, view: 'camera', retake: null });
+          }}
+          onRead={() => void readLong()}
+          onLeave={() => setLeaving(true)}
+          onAnswer={(key, a) => void finishLong({ ...long, question: null }, { ...long.answers, [key]: a })}
+          onCloseQuestion={() => setLong({ ...long, question: null })}
+        />
+        {leaveSheet}
+      </>
+    );
+
   const status = cropping
     ? 'Drag the corners to fit the receipt'
-    : busy
-      ? reading?.whole && (stage === 'sending' || stage === 'reading')
-        ? 'Reading the whole photo…'
-        : stage === 'sending'
-          ? 'Sending the photo…'
-          : stage === 'reading'
-            ? 'Zeno is reading the receipt…'
-            : stage === 'backup'
-              ? 'Taking a little longer than usual…'
-              : stage === 'recheck'
-                ? 'Checking the sums · reading it again'
-                : stage === 'second_pass'
-                  ? 'Almost there · taking a closer look'
-                  : 'Still reading · long receipts take a little longer'
-      : cam === 'live'
-        ? found
-          ? 'Receipt found · hold steady and tap'
-          : 'Point at the receipt · Zeno frames it for you'
+    : partCamera
+      ? cam === 'live'
+        ? ghost
+          ? 'Line up the last few items, so nothing is missed'
+          : 'Start from the top of the receipt'
         : cam === 'starting'
           ? 'Starting the camera…'
-          : 'Camera is off · tap the button to take a photo';
+          : 'Camera is off · tap the button to take a photo'
+      : busy
+        ? reading?.whole && (stage === 'sending' || stage === 'reading')
+          ? 'Reading the whole photo…'
+          : stage === 'sending'
+            ? 'Sending the photo…'
+            : stage === 'reading'
+              ? 'Zeno is reading the receipt…'
+              : stage === 'backup'
+                ? 'Taking a little longer than usual…'
+                : stage === 'recheck'
+                  ? 'Checking the sums · reading it again'
+                  : stage === 'second_pass'
+                    ? 'Almost there · taking a closer look'
+                    : 'Still reading · long receipts take a little longer'
+        : cam === 'live'
+          ? found
+            ? 'Receipt found · hold steady and tap'
+            : 'Point at the receipt · Zeno frames it for you'
+          : cam === 'starting'
+            ? 'Starting the camera…'
+            : 'Camera is off · tap the button to take a photo';
 
   // The frame: on the part being read while reading, else on the receipt the camera found, else centred.
-  const frameBox = busy ? reading : found;
-  const frameClass = busy
-    ? reading
-      ? reading.whole
-        ? ' is-reading is-whole'
-        : ' is-reading is-found'
-      : ''
-    : found
-      ? ' is-found'
-      : '';
+  const frameBox = partCamera ? null : busy ? reading : found;
+  const frameClass = partCamera
+    ? ' is-part'
+    : busy
+      ? reading
+        ? reading.whole
+          ? ' is-reading is-whole'
+          : ' is-reading is-found'
+        : ''
+      : found
+        ? ' is-found'
+        : '';
 
   return (
     <div ref={rootRef} className={`scan-cam${busy ? ' is-busy' : ''}${busy && reading ? ' is-reading' : ''}`}>
@@ -494,15 +693,23 @@ export function Scan() {
 
       <header className="scan-top">
         <div className="scan-bar">
-          <Link to="/history" className="cam-btn" aria-label="Close" onClick={stopCamera}>
-            <Icon name="close" />
-          </Link>
-          {quota ? (
+          {long ? (
+            <button type="button" className="cam-btn" aria-label="Close" onClick={() => setLeaving(true)}>
+              <Icon name="close" />
+            </button>
+          ) : (
+            <Link to="/history" className="cam-btn" aria-label="Close" onClick={stopCamera}>
+              <Icon name="close" />
+            </Link>
+          )}
+          {long ? (
+            <p className="cam-pill">{long.view === 'ask' ? 'Long receipt' : `Part ${at + 1}`}</p>
+          ) : quota ? (
             <p className={`cam-pill${outOfScans ? ' is-out' : ''}`}>{quotaText(quota, me?.tier)}</p>
           ) : (
             <span />
           )}
-          {torch != null ? (
+          {torch != null && long?.view !== 'ask' ? (
             <button
               type="button"
               className="cam-btn"
@@ -522,7 +729,7 @@ export function Scan() {
       <div
         ref={frameRef}
         className={`scan-frame-cam${frameClass}`}
-        hidden={!!cropping}
+        hidden={!!cropping || long?.view === 'ask'}
         aria-hidden="true"
         style={
           frameBox
@@ -547,7 +754,8 @@ export function Scan() {
             vectorEffect="non-scaling-stroke"
           />
         </svg>
-        {(cam === 'live' || busy) && <span className="scan-line" />}
+        {ghost && !cropping && <PartGhost url={ghost.url} n={at} />}
+        {(cam === 'live' || busy) && !partCamera && <span className="scan-line" />}
         {cam === 'off' && !busy && (
           <div className="scan-off">
             <Monkey eyes="open" width={72} height={72} />
@@ -556,14 +764,29 @@ export function Scan() {
         )}
       </div>
 
-      <p className="cam-status" role="status" aria-live="polite">
+      <p
+        className={`cam-status${partCamera && !cropping ? ' is-part' : ''}`}
+        role="status"
+        aria-live="polite"
+        hidden={long?.view === 'ask'}
+      >
         <Monkey eyes="open" width={24} height={24} />
         {status}
       </p>
 
-      <div className="scan-bottom">
+      <div className="scan-bottom" hidden={long?.view === 'ask'}>
         <ErrorNote message={error} />
         {error && errorCode && <p className="cam-code">Error code: {errorCode}</p>}
+        {partCamera && !cropping && (
+          <p className="part-tray" role="status">
+            <span>
+              {long.parts.map((p) => (
+                <img key={p.id} src={p.url} alt="" />
+              ))}
+            </span>
+            {taken} {taken === 1 ? 'photo' : 'photos'} taken, {photosLeft(long)} left
+          </p>
+        )}
         {cropping ? (
           <div className="cam-controls">
             <button
@@ -582,7 +805,7 @@ export function Scan() {
             <button
               type="button"
               className="shutter shutter--use"
-              aria-label="Read this part"
+              aria-label={long ? 'Use this part' : 'Read this part'}
               onClick={confirmCrop}
             >
               <Icon name="check" size={28} stroke={2.4} />
@@ -616,16 +839,49 @@ export function Scan() {
             >
               <span />
             </button>
-            <button type="button" className="cam-side" onClick={() => manual()} disabled={busy}>
-              <span>
-                <Icon name="pencil" size={22} />
-              </span>
-              Type it in
-            </button>
+            {partCamera ? (
+              <button
+                type="button"
+                className="cam-side is-done"
+                disabled={busy}
+                onClick={() => {
+                  setError(null);
+                  setLong({ ...long, view: 'parts', retake: null });
+                }}
+              >
+                <span>
+                  <Icon name="check" size={22} stroke={2.4} />
+                </span>
+                Done
+              </button>
+            ) : (
+              <button type="button" className="cam-side" onClick={() => manual()} disabled={busy}>
+                <span>
+                  <Icon name="pencil" size={22} />
+                </span>
+                Type it in
+              </button>
+            )}
           </div>
         )}
-        <p className="cam-note">The photo is read, then deleted. Location data is removed first.</p>
+        {!partCamera && (
+          <p className="cam-note">The photo is read, then deleted. Location data is removed first.</p>
+        )}
       </div>
+      {long && (
+        <KeepsGoing
+          open={long.view === 'ask' && !leaving && !busy}
+          left={photosLeft(long)}
+          onAdd={() => {
+            setStill(null);
+            setReading(null);
+            setLong({ ...long, view: 'camera' });
+          }}
+          onDone={() => void finishLong(long)}
+          onClose={() => setLong((l) => (l?.view === 'ask' ? { ...l, view: 'parts' } : l))}
+        />
+      )}
+      {leaveSheet}
 
       <input
         ref={nativeCamera}

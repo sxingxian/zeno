@@ -1,4 +1,12 @@
-import type { ArithmeticResult, Credit, ParsedReceipt, Platform, Treat } from '@zeno/core';
+import type {
+  ArithmeticResult,
+  Credit,
+  ParsedReceipt,
+  Platform,
+  ReceiptPart,
+  Translation,
+  Treat,
+} from '@zeno/core';
 import type { LegalPending } from './legal';
 
 export type Tier = 'guest' | 'free' | 'paid';
@@ -58,6 +66,16 @@ export interface ScanResponse {
   check: ArithmeticResult;
   quota: Quota;
   tier: Tier;
+  part?: undefined;
+}
+/** The receipt runs past the photo: what this one shows, and how many more the scan can take. */
+export interface PartResponse {
+  part: ReceiptPart;
+  scanId: string | null;
+  photosLeft: number;
+  quota: Quota;
+  tier: Tier;
+  receipt?: undefined;
 }
 
 export interface Person {
@@ -129,6 +147,8 @@ export interface BillDetail {
     }[];
     /** Someone's treat (absent on bills saved before treats). */
     treat?: Treat | null;
+    /** Set while the names are translations (absent on bills saved before them). */
+    translation?: Translation | null;
     category: string | null;
     split_mode: 'items' | 'even';
     status: 'open' | 'settled';
@@ -145,6 +165,8 @@ export interface BillDetail {
     id: string;
     position: number;
     name: string;
+    /** The name on the receipt, when `name` is a translation of it. */
+    printed_name?: string | null;
     qty: number;
     total_cents: number;
     unit_price_cents: number | null;

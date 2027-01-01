@@ -43,6 +43,7 @@ const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: '/receipts', label: 'Receipts', icon: 'receipt' },
   { to: '/friends', label: 'Friends', icon: 'people' },
   { to: '/splits', label: 'Splits', icon: 'divide' },
+  { to: '/spending', label: 'Spending', icon: 'trend' },
   { to: '/reports', label: 'Reports', icon: 'chart' },
 ];
 

@@ -36,6 +36,8 @@ import {
   WhoseSheet,
 } from '../components/extras';
 import { PhotoViewer } from '../components/PhotoViewer';
+import { Printed, TranslateRow } from '../components/translate';
+import { languageOf } from '../lib/translate';
 import { loadReceiptPhoto } from '../lib/receipt-photo';
 import { EarnScansSheet, useRewardOffer } from '../components/EarnScans';
 import { useInDesk } from '../components/desk';
@@ -307,6 +309,9 @@ export function Check() {
               placeholder="Where was this?"
               onChange={(e) => setReceipt((rc) => ({ ...rc, merchant: e.target.value || null }))}
             />
+            {r.translation?.merchant && r.translation.merchant !== r.merchant && (
+              <Printed name={`On the receipt: ${r.translation.merchant}`} />
+            )}
           </label>
           <div className="two-col two-col--date">
             <div className="z-field">
@@ -392,6 +397,36 @@ export function Check() {
           </p>
         )}
 
+        {draft.joined && (
+          <p className="z-note z-note--good joined-note" role="status">
+            <Icon name="layers" size={22} />
+            <span>
+              <strong>
+                {r.items.length} {r.items.length === 1 ? 'item' : 'items'} from {draft.joined.photos}{' '}
+                {draft.joined.photos === 1 ? 'photo' : 'photos'}
+              </strong>
+              <span>
+                {draft.joined.repeated > 0 &&
+                  `${draft.joined.repeated} ${draft.joined.repeated === 1 ? 'line was' : 'lines were'} in two photos and ${
+                    draft.joined.repeated === 1 ? 'is' : 'are'
+                  } counted once. `}
+                {printed == null
+                  ? 'No total was in the photo, so check nothing is missing.'
+                  : check.ok
+                    ? 'Everything adds up to the printed total.'
+                    : 'It doesn’t add up to the printed total yet.'}
+              </span>
+            </span>
+          </p>
+        )}
+
+        <TranslateRow
+          receipt={r}
+          language={languageOf(r)}
+          plus={plus}
+          onChange={(next) => setReceipt(() => next)}
+        />
+
         <section className="z-card items-card" aria-labelledby="items-head">
           <div className="z-between items-head">
             <h2 id="items-head" className="card-title">
@@ -407,6 +442,7 @@ export function Check() {
                   <span className="qty">{it.qty}×</span>
                   <span className="item-name">
                     {it.name || <em className="z-muted">Unnamed item</em>}
+                    <Printed name={it.printed} />
                     {!!it.discountCents && (
                       <span className="promo-note">
                         {formatMoney(itemPriceBeforePromo(it), cur)} − {formatMoney(it.discountCents, cur)}{' '}
@@ -756,6 +792,7 @@ function ItemForm({
           totalCents: total,
           unitPriceCents: qty > 1 ? (price * qty === before ? price : Math.round(before / qty)) : null,
           ...(promo > 0 ? { discountCents: promo } : {}),
+          ...(item.printed ? { printed: item.printed } : {}),
         });
       }}
     >
@@ -770,6 +807,7 @@ function ItemForm({
           autoFocus
         />
       </label>
+      {item.printed && <p className="z-help">On the receipt: {item.printed}</p>}
       <div className="two-col">
         <label className="z-field" htmlFor="item-qty">
           Quantity

@@ -148,7 +148,7 @@ export function ClaimList({
                     <span className="claim-name">
                       {it.qty}× {it.name}
                     </span>
-                    <span className="claim-note">{note}</span>
+                    <span className="claim-note">{it.printed ? `${it.printed} · ${note}` : note}</span>
                   </span>
                 </button>
               ) : (
@@ -167,7 +167,7 @@ export function ClaimList({
                       {it.qty > 1 ? `${it.qty}× ` : ''}
                       {it.name}
                     </span>
-                    <span className="claim-note">{note}</span>
+                    <span className="claim-note">{it.printed ? `${it.printed} · ${note}` : note}</span>
                   </span>
                 </button>
               )}

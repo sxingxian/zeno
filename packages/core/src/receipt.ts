@@ -32,6 +32,8 @@ export const ReceiptItemSchema = z.object({
    * had the item. Absent or 0 when there's none.
    */
   discountCents: z.number().int().min(0).max(LIMITS.maxAmountCents).optional(),
+  /** The name as printed, when `name` is a translation of it. */
+  printed: text(LIMITS.maxNameLength).optional(),
   /** OCR confidence 0–1 for this line, when the extractor provides one. */
   confidence: z.number().min(0).max(1).optional(),
 });
@@ -85,6 +87,17 @@ export const AdjustmentSchema = z.object({
 });
 export type Adjustment = z.infer<typeof AdjustmentSchema>;
 
+/** Languages item names can be translated to. */
+export const TRANSLATE_TO = ['en', 'zh', 'ms'] as const;
+export type TranslateTo = (typeof TRANSLATE_TO)[number];
+/** Set while the names on a bill are translations (each item keeps its own printed name). */
+export const TranslationSchema = z.object({
+  to: z.enum(TRANSLATE_TO),
+  /** The shop's name as printed. */
+  merchant: text(120).nullable().optional(),
+});
+export type Translation = z.infer<typeof TranslationSchema>;
+
 export const ParsedReceiptSchema = z.object({
   merchant: text(120).nullable(),
   /** ISO date (YYYY-MM-DD) printed on the receipt, if readable. */
@@ -108,6 +121,7 @@ export const ParsedReceiptSchema = z.object({
   totalCents: amount,
   /** The total printed on the receipt, kept to check the reading against. */
   printedTotalCents: amount.nullable().optional(),
+  translation: TranslationSchema.nullable().optional(),
   /** Charges the receipt says are already in the prices ("incl. GST"). */
   inclusive: z
     .array(z.enum(['service', 'tax']))

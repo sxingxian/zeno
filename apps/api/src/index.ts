@@ -17,6 +17,8 @@ import { legalTick } from './lib/legal';
 import { billingRoutes, stripeWebhook } from './routes/billing';
 import { billRoutes, participantRoutes } from './routes/bills';
 import { balanceRoutes } from './routes/balances';
+import { spendingRoutes } from './routes/spending';
+import { translateRoutes } from './routes/translate';
 import { joinRoutes, linkRoutes } from './routes/links';
 import { meRoutes } from './routes/me';
 import { meNikoRoutes, nikoRoutes } from './routes/niko';
@@ -203,6 +205,24 @@ export function createApp(
       },
     }),
   );
+  app.use(
+    '/v1/scans/:id/photos',
+    bodyLimit({
+      maxSize: 7 * 1024 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
+  app.use(
+    '/v1/translate',
+    bodyLimit({
+      maxSize: 128 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
   // Note: '/v1/scans/*' would also match '/v1/scans' in Hono, so the small limit targets /native only.
   app.use(
     '/v1/scans/native',
@@ -306,6 +326,8 @@ export function createApp(
   app.route('/v1/bills', billRoutes());
   app.route('/v1/links', linkRoutes());
   app.route('/v1/balances', balanceRoutes());
+  app.route('/v1/spending', spendingRoutes());
+  app.route('/v1/translate', translateRoutes());
   app.route('/v1/join', joinRoutes());
   app.route('/v1/fx', deps.fx ?? fxRoutes());
   app.route('/v1/ads', adRoutes());
@@ -351,7 +373,8 @@ export function missingSettings(env: Env, path: string): string[] {
   const missing: string[] = (
     ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY'] as const
   ).filter((k) => !has(env[k]));
-  if (path === '/v1/scans' || path === '/v1/scans/') {
+  if (path === '/v1/translate' && !env.AI) missing.push('AI (Workers AI binding)');
+  if (path === '/v1/scans' || path === '/v1/scans/' || /^\/v1\/scans\/[^/]+\/photos$/.test(path)) {
     if (!env.AI) missing.push('AI (Workers AI binding)');
     if (!has(env.OCR_MODEL)) missing.push('OCR_MODEL');
   }

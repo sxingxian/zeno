@@ -64,6 +64,8 @@ export interface Draft {
   editing?: { returnTo: string; entry: 'check' | 'share' } | null;
   /** Opened for typing in because the scan allowance is used up (shown as a note on Check). */
   outOfScans?: { resetsOn: string | null; guest: boolean } | null;
+  /** Put together from several photos of a long receipt (shown as a note on Check). */
+  joined?: { photos: number; repeated: number } | null;
   /** Set once the person picked "Split in" themselves (so it isn't auto-filled again). */
   fxChosen?: boolean;
   /** Server id once saved (signed-in) or local id (guest). */
@@ -201,6 +203,7 @@ export function toBillInput(d: Draft) {
         : [],
     splitMode: d.mode,
     treat: validTreat(d.treat, d.people.length),
+    translation: r.translation ?? null,
     platform: 'pwa' as const,
     fx: activeFx(d) ? { currency: d.fx!.to, rate: d.fx!.rate, date: d.fx!.date, source: d.fx!.source } : null,
   };
@@ -263,6 +266,7 @@ export function fromBillDetail(b: BillDetail): Draft {
         totalCents: Number(it.total_cents),
         unitPriceCents: it.unit_price_cents == null ? null : Number(it.unit_price_cents),
         ...(Number(it.discount_cents) > 0 ? { discountCents: Number(it.discount_cents) } : {}),
+        ...(it.printed_name ? { printed: it.printed_name } : {}),
       })),
       subtotalCents: b.bill.subtotal_cents == null ? null : Number(b.bill.subtotal_cents),
       adjustments: b.bill.adjustments.map((a) => ({
@@ -276,6 +280,7 @@ export function fromBillDetail(b: BillDetail): Draft {
         ...(a.credit ? { credit: a.credit } : {}),
       })),
       totalCents: Number(b.bill.total_cents),
+      translation: b.bill.translation ?? null,
       notCounted: notCountedFrom(savedAdjustments(b.bill.adjustments)),
       inclusive: inclusiveFrom(savedAdjustments(b.bill.adjustments)),
     },
@@ -379,7 +384,14 @@ export interface ComputedShare {
   adjustmentsCents: number;
   /** A voucher of theirs, or a treat. Already in `shareCents`. */
   extras: ShareExtra[];
-  lines: { name: string; cents: number; sharedBy: number; portion?: Portion; qty?: number }[];
+  lines: {
+    itemIndex: number;
+    name: string;
+    cents: number;
+    sharedBy: number;
+    portion?: Portion;
+    qty?: number;
+  }[];
 }
 
 export interface Computed {
@@ -434,6 +446,7 @@ function splitShares(d: Draft): { shares: ComputedShare[]; unassigned: number[] 
       adjustmentsCents: s.feesCents,
       extras: s.extras,
       lines: s.lines.map((l) => ({
+        itemIndex: l.itemIndex,
         name: l.name ?? '',
         cents: l.cents,
         sharedBy: l.sharedBy,

@@ -121,7 +121,7 @@ export function meRoutes() {
     const user = c.get('user');
     await assertMfa(c.env, user);
     const db = userClient(c.env, user.token);
-    const [profile, entitlement, bills, items, participants, friends, reports, legal, links] =
+    const [profile, entitlement, bills, items, participants, friends, reports, legal, links, kinds] =
       await Promise.all([
         db.from('profiles').select('*').eq('id', user.id).maybeSingle(),
         db
@@ -142,6 +142,10 @@ export function meRoutes() {
             'id, bill_id, state, receipt, expires_at, created_at, bill_link_people (name, done_at, said_paid_at)',
           )
           .eq('owner_id', user.id),
+        serviceClient(c.env)
+          .from('item_kinds')
+          .select('bill_id, name, kind, updated_at')
+          .eq('user_id', user.id),
       ]);
     c.header('Content-Disposition', 'attachment; filename="zeno-export.json"');
     c.header('Cache-Control', 'no-store');
@@ -157,6 +161,7 @@ export function meRoutes() {
       reports: reports.data,
       termsAndPrivacy: legal.data,
       claimLinks: links.data,
+      itemsMovedInSpending: kinds.data,
       note: 'Receipt images are never stored by Zeno, so none are included.',
     });
   });

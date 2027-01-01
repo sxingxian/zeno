@@ -21,6 +21,7 @@ import {
   type PickMode,
 } from '../lib/links';
 import { useSession } from '../lib/session';
+import { languageOf } from '../lib/translate';
 import { useTurnstile } from '../lib/turnstile';
 
 const KEY = 'zeno-join';
@@ -381,6 +382,7 @@ function JoinBill({ token }: { token: string }) {
         `${e.kind === 'voucher' || e.kind === 'rest' ? discountNoun(view.receipt.adjustments[e.adjustment ?? -1]?.label ?? '') : e.kind === 'treating' ? 'treat' : 'treated'} ${formatMoney(e.cents, cur, { symbol: false })}`,
     ),
   ];
+  const language = view.receipt.translated ? languageOf(view.receipt) : null;
   return (
     <JoinShell right={you}>
       <div className="join-claim">
@@ -389,6 +391,8 @@ function JoinBill({ token }: { token: string }) {
             <h1 className="z-display page-lead">Tap what you had</h1>
             <p className="z-muted">
               {merchant} · {payerName} paid
+              {view.receipt.translated &&
+                `. Translated${language?.name ? ` from ${language.name}` : ''}, with the printed name underneath.`}
             </p>
           </div>
           <ErrorNote message={error} />

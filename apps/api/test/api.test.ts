@@ -423,7 +423,7 @@ describe('ocr speed', () => {
     });
     const out = await ocr.extract(jpeg, 'image/jpeg', { onPhase: (p) => phases.push(p) });
     expect(out.ok).toBe(true);
-    if (!out.ok) return;
+    if (out.ok !== true) return;
     expect(out.receipt.merchant).toBe('Kopi Corner');
     expect(out.receipt.items.map((i) => [i.name, i.qty, i.totalCents])).toEqual([
       ['Kopi C', 2, 340],

@@ -179,20 +179,20 @@ Deploy `zeno-api` first.
 
 `zeno-api` → Settings → Variables and secrets (runtime). `keep_vars` stops deploys from wiping them. Never put these in the repository or a build variable.
 
-| Name                                                   | Type             | Value                                                                                                                             |
-| ------------------------------------------------------ | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `SUPABASE_URL`                                         | Text             | `https://<project-ref>.supabase.co`                                                                                               |
-| `SUPABASE_PUBLISHABLE_KEY`                             | Text             | Settings → API keys → Publishable key                                                                                             |
-| `SUPABASE_SERVICE_ROLE_KEY`                            | Secret           | Settings → API keys → Secret key                                                                                                  |
-| `STRIPE_SECRET_KEY_LIVE`, `STRIPE_WEBHOOK_SECRET_LIVE` | Secret           | Section 1c                                                                                                                        |
-| `STRIPE_SECRET_KEY_TEST`, `STRIPE_WEBHOOK_SECRET_TEST` | Secret           | Section 1c                                                                                                                        |
-| `RESEND_API_KEY`                                       | Secret           | Section 1b                                                                                                                        |
-| `IP_HASH_SECRET`                                       | Secret           | 32+ random characters (`openssl rand -base64 32`); changing it resets guest per-network limits                                    |
-| `TURNSTILE_SECRET_KEY`                                 | Secret           | The Turnstile widget's secret key (section 3). Needed for sign-in codes                                                           |
-| `CODE_HMAC_SECRET`                                     | Secret, optional | 32+ random characters. Keys the sign-in code hashes; if not set, derived from `IP_HASH_SECRET`, else from the service-role key    |
-| `SUPABASE_JWT_SECRET`                                  | Secret, optional | Only for projects still on the legacy HS256 secret. New projects use JWKS automatically                                           |
+| Name                                                   | Type             | Value                                                                                                                                                                                                              |
+| ------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SUPABASE_URL`                                         | Text             | `https://<project-ref>.supabase.co`                                                                                                                                                                                |
+| `SUPABASE_PUBLISHABLE_KEY`                             | Text             | Settings → API keys → Publishable key                                                                                                                                                                              |
+| `SUPABASE_SERVICE_ROLE_KEY`                            | Secret           | Settings → API keys → Secret key                                                                                                                                                                                   |
+| `STRIPE_SECRET_KEY_LIVE`, `STRIPE_WEBHOOK_SECRET_LIVE` | Secret           | Section 1c                                                                                                                                                                                                         |
+| `STRIPE_SECRET_KEY_TEST`, `STRIPE_WEBHOOK_SECRET_TEST` | Secret           | Section 1c                                                                                                                                                                                                         |
+| `RESEND_API_KEY`                                       | Secret           | Section 1b                                                                                                                                                                                                         |
+| `IP_HASH_SECRET`                                       | Secret           | 32+ random characters (`openssl rand -base64 32`); changing it resets guest per-network limits                                                                                                                     |
+| `TURNSTILE_SECRET_KEY`                                 | Secret           | The Turnstile widget's secret key (section 3). Needed for sign-in codes                                                                                                                                            |
+| `CODE_HMAC_SECRET`                                     | Secret, optional | 32+ random characters. Keys the sign-in code hashes; if not set, derived from `IP_HASH_SECRET`, else from the service-role key                                                                                     |
+| `SUPABASE_JWT_SECRET`                                  | Secret, optional | Only for projects still on the legacy HS256 secret. New projects use JWKS automatically                                                                                                                            |
 | `SITE_DEPLOY_HOOK_URL`                                 | Secret, optional | Deploy hook of the `zeno-site` Worker (section 8). Rebuilds the landing page when an owner saves Plus prices or the Lifetime sale, publishes the terms, privacy policy or FAQ, and when a scheduled version starts |
-| `RESEND_WEBHOOK_SECRET`                                | Secret, optional | Signing secret (`whsec_…`) of a Resend webhook for bounces of terms and privacy notice emails (section 9)                         |
+| `RESEND_WEBHOOK_SECRET`                                | Secret, optional | Signing secret (`whsec_…`) of a Resend webhook for bounces of terms and privacy notice emails (section 9)                                                                                                          |
 
 Workers AI and the Rate Limiting bindings come from `wrangler.jsonc`; nothing to set. Exchange rates for currency conversion (`/v1/fx`) need no key either: reference rates from Frankfurter (central banks, by receipt date), falling back to ExchangeRate-API's daily market rate. Only the two currency codes and a date are sent, and answers are cached at the edge.
 
@@ -350,3 +350,10 @@ An account holder sends a link or shows a QR code; friends open it without an ac
 
 - **Deploy order:** **Deploy Supabase** first (migration `20270102000100_friends_treats_discounts.sql`, after `20270101000100_claim_links.sql`), then `zeno-api`, then `zeno-app`. The migration works with the API already running, and both the new API and the new app need it.
 - Nothing to configure. Bills saved before this keep their shares exactly as they were.
+
+## Long receipts, translated names and spending
+
+- **Deploy order:** **Deploy Supabase** first (migration `20270103000100_spending_translations_long_receipts.sql`, after the two before it), then `zeno-api`, then `zeno-app` and `zeno-admin`. The migration works with the API already running, and both the new API and the new app need it. An older app that is still open keeps working: it never asks for a long receipt.
+- **Nothing to configure.** Admin portal, Limits, has a new setting, **Photos for one long receipt** (4). Each photo is one reading from the daily Workers AI allowance, though the whole receipt counts as one scan for the person. Set it to 1 to turn long receipts off.
+- Translating is one short request to `OCR_STRUCTURE_MODEL`, once each time someone taps Translate.
+- Check after deploying, with the real reader: photograph only the top half of a long receipt (Zeno should say it keeps going), then the rest; and translate a receipt in another language.

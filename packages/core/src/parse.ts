@@ -775,6 +775,11 @@ export function foldPriceLines(items: Line[], cur: string): void {
 export interface ParseOptions {
   /** When the receipt was scanned (ms); a printed date after it is a misread year. */
   now?: number;
+  /**
+   * The photo never showed a total (a long receipt the person didn't finish):
+   * use what the lines come to, with no printed total to check against.
+   */
+  sumIfNoTotal?: boolean;
 }
 
 export function parseModelReceipt(raw: unknown, opts: ParseOptions = {}): ParseOutcome {
@@ -833,9 +838,14 @@ export function parseModelReceipt(raw: unknown, opts: ParseOptions = {}): ParseO
     .map(({ zhe: _zhe, ...a }) => a);
   const adjustments = returnItemPromos(items, read);
 
-  const totalCents = m.total != null ? toCents(m.total, cur) : null;
-  if (totalCents == null) return { ok: false, error: 'missing_total' };
   const included = Array.isArray(m.included) ? m.included.map((x) => String(x).toLowerCase()) : [];
+  const printedCents = m.total != null ? toCents(m.total, cur) : null;
+  if (printedCents == null && !(opts.sumIfNoTotal && items.length))
+    return { ok: false, error: 'missing_total' };
+  const totalCents =
+    printedCents ??
+    items.reduce((n, it) => n + (it.totalCents ?? 0), 0) +
+      adjustments.reduce((n, a) => n + (included.includes(a.kind) ? 0 : (a.amountCents ?? 0)), 0);
   const subtotalCents = m.subtotal != null ? toCents(m.subtotal, cur) : null;
   const fixed = normaliseCharges(items, adjustments, totalCents, included, subtotalCents);
   // A tax-included receipt that prints the amount before tax ("Exclude GST 78.44") as its subtotal:
@@ -865,7 +875,7 @@ export function parseModelReceipt(raw: unknown, opts: ParseOptions = {}): ParseO
     subtotalCents: keptSubtotal,
     adjustments: fixed.adjustments,
     totalCents,
-    printedTotalCents: totalCents,
+    printedTotalCents: printedCents,
     ...(fixed.inclusive.length ? { inclusive: fixed.inclusive, notCounted: fixed.inclusive } : {}),
   };
   const parsed = ParsedReceiptSchema.safeParse(candidate);
