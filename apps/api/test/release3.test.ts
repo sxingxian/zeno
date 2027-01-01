@@ -97,7 +97,7 @@ describe('reading a receipt too long for one photo', () => {
     ['Eggs', 1, '3.35', null],
   ];
   const cut = JSON.stringify({ m: 'Mart', c: 'SGD', i: ROWS, s: null, a: [], x: [], T: null, z: 1 });
-  const noTotal = JSON.stringify({ m: 'Mart', c: 'SGD', i: ROWS, a: [], T: null });
+  const noTotal = JSON.stringify({ m: 'Mart', c: 'SGD', i: ROWS, s: '18.25', a: [], T: null });
   function reader(answers: Record<string, string>) {
     const asked: string[] = [];
     const sent: string[] = [];
@@ -127,7 +127,24 @@ describe('reading a receipt too long for one photo', () => {
     expect(asked).toEqual(['main']);
     expect(sent[0]).toContain('A long receipt can run past');
   });
-  it('asks the other reader before deciding the total is missing, and no more than that', async () => {
+  it('takes a missing total and nothing else from the foot of the receipt as cut off, flag or not', async () => {
+    // What Llama 4 Scout really answers for the top of a long receipt: no "z".
+    const { ocr, asked } = reader({
+      main: JSON.stringify({
+        T: null,
+        a: [],
+        c: 'SGD',
+        i: ROWS,
+        k: 'SG',
+        m: 'CORNER SUPERMART',
+        s: null,
+        x: [],
+      }),
+    });
+    expect((await ocr.extract(jpeg, 'image/jpeg', { long: true })).ok).toBe('part');
+    expect(asked).toEqual(['main']);
+  });
+  it('asks the other reader when only the total is missing, and no more than that', async () => {
     const { ocr, asked } = reader({ main: noTotal, backup: noTotal, text: cut });
     expect((await ocr.extract(jpeg, 'image/jpeg', { long: true })).ok).toBe('part');
     expect(asked).toEqual(['main', 'backup']);

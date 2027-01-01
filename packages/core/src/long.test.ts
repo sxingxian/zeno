@@ -119,3 +119,47 @@ describe('what language a receipt is in', () => {
     expect(receiptLanguage([], 'JPY')).toBeNull();
   });
 });
+
+describe('what the live reader answered (1 Jan 2027, made-up receipt)', () => {
+  const rows = (s: string) =>
+    s.split('|').map((x) => {
+      const [name, total] = x.split('=');
+      return { name, qty: 1, total, promo: null };
+    });
+  const top = {
+    merchant: 'CORNER SUPERMART',
+    date: '29 DEC 2026',
+    time: '18:42',
+    country: 'SG',
+    currency: 'SGD',
+    total: null,
+    items: rows(
+      'Jasmine rice 5kg=14.90|Eggs 10s=3.35|Chicken thigh 1kg=9.80|Baby spinach=2.40|Cherry tomatoes=3.20|Bananas=2.15|Greek yogurt=5.60|Cheddar slices=4.95|Wholemeal bread=2.80|Peanut butter=6.45',
+    ),
+  };
+  const middle = {
+    total: null,
+    items: rows(
+      'Wholemeal bread=2.80|Peanut butter=6.45|Oat milk 1L=4.20|Olive oil 500ml=11.90|Tofu 2 packs=2.60|Salmon fillet=12.80|Fresh milk 1L=3.45|Kaya jam=3.10|Instant noodles=4.30|Dish soap=3.95|Kitchen towels=6.90|Bin liners=3.50|Shampoo 400ml=8.90|Tissue 10s=5.20|Laundry liquid=12.95',
+    ),
+  };
+  const end = {
+    total: '142.35',
+    items: rows('Bin liners=3.50|Shampoo 400ml=8.90|Tissue 10s=5.20|Laundry liquid=12.95|Sponges=3.00'),
+  };
+  it('joins to the whole receipt, in any order, and adds up to the printed total', () => {
+    const parts = [top, middle, end].map((p) => readPart(p)!);
+    for (const given of [parts, [parts[2]!, parts[0]!, parts[1]!]]) {
+      const j = joinParts(given)!;
+      expect(j.question).toBeNull();
+      expect(j.receipt.items).toHaveLength(24);
+      expect(j.repeated).toBe(6);
+      expect(j.receipt).toMatchObject({
+        merchant: 'CORNER SUPERMART',
+        date: '2026-12-29',
+        totalCents: 14235,
+      });
+      expect(j.check.ok).toBe(true);
+    }
+  });
+});

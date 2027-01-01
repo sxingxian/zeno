@@ -201,7 +201,9 @@ export function expandCompact(raw: unknown): unknown {
     })),
     total: o.T ?? null,
     included: Array.isArray(o.x) ? o.x : null,
-    ...(o.z ? { cut: true } : {}),
+    // Told to, the reader leaves out a total that isn't in the photo, but it can forget to add "z". No total and
+    // nothing else from the foot of a receipt (subtotal, charges, tax) says the same.
+    ...(o.z || (o.T === null && o.s == null && rows(o.a).length === 0) ? { cut: true } : {}),
   };
 }
 
