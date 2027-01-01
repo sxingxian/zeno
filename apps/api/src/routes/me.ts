@@ -121,20 +121,28 @@ export function meRoutes() {
     const user = c.get('user');
     await assertMfa(c.env, user);
     const db = userClient(c.env, user.token);
-    const [profile, entitlement, bills, items, participants, friends, reports, legal] = await Promise.all([
-      db.from('profiles').select('*').eq('id', user.id).maybeSingle(),
-      db
-        .from('entitlements')
-        .select('tier, source, status, current_period_end')
-        .eq('user_id', user.id)
-        .maybeSingle(),
-      db.from('bills').select('*'),
-      db.from('bill_items').select('*'),
-      db.from('bill_participants').select('id, bill_id, display_name, invite_status, share_cents, paid_at'),
-      db.from('friendships').select('*'),
-      db.from('report_jobs').select('*'),
-      db.from('legal_acknowledgements').select('version_id, action, platform, created_at'),
-    ]);
+    const [profile, entitlement, bills, items, participants, friends, reports, legal, links] =
+      await Promise.all([
+        db.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+        db
+          .from('entitlements')
+          .select('tier, source, status, current_period_end')
+          .eq('user_id', user.id)
+          .maybeSingle(),
+        db.from('bills').select('*'),
+        db.from('bill_items').select('*'),
+        db.from('bill_participants').select('id, bill_id, display_name, invite_status, share_cents, paid_at'),
+        db.from('friendships').select('*'),
+        db.from('report_jobs').select('*'),
+        db.from('legal_acknowledgements').select('version_id, action, platform, created_at'),
+        // Claim links aren't readable by clients; these are the ones this person made.
+        serviceClient(c.env)
+          .from('bill_links')
+          .select(
+            'id, bill_id, state, receipt, expires_at, created_at, bill_link_people (name, done_at, said_paid_at)',
+          )
+          .eq('owner_id', user.id),
+      ]);
     c.header('Content-Disposition', 'attachment; filename="zeno-export.json"');
     c.header('Cache-Control', 'no-store');
     return c.json({
@@ -148,6 +156,7 @@ export function meRoutes() {
       friendships: friends.data,
       reports: reports.data,
       termsAndPrivacy: legal.data,
+      claimLinks: links.data,
       note: 'Receipt images are never stored by Zeno, so none are included.',
     });
   });

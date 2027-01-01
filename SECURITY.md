@@ -12,6 +12,8 @@ Please email zeno-support@app.midnightpoetry.studio with "SECURITY" in the subje
 - Restrictive policies require AAL2 for anyone who has enrolled an authenticator (`mfa_satisfied()`).
 - Shared bills are visible to a linked person only after they accept, and only that bill. Account ids of other participants are never sent to clients.
 - Email invites carry a random token in the URL fragment (never sent to servers or logs); only its SHA-256 hash is stored. Invite and link responses don't reveal whether an email has an account.
+- Claim links (friends tap what they had) work the same way: 256 random bits in the URL fragment, always sent in a request body, kept only as a SHA-256 hash, closed after 30 days or when the payer replaces it. Holding one shows a single bill's names, items and amounts and lets you act as one person on it, in a guest or signed-in session; the tables behind it are closed to clients. Wrong, replaced, expired and deleted links get the same answer. Only an account can start one, at most 20 open at a time. The payer's "how to pay me" line stays on their device and is never sent to Zeno.
+- Adding up several bills uses the caller's own row-level access, replaces account ids with labels that last for that one answer, and can tick off only what the caller could already tick off one bill at a time.
 - Money is integer cents; shares are computed on the server.
 
 **Sign-in (Supabase Auth)**
@@ -45,3 +47,4 @@ Please email zeno-support@app.midnightpoetry.studio with "SECURITY" in the subje
 
 - The admin portal shares the `zeno.midnightpoetry.studio` origin with the public landing page. A script injected into the landing page could read the admin session from local storage. The landing page has no user input and a hash-only CSP, which keeps that risk low; moving the portal to its own host (e.g. `zenoadmin.midnightpoetry.studio`) removes it.
 - Supabase sessions live in `localStorage` (supabase-js default). The CSP is the main defence against token theft.
+- A claim link is a shared secret: someone it's forwarded to can see that bill and take an unclaimed name. The payer sees who has joined, can clear a person or replace the link, and nothing is saved as a bill until they lock it. Friends saying "I've paid" never marks anything paid; only the payer can.

@@ -34,6 +34,8 @@ export const ERROR_COPY: Record<string, string> = {
   promo_invalid: "That code isn't valid.",
   promo_already_used: "You've already used that code.",
   plus_required: 'This needs Zeno Plus.',
+  rate_unavailable: 'No exchange rate right now. Please try again later.',
+  not_found: 'That isn’t here any more. It may have been deleted.',
   cancel_store_subscription_first:
     'Your Plus subscription is billed by the App Store or Google Play. Cancel it there first, then delete your account.',
   avatar_upload_failed: 'Your photo couldn’t be saved just now. Please try again.',
@@ -46,6 +48,13 @@ export const ERROR_COPY: Record<string, string> = {
   price_not_set: 'Plus isn’t on sale just yet. Please check back soon.',
   lifetime_not_on_sale: 'Lifetime Plus isn’t on sale right now.',
   already_lifetime: 'You already have lifetime Plus.',
+  link_closed: 'This link has closed. Ask whoever paid to send a new one.',
+  name_taken: 'Someone is already using that name on another phone.',
+  nothing_left: 'Someone just took the last of that.',
+  link_changed: 'Someone just changed something. Have a look, then try again.',
+  bill_locked: 'The bill is locked, so nothing can change now.',
+  too_many_links: 'You have 20 bills waiting for friends. Finish or delete one first.',
+  too_many_people: 'This bill already has 30 people.',
   network: "You're offline. Check your connection and try again.",
   // Server set-up problems: the code shown with the message names the setting.
   invalid_token: 'Zeno couldn’t confirm your sign-in. Please try again shortly.',

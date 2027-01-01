@@ -489,6 +489,7 @@ describe('notice emails', () => {
     routes['POST /rest/v1/rpc/purge_expired'] = () => ({});
     routes['POST /rest/v1/rpc/purge_authenticator_attempts'] = () => 0;
     routes['POST /rest/v1/rpc/purge_ad_rewards'] = () => 0;
+    routes['POST /rest/v1/rpc/purge_bill_links'] = () => 0;
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const run = async (iso: string) => {
       const waits: Promise<unknown>[] = [];

@@ -9,6 +9,7 @@ import {
   ReceiptItemSchema,
   splitByItems,
   splitEvenly,
+  validPortion,
 } from '@zeno/core';
 import type { AppEnv, AuthUser, Env } from '../env';
 import { assertMfa, requireUser } from '../lib/auth';
@@ -36,7 +37,7 @@ const ParticipantInput = z.object({
  * conversion before (or by someone who has since left Plus) can still be
  * edited with the same conversion currency.
  */
-async function assertFxAllowed(
+export async function assertFxAllowed(
   env: Env,
   user: AuthUser,
   fx: { currency: string } | null,
@@ -80,6 +81,18 @@ export const BillInput = z
     participants: z.array(ParticipantInput).min(1).max(30),
     /** For each item index, the participant indexes who shared it. */
     allocations: z.array(z.array(z.number().int().min(0).max(29)).max(30)).max(200),
+    /** Fixed parts of an item ("2 of 3 beers"). People on an item without one share the rest equally. */
+    portions: z
+      .array(
+        z.object({
+          item: z.number().int().min(0).max(199),
+          participant: z.number().int().min(0).max(29),
+          num: z.number().int(),
+          den: z.number().int(),
+        }),
+      )
+      .max(6000)
+      .default([]),
     splitMode: z.enum(['items', 'even']).default('items'),
     status: z.enum(['open', 'settled']).default('open'),
     platform: Platform.default('pwa'),
@@ -125,6 +138,13 @@ export const BillInput = z
           ctx.addIssue({ code: 'custom', message: 'unknown participant', path: ['allocations', i] });
       }),
     );
+    const seen = new Set<string>();
+    b.portions.forEach((p, i) => {
+      const key = `${p.item}:${p.participant}`;
+      if (!validPortion(p) || seen.has(key) || !b.allocations[p.item]?.includes(p.participant))
+        ctx.addIssue({ code: 'custom', message: 'invalid portion', path: ['portions', i] });
+      seen.add(key);
+    });
   });
 export type BillInput = z.infer<typeof BillInput>;
 
@@ -133,6 +153,7 @@ export function buildBillPayload(b: BillInput) {
   const ids = b.participants.map((_, i) => `p${i}`);
   const payer = b.participants.findIndex((p) => p.isPayer);
   const payerId = payer >= 0 ? ids[payer] : ids[b.participants.findIndex((p) => p.isOwner)];
+  const part = new Map(b.portions.map((p) => [`${p.item}:${p.participant}`, { num: p.num, den: p.den }]));
   let shares: { shareCents: number; itemsCents: number; adjustmentsCents: number }[];
 
   if (b.splitMode === 'even') {
@@ -144,6 +165,7 @@ export function buildBillPayload(b: BillInput) {
         name: it.name,
         totalCents: it.totalCents,
         assignees: [...new Set(b.allocations[i] ?? [])].map((p) => ids[p]!),
+        portions: Object.fromEntries((b.allocations[i] ?? []).map((p) => [ids[p]!, part.get(`${i}:${p}`)])),
       })),
       totalCents: b.totalCents,
       participants: ids,
@@ -214,7 +236,11 @@ export function buildBillPayload(b: BillInput) {
     allocations:
       b.splitMode === 'items'
         ? b.allocations.flatMap((who, item) =>
-            [...new Set(who)].map((participant) => ({ item, participant })),
+            [...new Set(who)].map((participant) => ({
+              item,
+              participant,
+              ...part.get(`${item}:${participant}`),
+            })),
           )
         : [],
   };
@@ -234,6 +260,26 @@ async function requireOwnerBill(env: Env, user: AuthUser, billId: string) {
     merchant: string | null;
     currency: string;
     receipt_date: string | null;
+  };
+}
+
+/** The bill's claim link, with the lines of people who said they've paid. Null when there isn't one. */
+async function linkForBill(env: Env, billId: string) {
+  const { data } = await serviceClient(env)
+    .from('bill_links')
+    .select('id, state, expires_at, bill_link_people (participant_id, said_paid_at)')
+    .eq('bill_id', billId)
+    .maybeSingle();
+  if (!data) return null;
+  const people = (data.bill_link_people ?? []) as {
+    participant_id: string | null;
+    said_paid_at: string | null;
+  }[];
+  return {
+    id: data.id as string,
+    state: data.state as 'open' | 'locked',
+    expiresAt: data.expires_at as string,
+    saidPaid: people.filter((p) => p.said_paid_at && p.participant_id).map((p) => p.participant_id!),
   };
 }
 
@@ -293,6 +339,77 @@ export function billRoutes() {
     return c.json({ id: data }, 201);
   });
 
+  /**
+   * Several bills at once, for one total per person. Only bills you can already
+   * open. People with a Zeno account get a label that matches across these
+   * bills (so "Ben" and "Benjamin" can be the same person) but isn't their id.
+   */
+  app.post('/combine', async (c) => {
+    const { ids } = await parseJson(c, z.object({ ids: z.array(z.string().uuid()).min(1).max(20) }));
+    const me = c.get('user').id;
+    const db = userClient(c.env, c.get('user').token);
+    const [bills, people] = await Promise.all([
+      db.from('bills').select('*').in('id', ids),
+      db
+        .from('bill_participants')
+        .select(
+          'id, bill_id, position, display_name, colour_index, user_id, invite_status, share_cents, paid_at, fx_share_cents',
+        )
+        .in('bill_id', ids)
+        .order('position'),
+    ]);
+    if (bills.error) rpcError(bills.error);
+    if (people.error) rpcError(people.error);
+    const labels = new Map<string, string>();
+    const label = (userId: string | null) => {
+      if (!userId) return null;
+      if (!labels.has(userId)) labels.set(userId, `account-${labels.size + 1}`);
+      return labels.get(userId)!;
+    };
+    const out = (bills.data ?? []).flatMap((b) => {
+      const own = b.owner_id === me;
+      const on = (people.data ?? []).filter((p) => p.bill_id === b.id);
+      // A bill you haven't accepted yet isn't yours to add up.
+      if (!own && !on.some((p) => p.user_id === me && p.invite_status === 'accepted')) return [];
+      const fx = !!b.fx_currency && b.fx_total_cents != null && on.every((p) => p.fx_share_cents != null);
+      const payer = b.payer_participant_id ?? on.find((p) => p.user_id === b.owner_id)?.id ?? null;
+      return [
+        {
+          id: b.id as string,
+          merchant: b.merchant as string | null,
+          date: (b.receipt_date ?? String(b.created_at).slice(0, 10)) as string,
+          currency: (fx ? b.fx_currency : b.currency) as string,
+          totalCents: Number(fx ? b.fx_total_cents : b.total_cents),
+          people: on.map((p) => ({
+            id: p.id as string,
+            account: label(p.user_id as string | null),
+            name: p.display_name as string,
+            colourIndex: p.colour_index as number,
+            isMe: p.user_id === me,
+            isPayer: p.id === payer,
+            cents: Number(fx ? p.fx_share_cents : p.share_cents),
+            paid: p.paid_at != null || p.id === payer,
+            canMark: own || (p.user_id === me && p.invite_status === 'accepted'),
+          })),
+        },
+      ];
+    });
+    return c.json({ bills: ids.flatMap((id) => out.filter((b) => b.id === id)) });
+  });
+
+  /** Tick off shares across several bills in one go. Lines you can't change are left alone. */
+  app.post('/mark-paid', async (c) => {
+    const { participants } = await parseJson(
+      c,
+      z.object({ participants: z.array(z.string().uuid()).min(1).max(600) }),
+    );
+    const { data, error } = await userClient(c.env, c.get('user').token).rpc('set_participants_paid', {
+      p_ids: participants,
+    });
+    if (error) rpcError(error);
+    return c.json({ marked: Number(data) });
+  });
+
   app.get('/:id', async (c) => {
     const id = z.string().uuid().safeParse(c.req.param('id'));
     if (!id.success) throw notFound();
@@ -301,11 +418,7 @@ export function billRoutes() {
     if (!bill) throw notFound();
     const [items, participants] = await Promise.all([
       // Every item column (incl. discount_cents): reads the same before and after a column is added.
-      db
-        .from('bill_items')
-        .select('*')
-        .eq('bill_id', id.data)
-        .order('position'),
+      db.from('bill_items').select('*').eq('bill_id', id.data).order('position'),
       db
         .from('bill_participants')
         .select(
@@ -316,7 +429,7 @@ export function billRoutes() {
     ]);
     const itemIds = (items.data ?? []).map((i) => i.id);
     const allocations = itemIds.length
-      ? await db.from('bill_allocations').select('bill_item_id, participant_id').in('bill_item_id', itemIds)
+      ? await db.from('bill_allocations').select('*').in('bill_item_id', itemIds)
       : { data: [] };
     const me = c.get('user').id;
     // Pictures of the Zeno accounts on this bill (everyone here can already see their names).
@@ -327,6 +440,8 @@ export function billRoutes() {
     return c.json({
       bill,
       isOwner: bill.owner_id === me,
+      // The claim link this bill came from: who says they've paid, for the owner only.
+      link: bill.owner_id === me ? await linkForBill(c.env, id.data) : null,
       items: items.data ?? [],
       // Never expose other people's account ids to participants
       participants: (participants.data ?? []).map((p) => ({

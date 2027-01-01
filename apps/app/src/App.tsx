@@ -11,6 +11,7 @@ import { BillDetail, LocalBillDetail } from './routes/BillDetail';
 import { Check } from './routes/Check';
 import { History } from './routes/History';
 import { Invite } from './routes/Invite';
+import { Join, takeToken } from './routes/Join';
 import { Scan } from './routes/Scan';
 import {
   AppearanceSettings,
@@ -22,8 +23,11 @@ import {
 } from './routes/Settings';
 import { Share } from './routes/Share';
 import { EmailConfirmed, SignIn } from './routes/SignIn';
+import { Combine } from './routes/Combine';
 import { ChooseUsername } from './routes/ChooseUsername';
+import { Send } from './routes/Send';
 import { Split } from './routes/Split';
+import { Tap } from './routes/Tap';
 import { Welcome } from './routes/Welcome';
 
 const desk = () => import('./desktop/Desktop');
@@ -68,8 +72,16 @@ function flowRoutes() {
       <Route path="/check" element={<Check />} />
       <Route path="/split" element={<Split />} />
       <Route path="/share" element={<Share />} />
+      <Route path="/send/:id" element={<Send />} />
+      <Route path="/tap/:id" element={<Tap />} />
+      <Route path="/combine" element={<Combine />} />
     </>
   );
+}
+
+function JoinAfterSignIn() {
+  takeToken();
+  return <Navigate to="/signin?next=/join" replace />;
 }
 
 function AppRoutes() {
@@ -92,6 +104,8 @@ function AppRoutes() {
         <Route path="/signin" element={<SignIn />} />
         <Route path="/signup" element={<SignIn mode="signup" />} />
         <Route path="/auth/confirmed" element={<EmailConfirmed />} />
+        {/* A friend's claim link: back to it once the code is in (the token waits in this tab). */}
+        <Route path="/join" element={<JoinAfterSignIn />} />
         <Route path="*" element={<Navigate to="/signin" replace />} />
       </Routes>
     );
@@ -112,6 +126,7 @@ function AppRoutes() {
           <Route path="/signup" element={<SignIn mode="signup" />} />
           <Route path="/auth/confirmed" element={<EmailConfirmed />} />
           <Route path="/invite" element={<Invite />} />
+          <Route path="/join" element={<Join />} />
           <Route element={<DesktopLayout />}>
             <Route path="/overview" element={<Overview />} />
             <Route path="/receipts" element={<Receipts />} />
@@ -133,6 +148,9 @@ function AppRoutes() {
             <Route path="/check" element={<Check />} />
             <Route path="/split" element={<Split />} />
             <Route path="/share" element={<Share />} />
+            <Route path="/send/:id" element={<Send />} />
+            <Route path="/tap/:id" element={<Tap />} />
+            <Route path="/combine" element={<Combine />} />
           </Route>
           <Route path="*" element={<Navigate to="/overview" replace />} />
         </Routes>
@@ -144,6 +162,7 @@ function AppRoutes() {
         <Route path="/signup" element={<SignIn mode="signup" />} />
         <Route path="/auth/confirmed" element={<EmailConfirmed />} />
         <Route path="/invite" element={<Invite />} />
+        <Route path="/join" element={<Join />} />
         {signedIn && <Route path="/settings/plan" element={<PlanSettings />} />}
         {!signedIn && nikoAsked() && (
           <Route path="/settings/data" element={<Navigate to="/signin" replace />} />
@@ -160,6 +179,7 @@ function AppRoutes() {
       <Route path="/signup" element={<SignIn mode="signup" />} />
       <Route path="/auth/confirmed" element={<EmailConfirmed />} />
       <Route path="/invite" element={<Invite />} />
+      <Route path="/join" element={<Join />} />
       {flowRoutes()}
       <Route path="/history" element={<History />} />
       <Route path="/shared" element={<History sharedOnly />} />

@@ -6,11 +6,13 @@ import {
   isIncludedCharge,
   itemPriceBeforePromo,
   itemPromosCents,
+  portionLabel,
   sum,
 } from '@zeno/core';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { RemindSheet, SaidPaidCard, type Reminder } from '../components/claim';
 import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, FlowHeader, isOnZeno, PaidTick, Sheet, Spinner } from '../components/ui';
 import { api } from '../lib/clients';
@@ -19,6 +21,7 @@ import { computeShares, fromBillDetail, useDraft, type Draft } from '../lib/draf
 import { formatDate } from '../lib/format';
 import { deleteLocalBill, getLocalBill, type LocalBill } from '../lib/guest-store';
 import type { BillDetail as Detail, Friend } from '../lib/types';
+import { joinUrl, linkToken } from '../lib/links';
 import { useMyAvatar } from '../lib/session';
 import { useReceiptTax } from '../lib/tax';
 import { categoryLabel } from '../lib/categories';
@@ -42,6 +45,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
   const [missing, setMissing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [linking, setLinking] = useState<string | null>(null);
+  const [remind, setRemind] = useState<Reminder | null>(null);
   const warnings = (location.state as { warnings?: string[] } | null)?.warnings ?? [];
 
   const load = useCallback(async () => {
@@ -107,7 +111,13 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
   const whoHad = (itemId: string) =>
     bill.allocations
       .filter((a) => a.bill_item_id === itemId)
-      .map((a) => bill.participants.find((p) => p.id === a.participant_id)?.display_name)
+      .map((a) => {
+        const name = bill.participants.find((p) => p.id === a.participant_id)?.display_name;
+        if (!name || a.portion_num == null || a.portion_den == null || a.portion_num === a.portion_den)
+          return name;
+        const qty = bill.items.find((i) => i.id === itemId)?.qty ?? 1;
+        return `${name} ${portionLabel({ num: a.portion_num, den: a.portion_den }, qty)}`;
+      })
       .filter(Boolean)
       .join(', ');
 
@@ -244,6 +254,25 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
       </ul>
     </article>
   );
+  const payerLine = bill.participants.find((p) => p.id === b.payer_participant_id);
+  // Chasing money is for whoever paid: you, on your own bill.
+  const youPaid = bill.isOwner && !!payerLine?.isMe;
+  const token = linkToken(bill.link?.state === 'locked' ? bill.link.id : undefined);
+  const saidPaid = new Set(bill.link?.saidPaid ?? []);
+  const saidPaidCards =
+    youPaid &&
+    bill.participants
+      .filter((p) => saidPaid.has(p.id) && !p.paid_at && p.id !== b.payer_participant_id)
+      .map((p) => (
+        <SaidPaidCard
+          key={p.id}
+          name={p.display_name}
+          colourIndex={p.colour_index}
+          amount={owed(p)}
+          onYes={() => void act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: true }))}
+          onNo={() => void act(() => api.post(`/v1/links/${bill.link!.id}/lines/${p.id}/not-paid`))}
+        />
+      ));
   const owesCard = (
     <section className="z-card owes" aria-label="People on this bill">
       <h2 className="card-title">{b.split_mode === 'even' ? 'Split evenly' : 'Who owes what'}</h2>
@@ -272,13 +301,30 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                     <>
                       {' · '}
                       <button type="button" className="link-btn" onClick={() => setLinking(p.id)}>
-                        Link Zeno account
+                        Link account
                       </button>
                     </>
                   )}
                 </span>
               </span>
               <span className={`owe-amt amt${p.paid_at || payer ? ' is-settled' : ''}`}>{owed(p)}</span>
+              {youPaid && !payer && !p.paid_at && Number(p.share_cents) > 0 && (
+                <button
+                  type="button"
+                  className="claim-chip"
+                  aria-label={`Remind ${p.display_name}`}
+                  onClick={() =>
+                    setRemind({
+                      name: p.display_name,
+                      merchant: b.merchant,
+                      amount: owed(p),
+                      url: token ? joinUrl(token) : null,
+                    })
+                  }
+                >
+                  Remind
+                </button>
+              )}
               {payer ? (
                 <PaidTick paid payer name={p.display_name} />
               ) : (
@@ -330,6 +376,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
         </div>
       </Sheet>
 
+      <RemindSheet to={remind} onClose={() => setRemind(null)} />
       <LinkSheet billId={b.id} participantId={linking} onClose={() => setLinking(null)} onDone={load} />
     </>
   );
@@ -393,6 +440,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
           <div className="bill-paper">{receiptCard}</div>
           <div className="bill-side">
             {inviteCard}
+            {saidPaidCards}
             {owesCard}
             <p className="z-card z-muted small">
               {b.split_mode === 'even'
@@ -433,6 +481,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
         <ErrorNote message={error} />
 
         {inviteCard}
+        {saidPaidCards}
 
         {receiptCard}
 

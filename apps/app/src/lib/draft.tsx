@@ -1,5 +1,5 @@
 import { deleteReceiptPhoto, keepReceiptPhotoFor } from './receipt-photo';
-import type { ArithmeticResult, Conversion, ParsedReceipt } from '@zeno/core';
+import type { ArithmeticResult, Conversion, ParsedReceipt, Portion } from '@zeno/core';
 import {
   checkArithmetic,
   convertShares,
@@ -11,6 +11,7 @@ import {
   splitByItems,
   withCountedFlags,
   splitEvenly,
+  validPortion,
   validRate,
 } from '@zeno/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -27,6 +28,11 @@ export interface Draft {
   people: Person[];
   /** allocations[itemIndex] = participant indexes */
   allocations: number[][];
+  /**
+   * Fixed parts of an item ("2 of 3 beers"): portions[itemIndex][participantIndex].
+   * People on an item without one share the rest equally.
+   */
+  portions?: (Record<number, Portion> | null)[];
   mode: 'items' | 'even';
   payerIndex: number;
   category: string | null;
@@ -115,6 +121,29 @@ export function newDraft(receipt: ParsedReceipt, check?: ArithmeticResult, owner
   };
 }
 
+/** One item's fixed parts, for the people who are (still) on it. */
+export function portionsOf(d: Draft, item: number): Record<number, Portion> {
+  const on = new Set(d.allocations[item] ?? []);
+  return Object.fromEntries(
+    Object.entries(d.portions?.[item] ?? {}).filter(([p, v]) => on.has(Number(p)) && validPortion(v)),
+  );
+}
+
+/** Set who had an item. Parts are kept for people still on it, unless new ones are given. */
+export function setItemPeople(
+  d: Draft,
+  item: number,
+  who: number[],
+  parts: Record<number, Portion> = portionsOf(d, item),
+): Draft {
+  const allocations = d.receipt.items.map((_, i) => (i === item ? [] : [...(d.allocations[i] ?? [])]));
+  allocations[item] = [...new Set(who)].sort((a, b) => a - b);
+  const portions = d.receipt.items.map((_, i) => (i === item ? null : (d.portions?.[i] ?? null)));
+  const kept = Object.entries(parts).filter(([p]) => who.includes(Number(p)));
+  portions[item] = kept.length ? Object.fromEntries(kept) : null;
+  return { ...d, allocations, portions };
+}
+
 /** Request body for POST/PUT /v1/bills. */
 export function toBillInput(d: Draft) {
   const r = d.receipt;
@@ -141,6 +170,12 @@ export function toBillInput(d: Draft) {
       d.mode === 'items'
         ? d.allocations.map((who) => [...new Set(who)].filter((p) => p < d.people.length))
         : d.receipt.items.map(() => []),
+    portions:
+      d.mode === 'items'
+        ? d.receipt.items.flatMap((_, item) =>
+            Object.entries(portionsOf(d, item)).map(([p, v]) => ({ item, participant: Number(p), ...v })),
+          )
+        : [],
     splitMode: d.mode,
     platform: 'pwa' as const,
     fx: activeFx(d) ? { currency: d.fx!.to, rate: d.fx!.rate, date: d.fx!.date, source: d.fx!.source } : null,
@@ -182,10 +217,14 @@ export function fromBillDetail(b: BillDetail): Draft {
   const itemIdx = new Map(b.items.map((it, i) => [it.id, i]));
   const partIdx = new Map(b.participants.map((p, i) => [p.id, i]));
   const allocations: number[][] = b.items.map(() => []);
+  const portions: (Record<number, Portion> | null)[] = b.items.map(() => null);
   for (const a of b.allocations) {
     const i = itemIdx.get(a.bill_item_id);
     const p = partIdx.get(a.participant_id);
-    if (i != null && p != null) allocations[i]!.push(p);
+    if (i == null || p == null) continue;
+    allocations[i]!.push(p);
+    if (a.portion_num != null && a.portion_den != null)
+      portions[i] = { ...portions[i], [p]: { num: a.portion_num, den: a.portion_den } };
   }
   const payer = b.participants.findIndex((p) => p.id === b.bill.payer_participant_id);
   return {
@@ -225,6 +264,7 @@ export function fromBillDetail(b: BillDetail): Draft {
       avatarUrl: p.avatarUrl ?? null,
     })),
     allocations,
+    portions,
     mode: b.bill.split_mode,
     payerIndex: Math.max(0, payer),
     category: b.bill.category,
@@ -305,7 +345,7 @@ export interface ComputedShare {
   convertedCents: number | null;
   itemsCents: number;
   adjustmentsCents: number;
-  lines: { name: string; cents: number; sharedBy: number }[];
+  lines: { name: string; cents: number; sharedBy: number; portion?: Portion; qty?: number }[];
 }
 
 export interface Computed {
@@ -357,6 +397,7 @@ function splitShares(d: Draft): { shares: ComputedShare[]; unassigned: number[] 
       name: it.name,
       totalCents: it.totalCents,
       assignees: (d.allocations[i] ?? []).filter((p) => p < ids.length).map((p) => ids[p]!),
+      portions: Object.fromEntries(Object.entries(portionsOf(d, i)).map(([p, v]) => [`p${p}`, v])),
     })),
     totalCents: d.receipt.totalCents,
     participants: ids,
@@ -370,7 +411,13 @@ function splitShares(d: Draft): { shares: ComputedShare[]; unassigned: number[] 
       convertedCents: null,
       itemsCents: s.itemsCents,
       adjustmentsCents: s.adjustmentsCents,
-      lines: s.lines.map((l) => ({ name: l.name ?? '', cents: l.cents, sharedBy: l.sharedBy })),
+      lines: s.lines.map((l) => ({
+        name: l.name ?? '',
+        cents: l.cents,
+        sharedBy: l.sharedBy,
+        qty: d.receipt.items[l.itemIndex]?.qty ?? 1,
+        ...(l.portion ? { portion: l.portion } : {}),
+      })),
     })),
     unassigned: r.unassignedItemIndexes,
   };

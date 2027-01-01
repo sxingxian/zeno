@@ -8,6 +8,7 @@ import { api } from '../lib/clients';
 import { formatDate, monthKey, monthLabel, shortDay } from '../lib/format';
 import { listLocalBills, type LocalBill } from '../lib/guest-store';
 import { usePublicPlans } from '../lib/plans';
+import type { OpenLink } from '../lib/links';
 import { useSession } from '../lib/session';
 import { CATEGORY_STYLE, OTHER_STYLE, categorySearchText } from '../lib/categories';
 import { AdSlot, ConsentBanner } from '../lib/ads';
@@ -48,6 +49,8 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
   const [more, setMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [links, setLinks] = useState<OpenLink[]>([]);
+
   const load = useCallback(
     async (before?: string) => {
       const scope = sharedOnly ? 'shared' : 'all';
@@ -68,10 +71,16 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
         setQuota(q);
       })
       .catch(() => undefined);
+    // Bills friends are still tapping. Extra to the list, so a failure here stays quiet.
+    if (signedIn && !sharedOnly)
+      api
+        .get<{ links: OpenLink[] }>('/v1/links')
+        .then((r) => setLinks(r.links))
+        .catch(() => undefined);
     if (signedIn)
       load().catch((e) => setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network')));
     listLocalBills().then(setLocal);
-  }, [session, signedIn, load]);
+  }, [session, signedIn, load, sharedOnly]);
 
   async function respond(pid: string, action: 'accept' | 'decline') {
     try {
@@ -154,6 +163,14 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
     return [...m.entries()];
   }, [rows]);
 
+  // Adding up needs two bills that were shared with someone.
+  const canCombine =
+    !sharedOnly &&
+    (bills ?? []).filter((b) => Number(b.people) > 1 && (b.is_owner || b.my_invite_status === 'accepted'))
+      .length +
+      (local ?? []).filter((l) => l.people > 1).length >
+      1;
+
   if (ready && !session) return <Navigate to="/" replace />;
   const loading = (signedIn && bills === null) || local === null;
   const used = quota?.max != null ? Math.max(0, quota.max - (quota.remaining ?? 0)) : 0;
@@ -220,6 +237,37 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
         )}
         <ErrorNote message={error} />
 
+        {links.length > 0 && (
+          <section className="tapping" aria-label="Friends are tapping">
+            <h2 className="month">FRIENDS ARE TAPPING</h2>
+            <ul className="plain-list bill-list">
+              {links.map((l) => (
+                <li key={l.id}>
+                  <Link to={`/tap/${l.id}`} className="bill-row">
+                    <span
+                      className="bill-icon"
+                      style={{ background: 'var(--z-shared-tint)' }}
+                      aria-hidden="true"
+                    >
+                      <Icon name="people" size={20} />
+                    </span>
+                    <span className="bill-main">
+                      <strong>{l.merchant ?? 'Receipt'}</strong>
+                      <span>
+                        {l.friends === 0 ? 'No one has joined yet' : `${l.done} of ${l.friends} done`}
+                      </span>
+                    </span>
+                    <span className="bill-side">
+                      <span className="amt">{formatMoney(Number(l.totalCents), l.currency)}</span>
+                      <span className="z-chip">Not locked</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {pending.map((b) => (
           <section key={b.bill_id} className="request-card" aria-labelledby={`req-${b.bill_id}`}>
             <div className="z-row">
@@ -279,7 +327,7 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
 
         {loading ? (
           <SkeletonList rows={6} label="Loading bills" />
-        ) : rows.length === 0 ? (
+        ) : rows.length === 0 && links.length > 0 && !query ? null : rows.length === 0 ? (
           <div className="empty">
             <Monkey width={96} height={96} />
             <p className="z-display empty-title">{query ? 'No match' : 'No bills yet'}</p>
@@ -291,9 +339,16 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
             )}
           </div>
         ) : (
-          groups.map(([k, list]) => (
+          groups.map(([k, list], i) => (
             <section key={k} aria-label={monthLabel(k)}>
-              <h2 className="month">{monthLabel(k)}</h2>
+              <div className="month-head">
+                <h2 className="month">{monthLabel(k)}</h2>
+                {i === 0 && canCombine && (
+                  <Link to="/combine" className="combine-link">
+                    <Icon name="divide" size={17} /> Combine bills
+                  </Link>
+                )}
+              </div>
               <ul className="plain-list bill-list">
                 {list.map((r) => {
                   const cat = (r.category && CATEGORY_ICON[r.category]) || OTHER;

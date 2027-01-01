@@ -778,17 +778,26 @@ export function Receipts() {
       title="Receipts"
       sub="Bills you scanned. Scan new receipts with Zeno on your phone."
       actions={
-        <button
-          type="button"
-          className="z-btn"
-          onClick={() => {
-            const d = newDraft(emptyReceipt(), undefined, billName(me?.profile?.display_name ?? '') || 'You');
-            start({ ...d, scannedAt: undefined });
-            navigate('/check');
-          }}
-        >
-          <Icon name="plus" size={18} /> Add a bill by hand
-        </button>
+        <>
+          <Link to="/combine" className="z-btn z-btn--ghost">
+            <Icon name="divide" size={18} /> Combine bills
+          </Link>
+          <button
+            type="button"
+            className="z-btn"
+            onClick={() => {
+              const d = newDraft(
+                emptyReceipt(),
+                undefined,
+                billName(me?.profile?.display_name ?? '') || 'You',
+              );
+              start({ ...d, scannedAt: undefined });
+              navigate('/check');
+            }}
+          >
+            <Icon name="plus" size={18} /> Add a bill by hand
+          </button>
+        </>
       }
     >
       <div className="desk-filters">

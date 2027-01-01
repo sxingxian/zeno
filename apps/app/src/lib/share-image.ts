@@ -1,4 +1,4 @@
-import { formatAmount, formatMoney, formatRate } from '@zeno/core';
+import { formatAmount, formatMoney, formatRate, portionLabel, type Portion } from '@zeno/core';
 import { personColour, SHARE_IMAGE } from '@zeno/tokens';
 import type { ComputedShare } from './draft';
 
@@ -82,9 +82,12 @@ export function nameIn(_input: Pick<ShareImageInput, 'shares'>, name: string): s
   return fullName(name);
 }
 
-/** Item name as shown on the image (no share fraction: the amount already is this person's part). */
-function itemLabel(name: string): string {
-  return name.length > 26 ? `${name.slice(0, 25)}…` : name;
+/** An item line with the part they had: "Craft beer, 2 of 3". Long names are cut, the part never is. */
+export function lineLabel(l: { name: string; portion?: Portion; qty?: number }, max = Infinity): string {
+  const part = l.portion && l.portion.num < l.portion.den ? `, ${portionLabel(l.portion, l.qty)}` : '';
+  const name = l.name || 'Item';
+  const room = max - part.length;
+  return (name.length > room ? `${name.slice(0, room - 1)}…` : name) + part;
 }
 
 export function longDate(iso: string | null): string {
@@ -368,9 +371,7 @@ function paper(
       const rows: [string, string][] = input.even
         ? [[`Equal share of ${formatAmount(input.totalCents, cur)}`, formatAmount(share.shareCents, cur)]]
         : [
-            ...share.lines.map(
-              (l) => [itemLabel(l.name || 'Item'), formatAmount(l.cents, cur)] as [string, string],
-            ),
+            ...share.lines.map((l) => [lineLabel(l, 26), formatAmount(l.cents, cur)] as [string, string]),
             ...(share.adjustmentsCents !== 0
               ? [
                   [
@@ -696,36 +697,26 @@ export async function pictureFits(input: ShareImageInput, sizeName: ShareSize): 
 }
 
 // ---------------------------------------------------------------- whole image
-export async function renderShareImage(input: ShareImageInput, sizeName: ShareSize): Promise<Blob> {
-  await ensureShareFonts();
-  const story = sizeName === 'story';
-  const { w, h } = SHARE_SIZES[sizeName];
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('canvas_unavailable');
-
-  // Ruled paper with the pink margin line
+/** Ruled paper with the pink margin line, behind every shared picture. */
+export function drawBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.fillStyle = SHARE_IMAGE.background;
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = SHARE_IMAGE.rule;
   for (let ly = 39; ly < h; ly += 40) ctx.fillRect(0, ly, w, 1);
   ctx.fillStyle = SHARE_IMAGE.margin;
   ctx.fillRect(72, 0, 2, h);
+}
 
-  const containerTop = story ? storyHeading(ctx, input, true) : 132;
-  const { containerX, paperW, paperTop, available } = frameFor(story, containerTop, h);
-  const { L } = chooseLayout(ctx, input, story, containerX, paperW, paperTop, available);
-  const height = (l: Layout) => paper(ctx, input, containerX, paperTop, paperW, l, false, story);
-  const paperH = Math.min(available, height(L));
-
-  // Zeno peeking over the paper (behind it), then the paper, then the paws on top.
-  const k = L.s;
-  const cx = containerX + paperW / 2;
+/** Zeno peeking over the paper (behind it), then the paper, then the paws on top. */
+export function drawPaperSheet(
+  ctx: CanvasRenderingContext2D,
+  box: { x: number; y: number; w: number; h: number },
+  k = 1,
+) {
+  const cx = box.x + box.w / 2;
   drawZeno(
     ctx,
-    { x: cx - 105 * k, y: paperTop - 152 * k, w: 210 * k, h: 170 * k },
+    { x: cx - 105 * k, y: box.y - 152 * k, w: 210 * k, h: 170 * k },
     { x: 26, y: 26, w: 148, h: 120 },
     true,
   );
@@ -734,25 +725,19 @@ export async function renderShareImage(input: ShareImageInput, sizeName: ShareSi
   ctx.shadowBlur = 70;
   ctx.shadowOffsetY = 30;
   ctx.fillStyle = SHARE_IMAGE.paper;
-  ctx.fillRect(containerX, paperTop, paperW, paperH);
+  ctx.fillRect(box.x, box.y, box.w, box.h);
   ctx.restore();
-  zigzag(ctx, containerX, paperTop + paperH, paperW);
+  zigzag(ctx, box.x, box.y + box.h, box.w);
   ctx.fillStyle = '#F0C1B9';
   for (const dx of [-90, 44]) {
     ctx.beginPath();
-    ctx.ellipse(cx + (dx + 23) * k, paperTop + 1 * k, 23 * k, 13 * k, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + (dx + 23) * k, box.y + 1 * k, 23 * k, 13 * k, 0, 0, Math.PI * 2);
     ctx.fill();
   }
+}
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(containerX, paperTop, paperW, paperH);
-  ctx.clip();
-  paper(ctx, input, containerX, paperTop, paperW, L, true, story);
-  ctx.restore();
-
-  // Footer: calm Zeno and the domain
-  const fy = h - (story ? 138 : 44);
+/** Calm Zeno and the web address, centred on `fy`. */
+export function drawFooter(ctx: CanvasRenderingContext2D, w: number, fy: number, story = false) {
   const msg1 = 'Split fairly with ';
   const msg2 = ' · zeno.midnightpoetry.studio';
   const fs = story ? 24 : 20;
@@ -784,6 +769,36 @@ export async function renderShareImage(input: ShareImageInput, sizeName: ShareSi
   ctx.fillStyle = SHARE_IMAGE.muted;
   ctx.font = `400 ${fs}px ${SANS}`;
   ctx.fillText(msg2, fx, fy);
+}
+
+export async function renderShareImage(input: ShareImageInput, sizeName: ShareSize): Promise<Blob> {
+  await ensureShareFonts();
+  const story = sizeName === 'story';
+  const { w, h } = SHARE_SIZES[sizeName];
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas_unavailable');
+
+  drawBackdrop(ctx, w, h);
+
+  const containerTop = story ? storyHeading(ctx, input, true) : 132;
+  const { containerX, paperW, paperTop, available } = frameFor(story, containerTop, h);
+  const { L } = chooseLayout(ctx, input, story, containerX, paperW, paperTop, available);
+  const height = (l: Layout) => paper(ctx, input, containerX, paperTop, paperW, l, false, story);
+  const paperH = Math.min(available, height(L));
+
+  drawPaperSheet(ctx, { x: containerX, y: paperTop, w: paperW, h: paperH }, L.s);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(containerX, paperTop, paperW, paperH);
+  ctx.clip();
+  paper(ctx, input, containerX, paperTop, paperW, L, true, story);
+  ctx.restore();
+
+  drawFooter(ctx, w, h - (story ? 138 : 44), story);
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('encode_failed');
@@ -793,7 +808,7 @@ export async function renderShareImage(input: ShareImageInput, sizeName: ShareSi
 const SITE = 'https://zeno.midnightpoetry.studio';
 
 /** The Zeno sign-off at the end of every message: the name, then the link on its own line. */
-function signOff(link: boolean): string[] {
+export function signOff(link: boolean): string[] {
   return ['', 'Split fairly with zeno', ...(link ? [SITE] : [])];
 }
 

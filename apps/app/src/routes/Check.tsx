@@ -559,6 +559,11 @@ export function Check() {
               ...d.receipt,
               items: d.receipt.items.map((x, j) => (j === i ? item : x)),
             }),
+            // "2 of 3" means nothing once there are four of them: back to sharing equally.
+            portions:
+              d.receipt.items[i]?.qty === item.qty
+                ? d.portions
+                : d.portions?.map((p, j) => (j === i ? null : p)),
             flagged: d.flagged.filter((f) => f !== i),
           }));
           setItemEdit(null);
@@ -571,6 +576,7 @@ export function Check() {
                   ...d,
                   receipt: recalcReceipt({ ...d.receipt, items: d.receipt.items.filter((_, j) => j !== i) }),
                   allocations: d.allocations.filter((_, j) => j !== i),
+                  portions: d.portions?.filter((_, j) => j !== i),
                   flagged: d.flagged.filter((f) => f !== i).map((f) => (f > i ? f - 1 : f)),
                 }));
                 setItemEdit(null);

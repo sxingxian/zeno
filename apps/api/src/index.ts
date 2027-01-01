@@ -16,6 +16,7 @@ import { adminLegalRoutes, meLegalRoutes, publicLegalRoutes, resendWebhook } fro
 import { legalTick } from './lib/legal';
 import { billingRoutes, stripeWebhook } from './routes/billing';
 import { billRoutes, participantRoutes } from './routes/bills';
+import { joinRoutes, linkRoutes } from './routes/links';
 import { meRoutes } from './routes/me';
 import { meNikoRoutes, nikoRoutes } from './routes/niko';
 import { adRoutes } from './routes/ads';
@@ -230,6 +231,24 @@ export function createApp(
     }),
   );
   app.use(
+    '/v1/links/*',
+    bodyLimit({
+      maxSize: 256 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
+  app.use(
+    '/v1/join/*',
+    bodyLimit({
+      maxSize: 8 * 1024,
+      onError: () => {
+        throw new ApiError(413, 'too_large');
+      },
+    }),
+  );
+  app.use(
     '/v1/ads/*',
     bodyLimit({
       maxSize: 8 * 1024,
@@ -284,6 +303,8 @@ export function createApp(
   // Before '/v1' (participantRoutes), which asks for a session on every path under it.
   app.route('/v1/niko', nikoRoutes());
   app.route('/v1/bills', billRoutes());
+  app.route('/v1/links', linkRoutes());
+  app.route('/v1/join', joinRoutes());
   app.route('/v1/fx', deps.fx ?? fxRoutes());
   app.route('/v1/ads', adRoutes());
   app.route('/v1', participantRoutes());
@@ -394,6 +415,8 @@ export default {
         if (tries.error) console.error('purge_attempts_failed', tries.error.code);
         const rewards = await svc.rpc('purge_ad_rewards');
         if (rewards.error) console.error('purge_rewards_failed', rewards.error.code);
+        const links = await svc.rpc('purge_bill_links');
+        if (links.error) console.error('purge_links_failed', links.error.code);
       })(),
     );
   },

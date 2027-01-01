@@ -12,11 +12,22 @@ import type { Cents } from './money';
  * with the largest-remainder method so no cent is lost or invented.
  */
 
+/** A fixed part of one line: 2 of 3 beers, half a dish. Always a whole-number fraction. */
+export interface Portion {
+  num: number;
+  den: number;
+}
+
 export interface SplitItem {
   /** Line total in cents. */
   totalCents: Cents;
   /** Participant ids who shared this line. Empty = not assigned yet. */
   assignees: readonly string[];
+  /**
+   * Fixed parts, by participant id. Anyone in `assignees` without one shares
+   * what's left of the line equally. With none at all it's an equal split.
+   */
+  portions?: Readonly<Record<string, Portion | undefined>>;
   name?: string;
 }
 
@@ -37,6 +48,8 @@ export interface ShareLine {
   cents: Cents;
   /** Number of people sharing the line (1 = had it alone). */
   sharedBy: number;
+  /** Set when this person took a fixed part of the line. */
+  portion?: Portion;
 }
 
 export interface ParticipantShare {
@@ -52,6 +65,7 @@ export interface ParticipantShare {
 
 export interface SplitResult {
   shares: ParticipantShare[];
+  /** Lines nobody has, or that still have a part left over. */
   unassignedItemIndexes: number[];
   /** True when every item is assigned and shares sum to the total. */
   complete: boolean;
@@ -116,43 +130,131 @@ export function largestRemainder(
   return floors.map((f) => Number(f * sign));
 }
 
+export const MAX_PORTION_DEN = 999;
+
+/** A usable part: whole numbers, more than nothing and no more than all of it. */
+export function validPortion(p: Portion | null | undefined): p is Portion {
+  return (
+    !!p &&
+    Number.isInteger(p.num) &&
+    Number.isInteger(p.den) &&
+    p.num >= 1 &&
+    p.den >= 1 &&
+    p.den <= MAX_PORTION_DEN &&
+    p.num <= p.den
+  );
+}
+
+/**
+ * How one line divides among the people on it, as whole-number weights over
+ * `den`. Fixed parts come first and equal sharers divide the rest. Parts that
+ * add up to more than the whole are scaled down to fit it.
+ */
+function lineWeights(
+  who: readonly string[],
+  portions: SplitItem['portions'],
+): { weights: bigint[]; den: bigint; taken: bigint } {
+  const fixed = who.map((id) => {
+    const p = portions?.[id];
+    return validPortion(p) ? p : null;
+  });
+  let L = 1n;
+  for (const p of fixed) if (p) L = lcm(L, BigInt(p.den));
+  const equal = BigInt(fixed.filter((p) => !p).length);
+  const parts = fixed.map((p) => (p ? BigInt(p.num) * (L / BigInt(p.den)) : 0n));
+  const sum = parts.reduce((a, b) => a + b, 0n);
+  if (sum > L) return { weights: parts, den: sum, taken: sum };
+  if (equal === 0n) return { weights: parts, den: L, taken: sum };
+  const rest = L - sum;
+  return { weights: parts.map((w, i) => (fixed[i] ? w * equal : rest)), den: L * equal, taken: L * equal };
+}
+
+/**
+ * What's left of a line: the part nobody has taken yet (null when it's all
+ * taken), and whether someone is sharing whatever remains equally.
+ */
+export function openPortion(parts: readonly (Portion | null | undefined)[]): Portion | null {
+  if (parts.length === 0) return { num: 1, den: 1 };
+  if (parts.some((p) => !validPortion(p))) return null;
+  let L = 1n;
+  for (const p of parts) L = lcm(L, BigInt(p!.den));
+  const sum = parts.reduce((a, p) => a + BigInt(p!.num) * (L / BigInt(p!.den)), 0n);
+  if (sum >= L) return null;
+  const k = gcd(L - sum, L);
+  return { num: Number((L - sum) / k), den: Number(L / k) };
+}
+
+/** True when `a` fits inside what's left of a line (`null` = nothing left). */
+export function fitsIn(a: Portion, left: Portion | null): boolean {
+  return !!left && a.num * left.den <= left.num * a.den;
+}
+
+const FRACTIONS: Record<string, string> = {
+  '1/2': 'half',
+  '1/3': 'a third',
+  '2/3': 'two thirds',
+  '1/4': 'a quarter',
+  '3/4': 'three quarters',
+};
+
+/** "2 of 3" for things counted on the receipt, otherwise "half", "a third", "2/5". */
+export function portionLabel(p: Portion, qty = 1): string {
+  if (qty > 1 && qty % p.den === 0) return `${(p.num * qty) / p.den} of ${qty}`;
+  if (p.num === p.den) return 'all of it';
+  const k = Number(gcd(BigInt(p.num), BigInt(p.den)));
+  const f = `${p.num / k}/${p.den / k}`;
+  return FRACTIONS[f] ?? f;
+}
+
 export function splitByItems(input: SplitInput): SplitResult {
   const { items, totalCents, participants } = input;
   const ids = [...participants];
   const index = new Map(ids.map((id, i) => [id, i]));
   const unassigned: number[] = [];
 
-  // Common denominator for every "price / sharedBy" fraction.
-  let D = 1n;
-  items.forEach((it) => {
-    const k = it.assignees.filter((a) => index.has(a)).length;
-    if (k > 0) D = lcm(D, BigInt(k));
+  // Common denominator for every "price × part" fraction.
+  const split = items.map((it) => {
+    const who = it.assignees.filter((a) => index.has(a));
+    return { who, ...lineWeights(who, it.portions) };
   });
+  let D = 1n;
+  for (const l of split) if (l.who.length > 0) D = lcm(D, l.den);
 
   const base = ids.map(() => 0n); // scaled by D
   let assignedTotal = 0n; // scaled by D
   const lines: ShareLine[][] = ids.map(() => []);
 
   items.forEach((it, itemIndex) => {
-    const who = it.assignees.filter((a) => index.has(a));
+    const { who, weights, den, taken } = split[itemIndex]!;
     if (who.length === 0) {
       unassigned.push(itemIndex);
       return;
     }
-    const k = BigInt(who.length);
-    const each = (BigInt(it.totalCents) * D) / k;
-    for (const id of who) base[index.get(id)!]! += each;
-    assignedTotal += BigInt(it.totalCents) * D;
+    if (taken < den) unassigned.push(itemIndex);
+    const unit = (BigInt(it.totalCents) * D) / den;
+    who.forEach((id, j) => {
+      base[index.get(id)!]! += unit * weights[j]!;
+    });
+    assignedTotal += unit * taken;
 
-    // Display portions: equal split of the line, remainder cents to the
+    // Display portions: the line divided by weight, remainder cents to the
     // later sharers (so the first-listed person never pays an extra cent).
+    const shown =
+      taken === den ? it.totalCents : Number((BigInt(it.totalCents) * taken * 2n + den) / (den * 2n));
     const portions = largestRemainder(
-      it.totalCents,
-      who.map(() => 1n),
+      shown,
+      weights,
       who.map((_, i) => who.length - 1 - i),
     );
     who.forEach((id, j) => {
-      lines[index.get(id)!]!.push({ itemIndex, name: it.name, cents: portions[j]!, sharedBy: who.length });
+      const p = it.portions?.[id];
+      lines[index.get(id)!]!.push({
+        itemIndex,
+        name: it.name,
+        cents: portions[j]!,
+        sharedBy: who.length,
+        ...(validPortion(p) ? { portion: { num: p.num, den: p.den } } : {}),
+      });
     });
   });
 
@@ -185,6 +287,27 @@ export function splitByItems(input: SplitInput): SplitResult {
     unassignedItemIndexes: unassigned,
     complete: unassigned.length === 0 && ids.length > 0,
   };
+}
+
+/**
+ * One person's part of each charge, for "service 3.35, GST 3.32" under their
+ * total. Adds up exactly to their `adjustmentsCents`.
+ */
+export function shareOfFees(
+  share: { itemsCents: Cents; adjustmentsCents: Cents },
+  allItemsCents: Cents,
+  fees: readonly { label: string; amountCents: Cents }[],
+): { label: string; amountCents: Cents }[] {
+  if (fees.length === 0) return [];
+  const out = fees.map((f) => ({
+    label: f.label,
+    amountCents: allItemsCents ? Math.round((f.amountCents * share.itemsCents) / allItemsCents) : 0,
+  }));
+  // The odd cent goes on the largest charge, where it shows least.
+  const left = share.adjustmentsCents - out.reduce((s, f) => s + f.amountCents, 0);
+  const big = fees.reduce((a, f, i) => (Math.abs(f.amountCents) > Math.abs(fees[a]!.amountCents) ? i : a), 0);
+  out[big]!.amountCents += left;
+  return out;
 }
 
 /** Even split, remainder cents to the payer first, then in listed order. */

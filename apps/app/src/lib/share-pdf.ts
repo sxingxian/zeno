@@ -9,6 +9,7 @@ import {
   nameIn,
   fit,
   GOOD,
+  lineLabel,
   longDate,
   MONO,
   owed,
@@ -249,7 +250,7 @@ function layout(
         ? []
         : [[`Equal share of ${formatAmount(input.totalCents, cur)}`, formatAmount(share.shareCents, cur)]]
       : [
-          ...share.lines.map((l) => [l.name || 'Item', formatAmount(l.cents, cur)] as Row),
+          ...share.lines.map((l) => [lineLabel(l), formatAmount(l.cents, cur)] as Row),
           ...(share.adjustmentsCents !== 0
             ? [
                 [

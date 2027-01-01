@@ -3,6 +3,7 @@ import { applyTheme, mfaState, readTheme, type ThemePreference } from '@zeno/ui'
 import { applyAppIcon } from './icon';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, supabase } from './clients';
+import { forgetLinks } from './links';
 import type { Me } from './types';
 
 interface SessionState {
@@ -122,6 +123,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
       async signOut() {
         await supabase.auth.signOut();
+        forgetLinks();
         setMe(null);
       },
     }),

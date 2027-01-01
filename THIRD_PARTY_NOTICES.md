@@ -21,6 +21,6 @@ https://github.com/darkroomengineering/lenis — MIT License, Copyright (c) dark
 
 ## Others (MIT unless noted)
 
-React, React Router, Astro, Vite, vite-plugin-pwa / Workbox, Hono, zod, jose, idb-keyval, motion, pdf-lib, qrcode, Supabase JS (MIT), Stripe Node (MIT), Turborepo (MIT).
+React, React Router, Astro, Vite, vite-plugin-pwa / Workbox, Hono, zod, jose, idb-keyval, motion, pdf-lib, qrcode, qr (MIT or Apache-2.0), Supabase JS (MIT), Stripe Node (MIT), Turborepo (MIT).
 
 Fonts (SIL Open Font License 1.1): Instrument Serif, Inter Tight, IBM Plex Mono, via Fontsource.

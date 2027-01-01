@@ -255,7 +255,7 @@ describe('currency conversion', () => {
     expect((await send('POST', '/v1/bills')).status).toBe(403);
   });
 
-  it('keeps each item\'s promo when saving a bill', async () => {
+  it("keeps each item's promo when saving a bill", async () => {
     routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
     routes['GET /rest/v1/entitlements'] = () => null;
     let sent: { p_bill?: { items?: unknown[] } } = {};
@@ -435,9 +435,18 @@ describe('ocr speed', () => {
     // The named-field answer still works too.
     expect(expandCompact({ merchant: 'X', items: [] })).toEqual({ merchant: 'X', items: [] });
     expect(
-      (expandCompact({ m: '7-Eleven', i: [['Can', 1, '2.60', '1.60'], ['Candy', 1, '1.30']], T: '2.90' }) as {
-        items: unknown[];
-      }).items,
+      (
+        expandCompact({
+          m: '7-Eleven',
+          i: [
+            ['Can', 1, '2.60', '1.60'],
+            ['Candy', 1, '1.30'],
+          ],
+          T: '2.90',
+        }) as {
+          items: unknown[];
+        }
+      ).items,
     ).toEqual([
       { name: 'Can', qty: 1, total: '2.60', promo: '1.60' },
       { name: 'Candy', qty: 1, total: '1.30', promo: null },
@@ -2365,5 +2374,212 @@ describe('landing site rebuild', () => {
     };
     expect(await rebuildSite(env({ SITE_DEPLOY_HOOK_URL: HOOK }))).toBe('failed');
     expect(JSON.stringify(logged.mock.calls)).not.toContain('deploy_hooks/');
+  });
+});
+
+describe('claim links', () => {
+  const OWNER = '00000000-0000-0000-0000-00000000000a';
+  const GUEST = '00000000-0000-0000-0000-00000000000b';
+  const LINK = '11111111-2222-4333-8444-555555555555';
+  const [PA, PB] = ['aaaaaaaa-2222-4333-8444-555555555555', 'bbbbbbbb-2222-4333-8444-555555555555'];
+  const bill = {
+    merchant: 'Cafe',
+    items: [{ name: 'Laksa', totalCents: 1800 }],
+    totalCents: 1800,
+    participants: [{ name: 'Alicia', isOwner: true, isPayer: true }, { name: 'Ben' }],
+    allocations: [[]],
+  };
+  const link = {
+    id: LINK,
+    owner_id: OWNER,
+    bill_id: null,
+    state: 'open',
+    rev: 3,
+    expires_at: '2099-01-01T00:00:00Z',
+    receipt: {
+      ...bill,
+      currency: 'SGD',
+      adjustments: [],
+      fx: null,
+      items: [{ name: 'Laksa', qty: 1, totalCents: 1800 }],
+    },
+  };
+  const person = (id: string, name: string, over = {}) => ({
+    id,
+    position: 0,
+    name,
+    colour_index: 0,
+    is_owner: false,
+    is_payer: false,
+    joined_by: null,
+    self_added: false,
+    done_at: null,
+    said_paid_at: null,
+    request: null,
+    participant_id: null,
+    ...over,
+  });
+  const send = async (path: string, body: unknown, claims = {}) =>
+    createApp().request(
+      path,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${await token(claims)}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+      env(),
+      ctx,
+    );
+  const guest = { sub: GUEST, is_anonymous: true, email: undefined };
+
+  beforeEach(() => {
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    routes['GET /rest/v1/entitlements'] = () => null;
+    routes['GET /rest/v1/bill_links'] = () => link;
+    routes['GET /rest/v1/bill_link_people'] = () => [
+      person(PA, 'Alicia', { is_owner: true, is_payer: true }),
+      person(PB, 'Ben', { joined_by: GUEST, request: { email: 'ben@example.com' } }),
+    ];
+    routes['GET /rest/v1/bill_link_picks'] = () => [];
+  });
+
+  it('needs an account to start one, and keeps only a hash of the link', async () => {
+    let saved: Record<string, unknown> = {};
+    routes['POST /rest/v1/rpc/create_bill_link'] = (_u, init) => {
+      saved = JSON.parse(String(init.body));
+      return LINK;
+    };
+    expect((await send('/v1/links', { bill }, guest)).status).toBe(403);
+    const r = await send('/v1/links', { bill });
+    expect(r.status).toBe(201);
+    const made = (await r.json()) as { token: string };
+    expect(made.token.length).toBeGreaterThanOrEqual(43);
+    expect(JSON.stringify(saved)).not.toContain(made.token);
+    expect(saved.p_token_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('shows friends names, items and amounts, and nothing about accounts', async () => {
+    const r = await send('/v1/join/view', { token: 'x'.repeat(43) }, guest);
+    expect(r.status).toBe(200);
+    const text = await r.text();
+    for (const secret of [OWNER, GUEST, LINK, 'ben@example.com', 'request', 'joined_by'])
+      expect(text).not.toContain(secret);
+    expect(JSON.parse(text)).toMatchObject({ isOwner: false, people: [{ isYou: false }, { isYou: true }] });
+  });
+
+  it('gives the same answer for a wrong, replaced, expired or deleted link', async () => {
+    routes['GET /rest/v1/bill_links'] = (url) => {
+      // Looked up by hash, and never once it has expired.
+      expect(url.searchParams.get('token_hash')).toMatch(/^eq\.[0-9a-f]{64}$/);
+      expect(url.searchParams.get('expires_at')).toMatch(/^gt\./);
+      return null;
+    };
+    const r = await send('/v1/join/view', { token: 'y'.repeat(43) }, guest);
+    expect([r.status, ((await r.json()) as { error: string }).error]).toEqual([404, 'link_closed']);
+    expect((await send('/v1/join/view', { token: 'short' }, guest)).status).toBe(400);
+  });
+
+  it("won't lock a version the payer hasn't seen, or a bill with something still open", async () => {
+    const lock = async (rev: number) => {
+      const r = await send(`/v1/links/${LINK}/lock`, { rev });
+      return [r.status, ((await r.json()) as { error: string }).error];
+    };
+    expect(await lock(2)).toEqual([409, 'link_changed']);
+    expect((await lock(3))[1]).toBe('items_unassigned');
+    expect(calls).not.toContain('POST /rest/v1/rpc/lock_bill_link');
+  });
+});
+
+describe('fixed parts of an item', () => {
+  const beers = (portions: unknown[]) =>
+    BillInput.safeParse({
+      items: [{ name: 'Beer', qty: 3, totalCents: 2700 }],
+      totalCents: 2700,
+      participants: [{ name: 'Alicia', isOwner: true }, { name: 'Ben' }],
+      allocations: [[0, 1]],
+      portions,
+    });
+  it('splits by part, and refuses parts that leave some over', () => {
+    const part = (participant: number, num: number, den = 3) => ({ item: 0, participant, num, den });
+    const ok = beers([part(0, 1), part(1, 2)]);
+    expect(buildBillPayload(ok.data!).participants.map((p) => p.shareCents)).toEqual([900, 1800]);
+    const short = beers([part(0, 1), part(1, 1)]);
+    expect(() => buildBillPayload(short.data!)).toThrow();
+    const over = beers([part(0, 2), part(1, 2)]);
+    // Too much: scaled to fit, so the line is never charged twice.
+    expect(buildBillPayload(over.data!).participants.map((p) => p.shareCents)).toEqual([1350, 1350]);
+  });
+});
+
+describe('combining bills', () => {
+  const ME = '00000000-0000-0000-0000-00000000000a';
+  const THEM = '00000000-0000-0000-0000-00000000000b';
+  const [MINE, THEIRS, ASKED] = [1, 2, 3].map((n) => `${n}1111111-2222-4333-8444-555555555555`);
+  const on = (id: string, bill_id: string, user_id: string | null, over = {}) => ({
+    id,
+    bill_id,
+    position: 0,
+    display_name: id,
+    colour_index: 0,
+    user_id,
+    invite_status: 'accepted',
+    share_cents: 500,
+    paid_at: null,
+    fx_share_cents: null,
+    ...over,
+  });
+  const post = async (path: string, body: unknown) =>
+    createApp().request(
+      path,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+      env(),
+      ctx,
+    );
+
+  it("hides account ids, leaves out requests you haven't accepted, and marks what you may tick", async () => {
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    const row = (id: string, owner_id: string) => ({
+      id,
+      owner_id,
+      merchant: 'Cafe',
+      receipt_date: '2026-12-31',
+      created_at: '2026-12-31T00:00:00Z',
+      currency: 'SGD',
+      total_cents: 1000,
+      fx_currency: null,
+      fx_total_cents: null,
+      payer_participant_id: null,
+    });
+    routes['GET /rest/v1/bills'] = () => [row(MINE!, ME), row(THEIRS!, THEM), row(ASKED!, THEM)];
+    routes['GET /rest/v1/bill_participants'] = () => [
+      on('m1', MINE!, ME),
+      on('m2', MINE!, THEM),
+      on('t1', THEIRS!, THEM),
+      on('t2', THEIRS!, ME),
+      on('t3', THEIRS!, null),
+      on('a1', ASKED!, ME, { invite_status: 'pending' }),
+    ];
+    const r = await post('/v1/bills/combine', { ids: [THEIRS, MINE, ASKED] });
+    const text = await r.text();
+    expect(text).not.toContain(ME);
+    expect(text).not.toContain(THEM);
+    const { bills } = JSON.parse(text) as {
+      bills: {
+        id: string;
+        people: { id: string; account: string | null; canMark: boolean; paid: boolean }[];
+      }[];
+    };
+    expect(bills.map((b) => b.id)).toEqual([THEIRS, MINE]);
+    expect(bills.map((b) => b.people.filter((p) => p.canMark).map((p) => p.id))).toEqual([
+      ['t2'],
+      ['m1', 'm2'],
+    ]);
+    // The same account carries the same label on both bills.
+    expect(bills[0]!.people[0]!.account).toBe(bills[1]!.people[1]!.account);
+    expect((await post('/v1/bills/combine', { ids: Array(21).fill(MINE) })).status).toBe(400);
   });
 });

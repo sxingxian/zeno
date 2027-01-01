@@ -336,3 +336,12 @@ How it's kept honest:
 ## Usernames
 
 Every account picks a unique username once (5–20 letters or digits, no symbols, not case-sensitive), on its first sign-in or, for existing accounts, the next time it opens Zeno. People add each other to bills by exact username; the person gets a request and the bill appears in their history once they accept. Lookups show only the display name and are rate-limited. Names that look official (`admin…`, `zeno…`, `support`, …) are reserved.
+
+## Claim links and combined bills
+
+An account holder sends a link or shows a QR code; friends open it without an account, take a name and tap what they had. Each friend is an anonymous Supabase session, started once per browser after Turnstile.
+
+- **Deploy order:** **Deploy Supabase** first (migration `20270101000100_claim_links.sql`), then `zeno-api`, then `zeno-app`. The migration works with the API already running, and both the new API and the new app need it.
+- **A whole table on one Wi-Fi** starts its guest sessions from one address. Supabase → Authentication → Rate Limits → **anonymous sign-ins** defaults to 30 an hour per address; raise it (for example to 150) so a busy restaurant doesn't run out. Turnstile still checks each one.
+- Links close after 30 days. The daily purge (03:10 Singapore time) deletes expired links with the names and picks on them; the saved bill stays.
+- Nothing needs switching on, and there are no new secrets.

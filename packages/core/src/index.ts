@@ -8,3 +8,4 @@ export * from './tax';
 export * from './fx';
 export * from './fees';
 export * from './legal';
+export * from './combine';

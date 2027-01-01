@@ -163,7 +163,21 @@ export interface BillDetail {
     /** Profile picture of the Zeno account on this line, if any. */
     avatarUrl?: string | null;
   }[];
-  allocations: { bill_item_id: string; participant_id: string }[];
+  allocations: {
+    bill_item_id: string;
+    participant_id: string;
+    /** A fixed part of the item; absent or null = shares the rest equally. */
+    portion_num?: number | null;
+    portion_den?: number | null;
+  }[];
+  /** The claim link this bill came from (owner only). */
+  link?: {
+    id: string;
+    state: 'open' | 'locked';
+    expiresAt: string;
+    /** Lines of people who said they've paid; the payer ticks them off. */
+    saidPaid: string[];
+  } | null;
 }
 
 /** A Zeno friend (someone who accepted a bill from you, or whose bill you accepted). */

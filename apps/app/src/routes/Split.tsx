@@ -1,16 +1,35 @@
 import { PEOPLE_COLOUR_COUNT, personColourVar } from '@zeno/tokens';
-import { formatMoney } from '@zeno/core';
+import { formatMoney, openPortion, type Portion } from '@zeno/core';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { TotalsSheet } from '../components/TotalsSheet';
 import { useInDesk } from '../components/desk';
-import { Avatar, ErrorNote, FlowHeader, Sheet, initialOf, isOnZeno, PaidBadge, tintVar } from '../components/ui';
-import { ApiRequestError } from '@zeno/ui';
+import {
+  Avatar,
+  ErrorNote,
+  FlowHeader,
+  Sheet,
+  initialOf,
+  isOnZeno,
+  PaidBadge,
+  tintVar,
+} from '../components/ui';
+import { ApiRequestError, errorMessage, Monkey } from '@zeno/ui';
 import { api } from '../lib/clients';
 import { titleCaseInput } from '../lib/format';
 import { listLocalBills } from '../lib/guest-store';
-import { billName, computeShares, NAME_MAX, useDraft, type Draft } from '../lib/draft';
+import {
+  billName,
+  computeShares,
+  NAME_MAX,
+  portionsOf,
+  setItemPeople,
+  toBillInput,
+  useDraft,
+  type Draft,
+} from '../lib/draft';
+import { rememberLink } from '../lib/links';
 import { useMyAvatar, useSession } from '../lib/session';
 import type { Friend, Person } from '../lib/types';
 import { useReceiptTax } from '../lib/tax';
@@ -20,15 +39,22 @@ const MAX_PEOPLE = 30;
 const cutName = billName;
 
 export function Split() {
-  const { draft, update } = useDraft();
+  const { draft, update, clear } = useDraft();
+  const { signedIn, me } = useSession();
   const myAvatar = useMyAvatar();
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
+  const [sizing, setSizing] = useState<number | null>(null);
+  const [gate, setGate] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const leaving = useRef(false);
   const result = useMemo(() => (draft ? computeShares(draft) : null), [draft]);
   const tax = useReceiptTax(draft?.receipt.currency).name;
   const desk = useInDesk();
-  if (!draft || !result) return <Navigate to={desk ? '/receipts' : '/scan'} replace />;
+  if (!draft || !result)
+    return leaving.current ? null : <Navigate to={desk ? '/receipts' : '/scan'} replace />;
 
   const cur = draft.receipt.currency;
   const { shares, unassigned, fx } = result;
@@ -40,23 +66,64 @@ export function Split() {
 
   function toggle(item: number, person: number) {
     update((d) => {
-      const allocations = d.allocations.map((a) => [...a]);
-      while (allocations.length < d.receipt.items.length) allocations.push([]);
-      const who = allocations[item]!;
-      const at = who.indexOf(person);
-      if (at >= 0) who.splice(at, 1);
-      else who.push(person);
-      who.sort((a, b) => a - b);
-      return { ...d, allocations };
+      const who = d.allocations[item] ?? [];
+      if (!who.includes(person)) return setItemPeople(d, item, [...who, person]);
+      // Someone leaves an uneven item: the others go back to sharing it equally.
+      const rest = who.filter((p) => p !== person);
+      const parts = portionsOf(d, item);
+      const stillWhole = openPortion(rest.map((p) => parts[p] ?? null)) === null;
+      return setItemPeople(d, item, rest, stillWhole ? parts : {});
     });
   }
 
   function everyone(item: number) {
-    update((d) => {
-      const allocations = d.allocations.map((a) => [...a]);
-      allocations[item] = d.people.map((_, i) => i);
-      return { ...d, allocations };
-    });
+    update((d) =>
+      setItemPeople(
+        d,
+        item,
+        d.people.map((_, i) => i),
+        {},
+      ),
+    );
+  }
+
+  /** Put the bill online and hand over to the link's own screens. */
+  async function letFriendsTap() {
+    if (!draft) return;
+    if (!signedIn) {
+      setGate(true);
+      return;
+    }
+    setSending(true);
+    setSendError(null);
+    try {
+      // Friends see who paid by name, so "You" becomes your own.
+      const name = billName(me?.profile?.display_name ?? '') || billName(me?.profile?.username ?? '') || 'Me';
+      const body = toBillInput({ ...draft, mode: 'items' });
+      const bill = {
+        ...body,
+        participants: body.participants.map((p) => (p.isOwner ? { ...p, name } : p)),
+      };
+      const requests = draft.people.flatMap((p, participant) => {
+        const to = p.friendId
+          ? { friendId: p.friendId }
+          : p.username
+            ? { username: p.username }
+            : p.email
+              ? { email: p.email }
+              : null;
+        return to ? [{ participant, to }] : [];
+      });
+      const r = await api.post<{ id: string; token: string }>('/v1/links', { bill, requests });
+      rememberLink(r.id, r.token);
+      leaving.current = true;
+      clear();
+      navigate(`/send/${r.id}`, { replace: true });
+    } catch (e) {
+      setSendError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -85,6 +152,24 @@ export function Split() {
             <Icon name="divide" size={18} stroke={2} /> Split equally
           </button>
         </div>
+        {/* A new bill only: one that's already saved has its shares. */}
+        {!draft.savedId && (
+          <button
+            type="button"
+            className="invite-row"
+            onClick={() => void letFriendsTap()}
+            disabled={sending}
+            aria-busy={sending}
+          >
+            <Icon name="people" size={26} stroke={1.7} />
+            <span>
+              <strong>{sending ? 'Getting your link…' : 'Let friends tap their own'}</strong>
+              <span>Send a link. They don’t need the app.</span>
+            </span>
+            <Icon name="back" size={18} stroke={2} />
+          </button>
+        )}
+        <ErrorNote message={sendError} />
         <ul className="people-row" aria-label="People">
           {shares.map((s) => (
             <li key={s.index}>
@@ -139,6 +224,7 @@ export function Split() {
               {draft.receipt.items.map((it, i) => {
                 const who = draft.allocations[i] ?? [];
                 const each = who.length > 1 ? Math.round(it.totalCents / who.length) : 0;
+                const uneven = Object.keys(portionsOf(draft, i)).length > 0;
                 return (
                   <li key={i} className={`assign-card ${who.length === 0 ? 'is-unassigned' : ''}`}>
                     <div className="z-between assign-head">
@@ -184,9 +270,13 @@ export function Split() {
                       <span className={`assign-note ${who.length === 0 ? 'warn-ink' : ''}`}>
                         {who.length === 0
                           ? 'Not assigned'
-                          : who.length > 1
-                            ? `Shared by ${who.length} · ${formatMoney(each, cur)} each`
-                            : ''}
+                          : who.length > 1 && (
+                              <button type="button" className="link-btn" onClick={() => setSizing(i)}>
+                                {uneven
+                                  ? 'Uneven parts'
+                                  : `Shared by ${who.length} · ${formatMoney(each, cur)} each`}
+                              </button>
+                            )}
                       </span>
                     </div>
                   </li>
@@ -255,6 +345,34 @@ export function Split() {
         </button>
       </TotalsSheet>
 
+      <PartsSheet
+        item={sizing}
+        draft={draft}
+        onClose={() => setSizing(null)}
+        onSave={(i, parts) => {
+          update((d) => setItemPeople(d, i, d.allocations[i] ?? [], parts));
+          setSizing(null);
+        }}
+      />
+      <Sheet open={gate} onClose={() => setGate(false)} title="A free account to send a link" hideTitle>
+        <div className="z-stack gate-sheet">
+          <Monkey width={84} height={84} />
+          <h2 className="z-display sheet-title">One free account, just for you</h2>
+          <p>
+            The bill goes online while your friends tap, so it needs an owner. Your friends won’t need an
+            account.
+          </p>
+          <Link to="/signup?next=/split" className="z-btn z-btn--block z-btn--lg">
+            Create a free account
+          </Link>
+          <Link to="/signin?next=/split" className="z-btn z-btn--block z-btn--ghost">
+            I already have one
+          </Link>
+          <button type="button" className="link-btn" onClick={() => setGate(false)}>
+            I’ll assign items myself
+          </button>
+        </div>
+      </Sheet>
       <AddPersonSheet
         open={adding}
         draft={draft}
@@ -268,6 +386,106 @@ export function Split() {
         onChange={(fn) => update(fn)}
       />
     </div>
+  );
+}
+
+/**
+ * Uneven parts: one stepper per person. "2 and 1" of three beers, or one part
+ * and two parts of a dish. All ones is an equal share.
+ */
+function PartsSheet({
+  item,
+  draft,
+  onClose,
+  onSave,
+}: {
+  item: number | null;
+  draft: Draft;
+  onClose: () => void;
+  onSave: (item: number, parts: Record<number, Portion>) => void;
+}) {
+  const it = item != null ? draft.receipt.items[item] : undefined;
+  const who = item != null ? (draft.allocations[item] ?? []) : [];
+  const [counts, setCounts] = useState<Record<number, number>>({});
+  useEffect(() => {
+    if (item == null) return;
+    const parts = portionsOf(draft, item);
+    const on = draft.allocations[item] ?? [];
+    // Only whole, fixed parts can be shown as counts; anything else starts equal.
+    const den = Math.max(1, ...Object.values(parts).map((p) => p.den));
+    const fixed = on.every((p) => parts[p] && den % parts[p]!.den === 0);
+    setCounts(Object.fromEntries(on.map((p) => [p, fixed ? (parts[p]!.num * den) / parts[p]!.den : 1])));
+    // Only when it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item]);
+  if (!it || item == null)
+    return (
+      <Sheet open={false} onClose={onClose} title="How much each?">
+        <span />
+      </Sheet>
+    );
+  const cur = draft.receipt.currency;
+  const total = who.reduce((s, p) => s + (counts[p] ?? 1), 0);
+  const equal = who.every((p) => (counts[p] ?? 1) === (counts[who[0]!] ?? 1));
+  const set = (p: number, n: number) => setCounts((c) => ({ ...c, [p]: Math.min(20, Math.max(1, n)) }));
+  return (
+    <Sheet open onClose={onClose} title={`How much ${it.name} each?`}>
+      <ul className="plain-list parts-list">
+        {who.map((p) => {
+          const person = draft.people[p]!;
+          const n = counts[p] ?? 1;
+          return (
+            <li key={p}>
+              <Avatar name={person.name} colourIndex={person.colourIndex} size={34} src={person.avatarUrl} />
+              <span className="owe-text">
+                <strong className="owe-name">{person.isOwner ? 'You' : person.name}</strong>
+                <span className="z-muted small">
+                  {formatMoney(Math.round((it.totalCents * n) / total), cur)}
+                </span>
+              </span>
+              <span className="claim-count">
+                <button
+                  type="button"
+                  aria-label={`Less for ${person.name}`}
+                  disabled={n <= 1}
+                  onClick={() => set(p, n - 1)}
+                >
+                  −
+                </button>
+                <span aria-live="polite">{n}</span>
+                <button
+                  type="button"
+                  aria-label={`More for ${person.name}`}
+                  disabled={n >= 20}
+                  onClick={() => set(p, n + 1)}
+                >
+                  +
+                </button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="z-muted small" aria-live="polite">
+        {equal
+          ? 'Everyone pays the same.'
+          : it.qty > 1 && total === it.qty
+            ? `That’s all ${it.qty}.`
+            : `Split into ${total} parts.`}
+      </p>
+      <button
+        type="button"
+        className="z-btn z-btn--block z-btn--lg"
+        onClick={() =>
+          onSave(
+            item,
+            equal ? {} : Object.fromEntries(who.map((p) => [p, { num: counts[p] ?? 1, den: total }])),
+          )
+        }
+      >
+        Save
+      </button>
+    </Sheet>
   );
 }
 
@@ -986,6 +1204,12 @@ function removePerson(d: Draft, i: number): Draft {
     ...d,
     people: d.people.filter((_, k) => k !== i),
     allocations: d.allocations.map((who) => who.filter((p) => p !== i).map(fix)),
+    // Items they had a fixed part of go back to an equal share; other parts follow their person.
+    portions: d.portions?.map((parts) =>
+      !parts || parts[i]
+        ? null
+        : Object.fromEntries(Object.entries(parts).map(([p, v]) => [fix(Number(p)), v])),
+    ),
     payerIndex: d.payerIndex === i ? fix(Math.max(0, owner)) : fix(d.payerIndex),
   };
 }
