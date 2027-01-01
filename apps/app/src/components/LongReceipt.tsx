@@ -101,15 +101,17 @@ export function ReceiptParts({
                   <span className="z-muted small">{busy && !p.part ? 'Reading…' : about(p)}</span>
                 )}
               </span>
-              {!desk && <button
-                type="button"
-                className="z-icon-btn part-btn"
-                aria-label={`Take part ${i + 1} again`}
-                disabled={busy || !canRetake(long, p)}
-                onClick={() => onRetake(i)}
-              >
-                <Icon name="camera" />
-              </button>}
+              {!desk && (
+                <button
+                  type="button"
+                  className="z-icon-btn part-btn"
+                  aria-label={`Take part ${i + 1} again`}
+                  disabled={busy || !canRetake(long, p)}
+                  onClick={() => onRetake(i)}
+                >
+                  <Icon name="camera" />
+                </button>
+              )}
               <button
                 type="button"
                 className="z-icon-btn part-btn"

@@ -2682,6 +2682,24 @@ describe('balances', () => {
     expect(b.settled).toMatchObject([{ name: 'Priya' }]);
   });
 
+  it('marks what a friend says is paid, on your own bills only', async () => {
+    open = [row(1, 'Mei', MEI, 4000), row(2, 'Arif', null, -300)];
+    settled = [];
+    let asked = '';
+    routes['GET /rest/v1/bill_link_people'] = (u) => {
+      asked = u.search;
+      return [{ participant_id: ref(1) }, { participant_id: ref(2) }];
+    };
+    const b = JSON.parse((await get('/v1/balances')).text) as {
+      friends: { name: string; lines: { saidPaid?: boolean }[] }[];
+    };
+    expect(b.friends.map((f) => [f.name, f.lines[0]?.saidPaid])).toEqual([
+      ['Mei', true],
+      ['Arif', undefined],
+    ]);
+    expect(decodeURIComponent(asked)).toContain(`bill_links.owner_id=eq.${ME}`);
+  });
+
   it('keeps a typed name apart when two accounts go by it', async () => {
     open = [row(1, 'Mei', MEI, 1), row(2, 'Mei', OTHER_MEI, 2), row(3, 'Mei', null, 3)];
     settled = [];

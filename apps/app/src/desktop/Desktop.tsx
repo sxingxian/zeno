@@ -1,7 +1,16 @@
 import { formatMoney } from '@zeno/core';
 import { ApiRequestError, DateField, Logo, Monkey, errorMessage } from '@zeno/ui';
 import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import {
+  Link,
+  NavLink,
+  Navigate,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router';
 import { BillLine } from '../components/BillLine';
 import { DeskProvider, SectionError, SkeletonCard, ToastHost, toast } from '../components/desk';
 import { Icon, type IconName } from '../components/Icon';
@@ -37,7 +46,12 @@ const apiError = (e: unknown) => errorMessage(e instanceof ApiRequestError ? e.c
 const NAV: { to: string; label: string; icon: IconName; also?: RegExp }[] = [
   { to: '/home', label: 'Home', icon: 'home' },
   // Adding or sending a bill belongs to Bills.
-  { to: '/bills', label: 'Bills', icon: 'receipt', also: /^\/(check|split|share|send|tap|combine|upload|scan)\b/ },
+  {
+    to: '/bills',
+    label: 'Bills',
+    icon: 'receipt',
+    also: /^\/(check|split|share|send|tap|combine|upload|scan)\b/,
+  },
   { to: '/friends', label: 'Friends', icon: 'people' },
   { to: '/spending', label: 'Spending', icon: 'trend' },
   { to: '/reports', label: 'Reports', icon: 'chart' },
@@ -114,7 +128,9 @@ export function DesktopLayout() {
               <NavLink
                 key={n.to}
                 to={n.to}
-                className={({ isActive }) => `desk-link${isActive || n.also?.test(pathname) ? ' active' : ''}`}
+                className={({ isActive }) =>
+                  `desk-link${isActive || n.also?.test(pathname) ? ' active' : ''}`
+                }
               >
                 <Icon name={n.icon} size={19} />
                 {n.label}
@@ -338,7 +354,10 @@ function SpentCard() {
   const currency = data ? (currenciesIn(data.totals, [month])[0] ?? 'SGD') : 'SGD';
   const sum = data ? sumOf(data.totals, [month], currency) : null;
   const before = addMonth(month, -1);
-  const change = data && sum ? against(sum.mine, sumOf(data.totals, [before], currency).mine, currency, monthName(before, now)) : null;
+  const change =
+    data && sum
+      ? against(sum.mine, sumOf(data.totals, [before], currency).mine, currency, monthName(before, now))
+      : null;
   return (
     <section className="desk-card spent-card" aria-labelledby="spent">
       {failed ? (
@@ -398,7 +417,12 @@ export function BillsDesk() {
                 Combine
               </Link>
             )}
-            <button type="button" className="z-icon-btn is-dark" aria-label="Add a bill" onClick={() => setAdding(true)}>
+            <button
+              type="button"
+              className="z-icon-btn is-dark"
+              aria-label="Add a bill"
+              onClick={() => setAdding(true)}
+            >
               <Icon name="plus" size={20} stroke={2.2} />
             </button>
           </span>
@@ -453,7 +477,11 @@ export function BillsDesk() {
         {book.loading && <LinesLoading rows={8} />}
         {!book.loading && shown.length === 0 && !book.error && (
           <p className="z-muted">
-            {query ? `No bills match “${query.trim()}”.` : rows.length ? 'Nothing here right now.' : 'No bills yet.'}
+            {query
+              ? `No bills match “${query.trim()}”.`
+              : rows.length
+                ? 'Nothing here right now.'
+                : 'No bills yet.'}
           </p>
         )}
         {book.more && (
@@ -476,7 +504,13 @@ export function BillsDesk() {
       </section>
       <Sheet open={adding} onClose={() => setAdding(false)} title="Add a bill">
         <ul className="ways">
-          <Way icon="gallery" title="Upload a picture" sub="Zeno reads it" to="/upload" onClick={() => setAdding(false)} />
+          <Way
+            icon="gallery"
+            title="Upload a picture"
+            sub="Zeno reads it"
+            to="/upload"
+            onClick={() => setAdding(false)}
+          />
           <Way
             icon="pencil"
             title="Type it in"
@@ -677,7 +711,13 @@ export function Reports() {
           <div className="two-col">
             <div className="z-field">
               <label htmlFor="r-from">From</label>
-              <DateField id="r-from" label="Report from" value={from} max={to} onChange={(v) => v && setFrom(v)} />
+              <DateField
+                id="r-from"
+                label="Report from"
+                value={from}
+                max={to}
+                onChange={(v) => v && setFrom(v)}
+              />
             </div>
             <div className="z-field">
               <label htmlFor="r-to">To</label>
@@ -709,7 +749,8 @@ export function Reports() {
             <Icon name="download" size={20} /> {busy ? 'Preparing…' : `Download the ${format.toUpperCase()}`}
           </button>
           <p className={valid ? 'z-muted small' : 'z-error'}>
-            {valid ? 'Counts only your share of each bill.' : 'Choose 6 months or less.'} Up to 6 months at a time.
+            {valid ? 'Counts only your share of each bill.' : 'Choose 6 months or less.'} Up to 6 months at a
+            time.
           </p>
         </section>
         <section className="desk-card" aria-labelledby="rp-mail">

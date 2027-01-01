@@ -127,12 +127,7 @@ export function SettingsHome() {
   }, [params, signedIn, session]);
   if (ready && !session) return <Navigate to="/" replace />;
 
-  const plan =
-    me?.tier === 'paid'
-      ? me.entitlement?.lifetime
-        ? 'Lifetime Plus'
-        : 'Plus'
-      : 'Free plan';
+  const plan = me?.tier === 'paid' ? (me.entitlement?.lifetime ? 'Lifetime Plus' : 'Plus') : 'Free plan';
   const name = me?.profile?.display_name ?? 'Your account';
   const leave = async () => {
     if (signedIn) {
@@ -192,7 +187,12 @@ export function SettingsHome() {
           )}
           <Way to="/settings/appearance" icon="sun" title="Appearance" sub="Light or dark, and app icon" />
           {signedIn && (
-            <Way to="/settings/security" icon="shield" title="Security" sub="Sign-in codes and authenticator" />
+            <Way
+              to="/settings/security"
+              icon="shield"
+              title="Security"
+              sub="Sign-in codes and authenticator"
+            />
           )}
           {signedIn && me?.tier === 'paid' && (
             <Way
@@ -209,7 +209,12 @@ export function SettingsHome() {
             />
           )}
           {signedIn && (
-            <Way to="/settings/data" icon="key" title="Your data and privacy" sub="Download, ad choices, delete" />
+            <Way
+              to="/settings/data"
+              icon="key"
+              title="Your data and privacy"
+              sub="Download, ad choices, delete"
+            />
           )}
           {!signedIn && <AdChoices />}
           {install.mode !== 'none' && (
@@ -548,8 +553,8 @@ export function AppearanceSettings() {
         {icons(DARK_ICONS, 'Night icon')}
         <ErrorNote message={error} />
         <p className="z-muted small">
-          To change the icon on your home screen, remove Zeno and add it again. Sign in first, so your bills are
-          kept.
+          To change the icon on your home screen, remove Zeno and add it again. Sign in first, so your bills
+          are kept.
         </p>
       </main>
     </div>
@@ -676,7 +681,8 @@ export function SecuritySettings() {
               </div>
             </div>
             <p className="z-muted small">
-              Or type this key: <code className="z-mono secret">{enroll.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
+              Or type this key:{' '}
+              <code className="z-mono secret">{enroll.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
             </p>
             <CodeBoxes
               id="enroll-code"
@@ -686,8 +692,8 @@ export function SecuritySettings() {
               autoFocus={false}
             />
             <p className="z-muted small">
-              Add Zeno on a second device too, in case you lose this phone. If you do, Zeno support can reset it
-              after checking it’s you.
+              Add Zeno on a second device too, in case you lose this phone. If you do, Zeno support can reset
+              it after checking it’s you.
             </p>
             <ErrorNote message={error} />
             <span className="grow" />
@@ -744,7 +750,12 @@ export function SecuritySettings() {
         {done && <p className="z-note z-note--good">{done}</p>}
         <ErrorNote message={error} />
         <ul className="ways">
-          <Way icon="key" title="Change password" sub="We may email you a code first" onClick={() => setPw(true)} />
+          <Way
+            icon="key"
+            title="Change password"
+            sub="We may email you a code first"
+            onClick={() => setPw(true)}
+          />
           <Way
             icon="logout"
             title="Sign out everywhere"
@@ -858,8 +869,8 @@ export function PlanSettings() {
       {note && <p className="z-note z-note--good">{note}</p>}
       {test && (
         <p className="z-note z-note--warn small" role="status">
-          <strong>Test mode.</strong> Payments here use Stripe test cards (for example 4242 4242 4242 4242). No
-          real money is taken.
+          <strong>Test mode.</strong> Payments here use Stripe test cards (for example 4242 4242 4242 4242).
+          No real money is taken.
         </p>
       )}
       <ErrorNote message={error} />
@@ -974,7 +985,9 @@ export function PlanSettings() {
             </p>
           ) : (
             source !== 'stripe' &&
-            !isLifetime && <p className="z-muted small">Your Plus came from a promo code. Nothing to manage.</p>
+            !isLifetime && (
+              <p className="z-muted small">Your Plus came from a promo code. Nothing to manage.</p>
+            )
           )}
           <BillPrefs />
           <MonthlyEmail onError={setError} />
@@ -1000,7 +1013,11 @@ export function PlanSettings() {
           </ul>
         )}
         {(monthly || yearly) && (
-          <div className="opts" role="radiogroup" aria-label={lifetimeOffer ? 'Or pay as you go' : 'How to pay'}>
+          <div
+            className="opts"
+            role="radiogroup"
+            aria-label={lifetimeOffer ? 'Or pay as you go' : 'How to pay'}
+          >
             {(
               [
                 ['yearly', 'Yearly', yearly],
@@ -1046,13 +1063,15 @@ export function PlanSettings() {
             disabled={busy || !price}
             aria-busy={busy}
           >
-            {busy ? 'Opening Stripe…' : interval === 'yearly' ? 'Get Plus for a year' : 'Get Plus for a month'}
+            {busy
+              ? 'Opening Stripe…'
+              : interval === 'yearly'
+                ? 'Get Plus for a year'
+                : 'Get Plus for a month'}
           </button>
         )}
         <p className="plan-foot">
-          <span>
-            Prices are in S$, {taxNote}. You pay on Stripe’s secure page. Cancel any time.
-          </span>
+          <span>Prices are in S$, {taxNote}. You pay on Stripe’s secure page. Cancel any time.</span>
           <button type="button" className="link-btn" onClick={() => setPromoOpen(true)}>
             Promo code
           </button>
@@ -1100,7 +1119,7 @@ function MonthlyEmail({ onError }: { onError: (m: string | null) => void }) {
 }
 
 export function DataSettings() {
-  const { me, signedIn, refreshMe, signOut } = useSession();
+  const { me, signedIn, signOut } = useSession();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -1164,8 +1183,9 @@ export function DataSettings() {
           }}
         >
           <p className="z-muted">
-            Your account and the bills you added are removed for good. Bills other people added you to stay with
-            them, showing only your name. Any Plus subscription is cancelled, so you won’t be charged again.
+            Your account and the bills you added are removed for good. Bills other people added you to stay
+            with them, showing only your name. Any Plus subscription is cancelled, so you won’t be charged
+            again.
           </p>
           {me?.entitlement &&
             !me.entitlement.lifetime &&

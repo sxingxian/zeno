@@ -140,7 +140,9 @@ function BillPage({
       {barSays(lines, (c) => formatMoney(c, fx?.to ?? r.currency))}
     </p>
   );
-  const order = [...lines].sort((a, b) => Number(a.payer) - Number(b.payer) || Number(a.paid) - Number(b.paid));
+  const order = [...lines].sort(
+    (a, b) => Number(a.payer) - Number(b.payer) || Number(a.paid) - Number(b.paid),
+  );
   const people = lines.length > 1 && !mine && (
     <ul className="plain-list owes" aria-label="Who owes what">
       {order
@@ -150,7 +152,13 @@ function BillPage({
           const extras = isTreatedShare(l.share) ? [] : l.share.extras.filter((e) => e.cents !== 0);
           return (
             <li key={l.share.index} className="owe-row">
-              <Avatar name={p.name} colourIndex={p.colourIndex} size={42} src={l.avatarUrl} onZeno={l.onZeno} />
+              <Avatar
+                name={p.name}
+                colourIndex={p.colourIndex}
+                size={42}
+                src={l.avatarUrl}
+                onZeno={l.onZeno}
+              />
               <span className="owe-text">
                 <strong className="owe-name">{l.name}</strong>
                 <span className={l.paid || l.payer ? 'good-ink small' : 'z-muted small'}>{statusOf(l)}</span>
@@ -555,7 +563,9 @@ export function BillDetail({ desktop = false, billId }: { desktop?: boolean; bil
           {due.map((l) => (
             <Way
               key={l.share.index}
-              face={<Avatar name={l.name} colourIndex={l.share.person.colourIndex} size={46} src={l.avatarUrl} />}
+              face={
+                <Avatar name={l.name} colourIndex={l.share.person.colourIndex} size={46} src={l.avatarUrl} />
+              }
               title={l.name}
               sub={l.amount}
               onClick={() => {
@@ -699,8 +709,8 @@ function LinkSheet({
             </ul>
           )}
           <p className="z-muted small">
-            {name} gets a request. Once it’s accepted, this bill shows there too. We don’t say whether an email
-            has an account.
+            {name} gets a request. Once it’s accepted, this bill shows there too. We don’t say whether an
+            email has an account.
           </p>
           <ErrorNote message={error} />
           <button className="z-btn z-btn--block" disabled={!needle}>

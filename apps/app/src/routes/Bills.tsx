@@ -30,7 +30,9 @@ export function findBills(rows: readonly BillRow[], way: Way, query: string): Bi
 export function byMonth(rows: readonly BillRow[]): { month: string; rows: BillRow[] }[] {
   const m = new Map<string, BillRow[]>();
   for (const r of rows) m.set(monthKey(r.day), [...(m.get(monthKey(r.day)) ?? []), r]);
-  return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([month, list]) => ({ month, rows: list }));
+  return [...m.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([month, list]) => ({ month, rows: list }));
 }
 
 /** Every bill, newest first. */

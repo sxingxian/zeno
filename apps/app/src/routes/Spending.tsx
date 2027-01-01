@@ -160,7 +160,11 @@ function Currencies({
 function KindTile({ kind }: { kind: SpendKind }) {
   const s = KIND_STYLE[kind];
   return (
-    <span className="bill-icon" style={{ background: tintOf(Number(s.colour.slice(1)) - 1) }} aria-hidden="true">
+    <span
+      className="bill-icon"
+      style={{ background: tintOf(Number(s.colour.slice(1)) - 1) }}
+      aria-hidden="true"
+    >
       <Icon name={s.icon} />
     </span>
   );
@@ -176,7 +180,9 @@ export function Spending() {
   if (ready && !session) return <Navigate to="/" replace />;
   const name = monthName(month, now);
   const before = addMonth(month, -1);
-  const { mine, bills, count } = data ? sumOf(data.totals, [month], currency) : { mine: 0, bills: 0, count: 0 };
+  const { mine, bills, count } = data
+    ? sumOf(data.totals, [month], currency)
+    : { mine: 0, bills: 0, count: 0 };
   const compare =
     data && against(mine, sumOf(data.totals, [before], currency).mine, currency, monthName(before, now));
   const kinds = data
@@ -371,7 +377,10 @@ export function Bars({
   const most = Math.max(1, ...cents);
   const n = colour ? Number(colour.slice(1)) - 1 : null;
   return (
-    <ol className={`spend-bars${months.length > 6 ? ' is-many' : ''}`} aria-label={`${label}, in ${currencySymbol(currency)}`}>
+    <ol
+      className={`spend-bars${months.length > 6 ? ' is-many' : ''}`}
+      aria-label={`${label}, in ${currencySymbol(currency)}`}
+    >
       {months.map((m, i) => {
         const now = on.includes(m);
         return (
@@ -383,7 +392,13 @@ export function Bars({
                 style={{
                   height: `calc((100% - 24px) * ${cents[i]! / most})`,
                   background:
-                    n == null ? (now ? 'var(--z-primary)' : 'var(--z-line-strong)') : now ? colourVar(n) : tintOf(n),
+                    n == null
+                      ? now
+                        ? 'var(--z-primary)'
+                        : 'var(--z-line-strong)'
+                      : now
+                        ? colourVar(n)
+                        : tintOf(n),
                   ...(n != null && !now ? { boxShadow: `inset 0 0 0 1.5px ${colourVar(n)}` } : {}),
                 }}
               />

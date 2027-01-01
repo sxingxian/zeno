@@ -28,6 +28,7 @@ export function extraLabel(
 export function extraPeople(d: Draft, myAvatar?: string | null): ExtraPerson[] {
   return d.people.map((p, i) => ({
     name: p.isOwner ? 'You' : p.name,
+    face: p.name,
     colourIndex: p.colourIndex,
     isPayer: i === d.payerIndex,
     avatarUrl: p.isOwner ? myAvatar : p.avatarUrl,

@@ -116,7 +116,6 @@ export function PhotoViewer({ url, onClose }: { url: string; onClose: () => void
         >
           <Icon name="close" />
         </button>
-        
       </header>
       <footer className="photo-foot">
         <span>Pinch to zoom. Only on this phone, and deleted when you finish.</span>

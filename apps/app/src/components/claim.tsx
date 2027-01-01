@@ -426,7 +426,9 @@ export function ShareReceipt({ view, share }: { view: LinkView; share: LinkShare
         </ul>
       )}
       <p className="share-receipt-total">
-        <span>{treated ? 'To pay' : share.cents < 0 ? 'To get back' : share.person.isYou ? 'Your share' : 'Share'}</span>
+        <span>
+          {treated ? 'To pay' : share.cents < 0 ? 'To get back' : share.person.isYou ? 'Your share' : 'Share'}
+        </span>
         <span>{treated ? 'Nothing' : owedText(view, share)}</span>
       </p>
       {view.receipt.fx && share.fxCents != null && !treated && (
@@ -493,9 +495,7 @@ export function RemindSheet({ to, onClose }: { to: Reminder | null; onClose: () 
   return (
     <Sheet open onClose={onClose} title={`Remind ${to.name}`}>
       <p className="msg-bubble">{text(to.url ?? undefined)}</p>
-      {pay && (
-        <SwitchRow label="Include how to pay me" on={include} onChange={setInclude} />
-      )}
+      {pay && <SwitchRow label="Include how to pay me" on={include} onChange={setInclude} />}
       <button
         type="button"
         className="z-btn z-btn--block z-btn--lg"

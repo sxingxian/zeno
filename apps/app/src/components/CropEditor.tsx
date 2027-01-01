@@ -84,7 +84,7 @@ export function CropEditor({
           <img
             className="crop-img"
             src={url}
-            alt="The photo being cropped"
+            alt="The picture being cropped"
             draggable={false}
             style={{ left: ox, top: oy, width: width * k, height: height * k }}
           />

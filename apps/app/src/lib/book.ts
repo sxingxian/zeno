@@ -68,7 +68,8 @@ export function standing(
   const left = Math.max(0, bill.totalCents - bill.mineCents - coming);
   const others = Math.max(1, bill.people - 1 - owing.length);
   // Everyone who has paid, in even pale stretches: who they are is on the bill itself.
-  const paid = left > 0 ? Array.from({ length: others }, () => ({ weight: left / others, colour: REST })) : [];
+  const paid =
+    left > 0 ? Array.from({ length: others }, () => ({ weight: left / others, colour: REST })) : [];
   if (due > 0)
     return {
       status: `You owe ${formatMoney(due, bill.currency)}`,

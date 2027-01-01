@@ -73,10 +73,14 @@ export function Split() {
   const [sendError, setSendError] = useState<string | null>(null);
   const leaving = useRef(false);
   const result = useMemo(() => (draft ? computeShares(draft) : null), [draft]);
+  // An item added on the page before is shared by the same people.
+  const late = !!draft?.evenOut?.length && !!result?.unassigned.length;
+  useEffect(() => {
+    if (late) update((d) => splitEqually(d, d.evenOut));
+  }, [late, update]);
   const tax = useReceiptTax(draft?.receipt.currency).name;
   const desk = useInDesk();
-  if (!draft || !result)
-    return leaving.current ? null : <Navigate to={'/home'} replace />;
+  if (!draft || !result) return leaving.current ? null : <Navigate to={'/home'} replace />;
 
   const cur = draft.receipt.currency;
   const { shares, unassigned, fx } = result;
@@ -128,7 +132,7 @@ export function Split() {
     try {
       // Friends see who paid by name, so "You" becomes your own.
       const name = billName(me?.profile?.display_name ?? '') || billName(me?.profile?.username ?? '') || 'Me';
-      const body = toBillInput({ ...draft, mode: 'items' });
+      const body = toBillInput(splitByItem(draft));
       const bill = {
         ...body,
         participants: body.participants.map((p) => (p.isOwner ? { ...p, name } : p)),
@@ -156,12 +160,18 @@ export function Split() {
   }
 
   const equal = isEqual(draft);
-  const me0 = Math.max(0, draft.people.findIndex((p) => p.isOwner));
+  const me0 = Math.max(
+    0,
+    draft.people.findIndex((p) => p.isOwner),
+  );
   const at = active < draft.people.length ? active : me0;
   const person = draft.people[at]!;
   const nameOf = (i: number) => (draft.people[i]?.isOwner ? 'You' : (draft.people[i]?.name ?? ''));
   const payer = nameOf(draft.payerIndex);
-  const colour = { '--who': colourVar(person.colourIndex), '--who-pale': tintOf(person.colourIndex) } as CSSProperties;
+  const colour = {
+    '--who': colourVar(person.colourIndex),
+    '--who-pale': tintOf(person.colourIndex),
+  } as CSSProperties;
   const inIt = draft.people.map((_, i) => i).filter((i) => !draft.evenOut?.includes(i));
   const eachShares = inIt.map((i) => shares[i]!);
   const least = eachShares.length ? eachShares.reduce((a, s) => (s.shareCents < a.shareCents ? s : a)) : null;
@@ -208,7 +218,12 @@ export function Split() {
 
   const modes = (
     <div className="split-modes">
-      <button type="button" className={`pill-btn${equal ? '' : ' is-on'}`} aria-pressed={!equal} onClick={() => update(splitByItem)}>
+      <button
+        type="button"
+        className={`pill-btn${equal ? '' : ' is-on'}`}
+        aria-pressed={!equal}
+        onClick={() => update(splitByItem)}
+      >
         By item
       </button>
       <button
@@ -302,18 +317,18 @@ export function Split() {
         const on = who.includes(at);
         const parts = portionsOf(draft, i);
         const uneven = Object.keys(parts).length > 0;
-        const note =
-          uneven
-              ? who
-                  .map((p) => `${nameOf(p)} had ${partText(parts[p], it.qty)}`)
-                  .join(', ')
-              : who.length > 1
-                ? `${formatMoney(Math.round(it.totalCents / who.length), cur)} each`
-                : '';
+        const note = uneven
+          ? who.map((p) => `${nameOf(p)} had ${partText(parts[p], it.qty)}`).join(', ')
+          : who.length > 1
+            ? `${formatMoney(Math.round(it.totalCents / who.length), cur)} each`
+            : '';
         const row = (
           <>
             {group && (
-              <span className={`claim-tick${on ? ' is-on' : who.length === 0 ? ' is-open' : ''}`} aria-hidden="true">
+              <span
+                className={`claim-tick${on ? ' is-on' : who.length === 0 ? ' is-open' : ''}`}
+                aria-hidden="true"
+              >
                 {on && <Icon name="check" size={17} stroke={2.6} />}
               </span>
             )}
@@ -354,7 +369,14 @@ export function Split() {
                 {uneven ? 'Parts' : 'Equal'}
               </button>
             )}
-            {group && <Faces people={who.map((p) => ({ name: draft.people[p]!.name, colourIndex: draft.people[p]!.colourIndex }))} />}
+            {group && (
+              <Faces
+                people={who.map((p) => ({
+                  name: draft.people[p]!.name,
+                  colourIndex: draft.people[p]!.colourIndex,
+                }))}
+              />
+            )}
             <span className="claim-price amt">{formatMoney(it.totalCents, cur, { symbol: false })}</span>
           </li>
         );
@@ -382,7 +404,12 @@ export function Split() {
       </button>
     </>
   ) : (
-    <button type="button" className={`z-btn z-btn--block${ready ? '' : ' is-waiting'}`} disabled={!ready} onClick={review}>
+    <button
+      type="button"
+      className={`z-btn z-btn--block${ready ? '' : ' is-waiting'}`}
+      disabled={!ready}
+      onClick={review}
+    >
       {ready
         ? 'See who owes what'
         : `${unassigned.length} ${unassigned.length === 1 ? 'item' : 'items'} left, ${formatMoney(unassignedCents, cur)}`}
@@ -419,7 +446,11 @@ export function Split() {
                 </button>
               )}
               {group && (
-                <button type="button" className={`pill-btn${draft.treat ? ' is-on' : ''}`} onClick={() => setTreating(true)}>
+                <button
+                  type="button"
+                  className={`pill-btn${draft.treat ? ' is-on' : ''}`}
+                  onClick={() => setTreating(true)}
+                >
                   <Icon name="gift" size={18} /> Treat
                 </button>
               )}
@@ -493,92 +524,93 @@ export function Split() {
     if (!draft) return null;
     return (
       <>
-      <TreatSheet
-        open={treating}
-        onClose={() => setTreating(false)}
-        people={everyoneHere}
-        value={draft.treat ?? null}
-        currency={cur}
-        shares={(treat) => tryShares({ ...draft, treat })}
-        onSave={(treat) => {
-          update((d) => ({ ...d, treat }));
-          setTreating(false);
-        }}
-      />
-      <WhoseSheet
-        adj={asking ? (draft.receipt.adjustments[asking.index] ?? null) : null}
-        atRest={asking?.rest}
-        onClose={() => setAsking(null)}
-        people={everyoneHere}
-        currency={cur}
-        complete={ready}
-        shares={(credit) => tryShares({ ...setCredit(draft, asking!.index, credit), treat: null })}
-        onSave={(credit) => {
-          const { index, rest } = asking!;
-          update((d) => setCredit(d, index, credit));
-          setAsking(null);
-          if (rest) navigate('/share');
-        }}
-      />
-      <PartsSheet
-        item={sizing}
-        draft={draft}
-        onClose={() => setSizing(null)}
-        onSave={(i, parts) => {
-          update((d) => setItemPeople(d, i, d.allocations[i] ?? [], parts));
-          setSizing(null);
-        }}
-      />
-      <Sheet open={gate} onClose={() => setGate(false)} title="This needs a free account">
-        <p className="z-muted">
-          The bill goes online while your friends tap, so it needs an owner. Your friends won’t need an account.
-        </p>
-        <Link to="/signup?next=/split" className="z-btn z-btn--block">
-          Create a free account
-        </Link>
-        <Link to="/signin?next=/split" className="z-btn z-btn--block z-btn--ghost">
-          I already have one
-        </Link>
-      </Sheet>
-      <AddPersonSheet
-        open={adding}
-        draft={draft}
-        onClose={() => setAdding(false)}
-        onAdd={(p) => {
-          update((d) => {
-            const next = { ...d, people: [...d.people, p] };
-            return isEqual(d) ? splitEqually(next, d.evenOut) : next;
-          });
-        }}
-        onRemove={(i) => update((d) => removePerson(d, i))}
-      />
-      <PersonSheet
-        index={editing}
-        draft={draft}
-        onClose={() => setEditing(null)}
-        onChange={(fn) => update(fn)}
-      />
-      <Sheet open={paying} onClose={() => setPaying(false)} title="Who paid the bill?">
-        <div className="opts" role="radiogroup" aria-label="Who paid the bill">
-          {draft.people.map((p, i) => (
-            <button
-              key={i}
-              type="button"
-              role="radio"
-              className="opt"
-              aria-checked={i === draft.payerIndex}
-              onClick={() => {
-                update((d) => ({ ...d, payerIndex: i }));
-                setPaying(false);
-              }}
-            >
-              <span>
-                <strong>{p.isOwner ? 'You' : p.name}</strong>
-              </span>
-            </button>
-          ))}
-        </div>
-      </Sheet>
+        <TreatSheet
+          open={treating}
+          onClose={() => setTreating(false)}
+          people={everyoneHere}
+          value={draft.treat ?? null}
+          currency={cur}
+          shares={(treat) => tryShares({ ...draft, treat })}
+          onSave={(treat) => {
+            update((d) => ({ ...d, treat }));
+            setTreating(false);
+          }}
+        />
+        <WhoseSheet
+          adj={asking ? (draft.receipt.adjustments[asking.index] ?? null) : null}
+          atRest={asking?.rest}
+          onClose={() => setAsking(null)}
+          people={everyoneHere}
+          currency={cur}
+          complete={ready}
+          shares={(credit) => tryShares({ ...setCredit(draft, asking!.index, credit), treat: null })}
+          onSave={(credit) => {
+            const { index, rest } = asking!;
+            update((d) => setCredit(d, index, credit));
+            setAsking(null);
+            if (rest) navigate('/share');
+          }}
+        />
+        <PartsSheet
+          item={sizing}
+          draft={draft}
+          onClose={() => setSizing(null)}
+          onSave={(i, parts) => {
+            update((d) => setItemPeople(d, i, d.allocations[i] ?? [], parts));
+            setSizing(null);
+          }}
+        />
+        <Sheet open={gate} onClose={() => setGate(false)} title="This needs a free account">
+          <p className="z-muted">
+            The bill goes online while your friends tap, so it needs an owner. Your friends won’t need an
+            account.
+          </p>
+          <Link to="/signup?next=/split" className="z-btn z-btn--block">
+            Create a free account
+          </Link>
+          <Link to="/signin?next=/split" className="z-btn z-btn--block z-btn--ghost">
+            I already have one
+          </Link>
+        </Sheet>
+        <AddPersonSheet
+          open={adding}
+          draft={draft}
+          onClose={() => setAdding(false)}
+          onAdd={(p) => {
+            update((d) => {
+              const next = { ...d, people: [...d.people, p] };
+              return isEqual(d) ? splitEqually(next, d.evenOut) : next;
+            });
+          }}
+          onRemove={(i) => update((d) => removePerson(d, i))}
+        />
+        <PersonSheet
+          index={editing}
+          draft={draft}
+          onClose={() => setEditing(null)}
+          onChange={(fn) => update(fn)}
+        />
+        <Sheet open={paying} onClose={() => setPaying(false)} title="Who paid the bill?">
+          <div className="opts" role="radiogroup" aria-label="Who paid the bill">
+            {draft.people.map((p, i) => (
+              <button
+                key={i}
+                type="button"
+                role="radio"
+                className="opt"
+                aria-checked={i === draft.payerIndex}
+                onClick={() => {
+                  update((d) => ({ ...d, payerIndex: i }));
+                  setPaying(false);
+                }}
+              >
+                <span>
+                  <strong>{p.isOwner ? 'You' : p.name}</strong>
+                </span>
+              </button>
+            ))}
+          </div>
+        </Sheet>
       </>
     );
   }
@@ -893,7 +925,12 @@ function AddPersonSheet({
             <li key={i} className="name-chip">
               <Avatar name={p.name} colourIndex={p.colourIndex} size={30} src={p.avatarUrl} />
               <span>{p.name}</span>
-              <button type="button" className="name-chip-x" aria-label={`Take ${p.name} off`} onClick={() => onRemove(i)}>
+              <button
+                type="button"
+                className="name-chip-x"
+                aria-label={`Take ${p.name} off`}
+                onClick={() => onRemove(i)}
+              >
                 <Icon name="close" size={14} stroke={2.2} />
               </button>
             </li>
@@ -1245,7 +1282,9 @@ function PersonSheet({
 
 function removePerson(from: Draft, i: number): Draft {
   // Left out of an equal split or not, the others start from who had what again.
-  const d = from.evenOut?.length ? { ...splitByItem(from), mode: 'even' as const } : { ...from, before: null };
+  const d = from.evenOut?.length
+    ? { ...splitByItem(from), mode: 'even' as const }
+    : { ...from, before: null };
   const fix = (p: number) => (p > i ? p - 1 : p);
   const owner = d.people.findIndex((p) => p.isOwner);
   return {

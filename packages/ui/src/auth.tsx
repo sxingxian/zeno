@@ -724,11 +724,7 @@ export function AuthFlow({
     return { title, sub };
   };
   const primary = (label: string, busyLabel: string, disabled: boolean) => (
-    <button
-      className="z-btn z-btn--block"
-      disabled={busy || disabled}
-      aria-busy={busy}
-    >
+    <button className="z-btn z-btn--block" disabled={busy || disabled} aria-busy={busy}>
       {busy ? busyLabel : label}
     </button>
   );
@@ -886,9 +882,9 @@ export function AuthFlow({
             [
               'Check your email',
               <>
-                If <strong>{maskEmail(cleanEmail)}</strong> has a Zeno account, a 6-digit code is on its way. It
-                works once and expires in 10 minutes. Just created your account? Confirm your email with the
-                link we sent first, then ask for a code.
+                If <strong>{maskEmail(cleanEmail)}</strong> has a Zeno account, a 6-digit code is on its way.
+                It works once and expires in 10 minutes. Just created your account? Confirm your email with
+                the link we sent first, then ask for a code.
               </>,
             ],
           )}

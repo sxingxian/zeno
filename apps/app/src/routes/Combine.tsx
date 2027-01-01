@@ -586,11 +586,7 @@ function Totals({
       </main>
       <div className="footer-cta z-stack">
         {mine.length > 0 && (
-          <button
-            type="button"
-            className="z-btn z-btn--ghost z-btn--block"
-            onClick={() => setConfirm(true)}
-          >
+          <button type="button" className="z-btn z-btn--ghost z-btn--block" onClick={() => setConfirm(true)}>
             Mark everything paid
           </button>
         )}

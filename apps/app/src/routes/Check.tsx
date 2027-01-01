@@ -152,8 +152,7 @@ export function Check() {
   const check = useMemo(() => (draft ? checkArithmetic(draft.receipt) : null), [draft]);
   // Router navigations run as transitions, so after clearing the draft on the way
   // out this screen renders once more: stay blank instead of bouncing to Home.
-  if (!draft || !check)
-    return leaving.current ? null : <Navigate to={'/home'} replace />;
+  if (!draft || !check) return leaving.current ? null : <Navigate to={'/home'} replace />;
 
   const r = draft.receipt;
   const cur = r.currency;
@@ -161,7 +160,7 @@ export function Check() {
   const editingBill = draft.editing?.entry === 'check' ? draft.editing : null;
   // Where Back goes: the bill being edited; otherwise Home, where a bill that
   // isn't saved yet waits to be carried on with. Never the scanner: that would cost another scan.
-  const leaveTo = editingBill?.returnTo ?? ('/home');
+  const leaveTo = editingBill?.returnTo ?? '/home';
   function leave() {
     setConfirmLeave(false);
     leaving.current = true;
@@ -236,7 +235,9 @@ export function Check() {
       ? `The receipt says ${formatMoney(printed!, cur)}. Tap a line to fix it.`
       : 'Tap anything to change it.';
   const when = [
-    r.date ? formatDate(r.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : 'No date',
+    r.date
+      ? formatDate(r.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+      : 'No date',
     r.time ? clock(r.time) : null,
   ]
     .filter(Boolean)
@@ -244,7 +245,9 @@ export function Check() {
   const cat = draft.category ? categoryStyle(draft.category) : null;
   // Charges that came to nothing stay off the receipt: they're one tap away.
   const charges = r.adjustments.map((a, i) => ({ a, i, counted: isCounted(r, a) }));
-  const shownCharges = charges.filter(({ a, counted }) => a.amountCents !== 0 && !isIncludedCharge(a, counted));
+  const shownCharges = charges.filter(
+    ({ a, counted }) => a.amountCents !== 0 && !isIncludedCharge(a, counted),
+  );
   const included = charges.filter(({ a, counted }) => a.amountCents !== 0 && isIncludedCharge(a, counted));
   const canRetake = !editingBill && !draft.outOfScans && !desk && !typed;
   const next = () => {
@@ -293,11 +296,14 @@ export function Check() {
                   <Printed name={it.printed} />
                   {!!it.discountCents && (
                     <span className="slip-sub is-good">
-                      {formatMoney(itemPriceBeforePromo(it), cur)} less {formatMoney(it.discountCents, cur)} promo
+                      {formatMoney(itemPriceBeforePromo(it), cur)} less {formatMoney(it.discountCents, cur)}{' '}
+                      promo
                     </span>
                   )}
                   {flagged && (
-                    <span className="slip-sub is-warn">{draft.flagNotes?.[i] ?? 'Check the name and price'}</span>
+                    <span className="slip-sub is-warn">
+                      {draft.flagNotes?.[i] ?? 'Check the name and price'}
+                    </span>
                   )}
                 </span>
                 <span>{formatMoney(it.totalCents, cur, { symbol: false })}</span>
@@ -335,7 +341,9 @@ export function Check() {
       ))}
       <button type="button" className="slip-add" onClick={() => setFeesOpen(true)}>
         <Icon name="plus" size={17} stroke={2.2} />{' '}
-        {shownCharges.length > 0 ? 'Add a discount, tip or other charge' : 'Add service charge, tax or a discount'}
+        {shownCharges.length > 0
+          ? 'Add a discount, tip or other charge'
+          : 'Add service charge, tax or a discount'}
       </button>
       <hr />
       <div className="slip-total">
@@ -459,7 +467,9 @@ export function Check() {
               <strong>
                 {flaggedCount} {flaggedCount === 1 ? 'line' : 'lines'} to check
               </strong>
-              <span>Zeno wasn’t sure about {flaggedCount === 1 ? 'the one in colour' : 'the ones in colour'}.</span>
+              <span>
+                Zeno wasn’t sure about {flaggedCount === 1 ? 'the one in colour' : 'the ones in colour'}.
+              </span>
             </span>
           </p>
         )}
@@ -564,7 +574,9 @@ export function Check() {
 
       {!(desk && photoUrl) && (
         <div className="footer-cta on-bg">
-          {invalidItems > 0 && !typed && <p className="z-error center">Give every item a name to carry on.</p>}
+          {invalidItems > 0 && !typed && (
+            <p className="z-error center">Give every item a name to carry on.</p>
+          )}
           {continueButton}
         </div>
       )}
@@ -1384,7 +1396,6 @@ function RateInput({
     />
   );
 }
-
 
 function yesterdayIso(): string {
   const [y, m, d] = todayIso().split('-').map(Number) as [number, number, number];

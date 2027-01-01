@@ -234,6 +234,36 @@ describe('long receipts', () => {
     expect((await send('/v1/scans', true)).body.photosLeft).toBe(3);
   });
 
+  it('reads the first of several pictures as a part when asked, and only for a long receipt', async () => {
+    const ask = (long: boolean) => {
+      const f = new FormData();
+      f.append('image', new File([jpeg], 'r.jpg', { type: 'image/jpeg' }));
+      f.append('parts', '1');
+      if (long) f.append('long', '1');
+      return call('POST', '/v1/scans', f, env(), createApp({ scans: scanRoutes(() => ocr) }));
+    };
+    expect((await ask(true)).body).toMatchObject({ scanId: SCAN, photosLeft: 3 });
+    expect(hooks).toMatchObject({ part: true });
+    outcome = { ok: false, reason: 'unreadable', model: 'm', latencyMs: 1 };
+    await ask(false);
+    expect(hooks).not.toHaveProperty('part');
+  });
+
+  it('says how many pictures one upload may hold, whatever the setting holds', async () => {
+    Object.assign(routes, {
+      'rpc/scan_quota': () => [{ used: 3, max_scans: 10, period: 'month', resets_on: '2026-11-01' }],
+      scan_bonus: () => null,
+    });
+    const most = async (v: unknown) => {
+      max = v;
+      return (await call('GET', '/v1/scans/quota?platform=pwa')).body.uploadMax;
+    };
+    expect(await most(6)).toBe(6);
+    expect(await most(500)).toBe(10);
+    expect(await most(0)).toBe(1);
+    expect(await most('lots')).toBe(4);
+  });
+
   it('reads a later photo without counting another scan, up to the limit', async () => {
     let args: Args = {};
     routes['rpc/take_scan_photo'] = (a) => {

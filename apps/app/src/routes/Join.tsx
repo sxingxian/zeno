@@ -383,8 +383,8 @@ function JoinBill({ token }: { token: string }) {
           <ErrorNote message={error} />
           <ShareReceipt view={view} share={share} />
           <p className="z-muted" style={{ margin: 0 }}>
-            {payerName} locks the bill once everyone has picked. Your share can still change if someone joins a
-            shared dish. This page updates by itself.
+            {payerName} locks the bill once everyone has picked. Your share can still change if someone joins
+            a shared dish. This page updates by itself.
           </p>
           <div className="grow" />
           <button

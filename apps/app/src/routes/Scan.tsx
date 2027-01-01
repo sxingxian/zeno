@@ -659,9 +659,9 @@ export function Scan() {
           : 'The camera is off. Upload a picture instead'
       : busy
         ? reading?.whole && (stage === 'sending' || stage === 'reading')
-          ? 'Reading the whole photo…'
+          ? 'Reading the whole picture…'
           : stage === 'sending'
-            ? 'Sending the photo…'
+            ? 'Sending the picture…'
             : stage === 'reading'
               ? 'Zeno is reading the receipt…'
               : stage === 'backup'
@@ -726,7 +726,7 @@ export function Scan() {
         <img
           className={`scan-still${still.fromCamera ? '' : ' is-file'}`}
           src={still.url}
-          alt="The receipt photo being read"
+          alt="The receipt being read"
         />
       )}
 
@@ -831,7 +831,7 @@ export function Scan() {
                 <img key={p.id} src={p.url} alt="" />
               ))}
             </span>
-            {taken} {taken === 1 ? 'photo' : 'photos'} taken, {photosLeft(long)} left
+            {taken} {taken === 1 ? 'picture' : 'pictures'} taken, {photosLeft(long)} left
           </p>
         )}
         {cropping ? (
@@ -880,7 +880,7 @@ export function Scan() {
             <button
               type="button"
               className="shutter"
-              aria-label="Take photo"
+              aria-label="Take the picture"
               onClick={shutter}
               disabled={busy || cam === 'starting'}
             >
@@ -912,7 +912,7 @@ export function Scan() {
           </div>
         )}
         {!partCamera && (
-          <p className="cam-note">The photo is read, then deleted. Location data is removed first.</p>
+          <p className="cam-note">The picture is read, then deleted. Location data is removed first.</p>
         )}
       </div>
       {long && (

@@ -89,7 +89,7 @@ export function InstallHint() {
       </div>
       {mode === 'ios' && <Steps />}
       <div className="two-col">
-        <button type="button" className="z-btn z-btn--ghost" onClick={dismiss}>
+        <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={dismiss}>
           Not now
         </button>
         {mode === 'prompt' && (

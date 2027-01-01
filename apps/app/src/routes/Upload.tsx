@@ -58,7 +58,12 @@ export function Upload() {
 
   // One picture has nothing to choose: it's read straight away.
   useEffect(() => {
-    if (begun.current || !session || list.length !== 1 || jobs.some((j) => j.state === 'waiting' || j.state === 'reading'))
+    if (
+      begun.current ||
+      !session ||
+      list.length !== 1 ||
+      jobs.some((j) => j.state === 'waiting' || j.state === 'reading')
+    )
       return;
     begun.current = true;
     go(list);
@@ -279,7 +284,8 @@ function Queue({ jobs, owner }: { jobs: Job[]; owner: string }) {
   const [fixing, setFixing] = useState<string | null>(null);
   const ready = jobs.filter((j) => j.state === 'ready');
   const busy = jobs.some((j) => j.state === 'waiting' || j.state === 'reading');
-  const only = jobs.length === 1 ? jobs[0]! : null;
+  // The last of several is left for its own tap: the one before it is still being checked.
+  const only = jobs.length === 1 && jobs[0]!.alone ? jobs[0]! : null;
   const opened = useRef(false);
 
   async function check(j: Job) {
@@ -304,13 +310,19 @@ function Queue({ jobs, owner }: { jobs: Job[]; owner: string }) {
       ? `${ready.length} of ${jobs.length} ${ready.length === 1 ? 'is' : 'are'} ready`
       : ready.length === jobs.length
         ? 'All ready to check'
-        : `${ready.length} of ${jobs.length} ready to check`;
+        : ready.length === 0
+          ? 'None of them were read'
+          : `${ready.length} of ${jobs.length} ready to check`;
   return (
     <div className="screen">
       <FlowHeader
         title={title}
         sub={
-          busy ? 'You can leave. They’ll wait for you on Home.' : only?.state === 'failed' ? 'No scan was used.' : undefined
+          busy
+            ? 'You can leave. They’ll wait for you on Home.'
+            : only?.state === 'failed'
+              ? 'No scan was used.'
+              : undefined
         }
         backTo="/home"
       />
@@ -370,8 +382,8 @@ function Queue({ jobs, owner }: { jobs: Job[]; owner: string }) {
         </ul>
         {jobs.some((j) => j.state === 'failed') && (
           <p className="hint-line">
-            Lay the receipt flat in good light, with all of it in the picture. No scan was used for a picture that
-            couldn’t be read.
+            Lay the receipt flat in good light, with all of it in the picture. No scan was used for a picture
+            that couldn’t be read.
           </p>
         )}
         <div className="grow" />

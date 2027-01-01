@@ -64,7 +64,11 @@ export function Home() {
   return (
     <div className="screen with-tabbar">
       {head}
-      {book.loading ? <LoadingTop /> : <Owed friends={book.balances?.friends ?? []} failed={book.owedError} />}
+      {book.loading ? (
+        <LoadingTop />
+      ) : (
+        <Owed friends={book.balances?.friends ?? []} failed={book.owedError} />
+      )}
       <main className="screen-main">
         <ErrorNote message={book.error} />
         <NeedsYou book={book} />
@@ -274,7 +278,8 @@ export function NeedsYou({ book, none = null }: { book: Book; none?: ReactNode }
   const left = unfinished(draft) ? draft : null;
   const { list: waiting, open } = useWaiting();
   const toRead = useJobs().filter((j) => j.state === 'waiting' || j.state === 'reading').length;
-  if (paid.length + book.asked.length + book.links.length + waiting.length + toRead === 0 && !left) return none;
+  if (paid.length + book.asked.length + book.links.length + waiting.length + toRead === 0 && !left)
+    return none;
   const count = left?.receipt.items.length ?? 0;
   return (
     <section aria-labelledby="needs-you">
@@ -289,10 +294,16 @@ export function NeedsYou({ book, none = null }: { book: Book; none?: ReactNode }
           <Link to="/check" className="need-text">
             <strong>{left.receipt.merchant?.trim() || 'A bill'} isn’t saved yet</strong>
             <span>
-              {count} {count === 1 ? 'item' : 'items'}, {formatMoney(left.receipt.totalCents, left.receipt.currency)}
+              {count} {count === 1 ? 'item' : 'items'},{' '}
+              {formatMoney(left.receipt.totalCents, left.receipt.currency)}
             </span>
           </Link>
-          <button type="button" className="z-icon-btn" aria-label="Discard this bill" onClick={() => setDropping(true)}>
+          <button
+            type="button"
+            className="z-icon-btn"
+            aria-label="Discard this bill"
+            onClick={() => setDropping(true)}
+          >
             <Icon name="trash" size={18} />
           </button>
           <Link to="/check" className="pill-btn">
@@ -322,8 +333,8 @@ export function NeedsYou({ book, none = null }: { book: Book; none?: ReactNode }
           <span className="need-text">
             <strong>{w.draft.receipt.merchant?.trim() || 'A bill'} is ready to check</strong>
             <span>
-              {formatMoney(w.draft.receipt.totalCents, w.draft.receipt.currency)}, {w.draft.receipt.items.length}{' '}
-              {w.draft.receipt.items.length === 1 ? 'item' : 'items'}
+              {formatMoney(w.draft.receipt.totalCents, w.draft.receipt.currency)},{' '}
+              {w.draft.receipt.items.length} {w.draft.receipt.items.length === 1 ? 'item' : 'items'}
             </span>
           </span>
           <button
@@ -340,7 +351,12 @@ export function NeedsYou({ book, none = null }: { book: Book; none?: ReactNode }
       ))}
       {paid.map((s) => (
         <div key={s.line.id} className="need">
-          <Avatar name={s.friend.name} colourIndex={s.friend.colourIndex} size={42} src={s.friend.avatarUrl} />
+          <Avatar
+            name={s.friend.name}
+            colourIndex={s.friend.colourIndex}
+            size={42}
+            src={s.friend.avatarUrl}
+          />
           <Link to={`/bills/${s.line.billId}`} className="need-text">
             <strong>{s.friend.name} says it’s paid</strong>
             <span>
@@ -566,7 +582,8 @@ function FirstTime({
         </div>
         {guest && (
           <p className="home-keep">
-            Your bills stay on this phone. <Link to="/signup?next=/home">Create an account</Link> to keep them.
+            Your bills stay on this phone. <Link to="/signup?next=/home">Create an account</Link> to keep
+            them.
           </p>
         )}
         <PhotoInput ref={photos} onPick={upload} />

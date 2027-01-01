@@ -35,7 +35,11 @@
     --t9: #453e39;
     --t10: #3f4149;
     --dock: #33333e;
-    --top-glow: radial-gradient(120% 300px at 50% -40px, rgba(255, 200, 150, 0.2), rgba(255, 200, 150, 0) 70%);
+    --top-glow: radial-gradient(
+      120% 300px at 50% -40px,
+      rgba(255, 200, 150, 0.2),
+      rgba(255, 200, 150, 0) 70%
+    );
     --lift: 0 -12px 40px rgba(0, 0, 0, 0.35);
   }
 }
@@ -1863,7 +1867,8 @@ p.tile {
   right: 0;
   bottom: -7px;
   height: 8px;
-  background: linear-gradient(-45deg, transparent 5px, #fffdf8 0) 0 0 / 14px 8px repeat-x,
+  background:
+    linear-gradient(-45deg, transparent 5px, #fffdf8 0) 0 0 / 14px 8px repeat-x,
     linear-gradient(45deg, transparent 5px, #fffdf8 0) 0 0 / 14px 8px repeat-x;
 }
 .slip hr {
@@ -3208,14 +3213,13 @@ section.owes {
   background: var(--z-surface);
 }
 button.tile {
-  width: calc(100% - 16px);
+  width: 100%;
   font: 400 15px/1.35 var(--z-font-body);
   text-align: left;
   cursor: pointer;
 }
-.screen-main > button.tile,
-.split-side > button.tile {
-  width: 100%;
+.claim-main > button.tile {
+  width: calc(100% - 16px);
 }
 .tried li {
   min-height: 62px;
@@ -3929,4 +3933,7 @@ html[data-theme='dark'] .desk-side {
   .claim-row:has(.claim-chip) .faces {
     display: none;
   }
+}
+.install-hint .two-col .z-btn {
+  width: 100%;
 }

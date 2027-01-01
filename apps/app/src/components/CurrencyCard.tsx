@@ -321,65 +321,65 @@ export function CurrencyCard({
             </span>
           </div>
         )}
-      {!converting ? null : editing ? (
-        <form
-          className="cur-rate-edit"
-          onSubmit={(e) => {
-            e.preventDefault();
-            saveRate();
-          }}
-        >
-          {status === 'failed' && (
-            <p className="z-note z-note--warn small" role="alert">
-              Couldn’t get a rate right now. Type the rate from your card statement or bank.
-            </p>
-          )}
-          <label className="cur-rate-input" htmlFor={`${uid}-rate`}>
-            <span>1 {from} =</span>
-            <input
-              id={`${uid}-rate`}
-              className="z-input amt"
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="0.0000"
-              value={rateText}
-              onChange={(e) => setRateText(e.target.value.replace(/[^\d.,]/g, '').slice(0, 14))}
-            />
-            <span>{to}</span>
-          </label>
-          <div className="z-row">
-            <button className="pill-btn is-on" disabled={!validRate(Number(rateText.replace(/,/g, '')))}>
-              Use this rate
-            </button>
-            <button type="button" className="pill-btn" onClick={resetToReference}>
-              {status === 'failed' ? 'Try again' : 'Use the reference rate'}
-            </button>
-          </div>
-        </form>
-      ) : (
-        <div className="cur-rate">
-          {status === 'loading' || !active ? (
-            <p className="z-muted small" role="status">
-              <span className="z-spinner z-spinner--sm" aria-hidden="true" /> Getting the rate for{' '}
-              {r.date ? formatDate(r.date) : 'today'}…
-            </p>
-          ) : (
-            <>
-              <p className="strong">Don’t agree with the rate?</p>
-              <button
-                type="button"
-                className="pill-btn"
-                onClick={() => {
-                  setRateText(String(Number(active.rate.toPrecision(6))));
-                  setEditing(true);
-                }}
-              >
-                Use your own rate
+        {!converting ? null : editing ? (
+          <form
+            className="cur-rate-edit"
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveRate();
+            }}
+          >
+            {status === 'failed' && (
+              <p className="z-note z-note--warn small" role="alert">
+                Couldn’t get a rate right now. Type the rate from your card statement or bank.
+              </p>
+            )}
+            <label className="cur-rate-input" htmlFor={`${uid}-rate`}>
+              <span>1 {from} =</span>
+              <input
+                id={`${uid}-rate`}
+                className="z-input amt"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="0.0000"
+                value={rateText}
+                onChange={(e) => setRateText(e.target.value.replace(/[^\d.,]/g, '').slice(0, 14))}
+              />
+              <span>{to}</span>
+            </label>
+            <div className="z-row">
+              <button className="pill-btn is-on" disabled={!validRate(Number(rateText.replace(/,/g, '')))}>
+                Use this rate
               </button>
-            </>
-          )}
-        </div>
-      )}
+              <button type="button" className="pill-btn" onClick={resetToReference}>
+                {status === 'failed' ? 'Try again' : 'Use the reference rate'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="cur-rate">
+            {status === 'loading' || !active ? (
+              <p className="z-muted small" role="status">
+                <span className="z-spinner z-spinner--sm" aria-hidden="true" /> Getting the rate for{' '}
+                {r.date ? formatDate(r.date) : 'today'}…
+              </p>
+            ) : (
+              <>
+                <p className="strong">Don’t agree with the rate?</p>
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={() => {
+                    setRateText(String(Number(active.rate.toPrecision(6))));
+                    setEditing(true);
+                  }}
+                >
+                  Use your own rate
+                </button>
+              </>
+            )}
+          </div>
+        )}
         <button type="button" className="z-btn z-btn--block" onClick={onClose}>
           Done
         </button>

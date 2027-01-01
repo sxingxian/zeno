@@ -198,16 +198,20 @@ export function setItemPeople(
 
 export const isEqual = (d: Pick<Draft, 'mode' | 'evenOut'>) => d.mode === 'even' || !!d.evenOut?.length;
 
+/** Who had what from before, unless items were added or taken away since. */
+const restored = (d: Draft) =>
+  d.evenOut?.length && d.before?.allocations.length === d.receipt.items.length ? d.before : {};
+
 /** Split equally, leaving these people out (nobody, usually). */
 export function splitEqually(d: Draft, out: readonly number[] = []): Draft {
-  const before = isEqual(d) ? d.before : { allocations: d.allocations, portions: d.portions };
   const left = out.filter((i) => i < d.people.length);
   const sharing = d.people.map((_, i) => i).filter((i) => !left.includes(i));
+  // Between everyone, who had what stays underneath, untouched.
   if (left.length === 0 || sharing.length === 0)
-    return { ...d, before, mode: 'even', evenOut: undefined, ...(before ?? {}) };
+    return { ...d, ...restored(d), before: null, mode: 'even', evenOut: undefined };
   return {
     ...d,
-    before,
+    before: d.evenOut?.length ? d.before : { allocations: d.allocations, portions: d.portions },
     mode: 'items',
     evenOut: [...left],
     allocations: d.receipt.items.map(() => [...sharing]),
@@ -217,7 +221,7 @@ export function splitEqually(d: Draft, out: readonly number[] = []): Draft {
 
 /** Back to who had what, as it was. */
 export function splitByItem(d: Draft): Draft {
-  return { ...d, mode: 'items', evenOut: undefined, before: null, ...(d.evenOut?.length ? d.before : {}) };
+  return { ...d, ...restored(d), before: null, mode: 'items', evenOut: undefined };
 }
 
 /** Request body for POST/PUT /v1/bills. */

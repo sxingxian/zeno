@@ -1,5 +1,13 @@
-import { lazy, Suspense, useLayoutEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType, useParams } from 'react-router';
+import { lazy, Suspense, useLayoutEffect, useState } from 'react';
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigationType,
+  useParams,
+} from 'react-router';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { Spinner } from './components/ui';
 import { useTrail } from './lib/back';
@@ -107,6 +115,12 @@ function oldRoutes() {
   );
 }
 
+/** A computer has no camera page, except to put the uploaded parts of a long receipt together. */
+function ScanDesk() {
+  const [parts] = useState(longWaiting);
+  return parts ? <Scan /> : <Navigate to="/upload" replace />;
+}
+
 function JoinAfterSignIn() {
   takeToken();
   return <Navigate to="/signin?next=/join" replace />;
@@ -172,8 +186,7 @@ function AppRoutes() {
               <Route path="plan" element={<PlanSettings />} />
               <Route path="data" element={<DataSettings />} />
             </Route>
-            {/* No camera on a computer: pictures are uploaded. The parts of a long receipt are still put together here. */}
-            <Route path="/scan" element={longWaiting() ? <Scan /> : <Navigate to="/upload" replace />} />
+            <Route path="/scan" element={<ScanDesk />} />
             <Route path="/upload" element={<Upload />} />
             <Route path="/check" element={<Check />} />
             <Route path="/split" element={<Split />} />

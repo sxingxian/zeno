@@ -194,7 +194,6 @@ export function Tap() {
   if (view.state === 'locked') {
     const youPaid = payer?.isOwner;
     const owing = totals.shares.filter((s) => !s.person.isPayer && s.cents > 0);
-    const back = owing.filter((s) => s.person.paid);
     const add = (list: typeof owing) =>
       owedText(view, {
         cents: list.reduce((n, s) => n + s.cents, 0),
@@ -358,7 +357,6 @@ export function Tap() {
   // ---- A3: watching it fill
   const friends = view.people.filter((p) => !p.isOwner);
   const waiting = friends.filter((p) => !p.done);
-  const here = waiting.filter((p) => p.taken);
   const has = (p: LinkPerson) => view.picks.some((k) => k.person === p.id);
   const mineEmpty = me && !has(me.person);
   const ready = totals.open.length === 0;
@@ -373,7 +371,15 @@ export function Tap() {
   const openSum = totals.open.reduce((n, o) => n + o.cents, 0);
   const cur = view.receipt.currency;
   const status = (p: LinkPerson) =>
-    p.done ? 'Done' : p.taken ? (has(p) ? 'Picking now' : 'Just opened') : has(p) ? 'Set by you' : 'Not opened';
+    p.done
+      ? 'Done'
+      : p.taken
+        ? has(p)
+          ? 'Picking now'
+          : 'Just opened'
+        : has(p)
+          ? 'Set by you'
+          : 'Not opened';
 
   return (
     <div className="screen">
@@ -388,7 +394,12 @@ export function Tap() {
         }
         backTo="/home"
         action={
-          <button type="button" className="z-icon-btn" aria-label="Change this link" onClick={() => setManaging(true)}>
+          <button
+            type="button"
+            className="z-icon-btn"
+            aria-label="Change this link"
+            onClick={() => setManaging(true)}
+          >
             <Icon name="cog" size={20} />
           </button>
         }
@@ -406,7 +417,9 @@ export function Tap() {
                 <span
                   className="pal-face"
                   aria-hidden="true"
-                  style={p.done ? undefined : { background: colourVar(p.colourIndex), color: 'var(--on-colour)' }}
+                  style={
+                    p.done ? undefined : { background: colourVar(p.colourIndex), color: 'var(--on-colour)' }
+                  }
                 >
                   {initialOf(p.name)}
                 </span>
@@ -550,11 +563,22 @@ export function Tap() {
       </main>
       <div className="footer-cta">
         {ready ? (
-          <button type="button" className="z-btn z-btn--block" disabled={busy} aria-busy={busy} onClick={lock}>
+          <button
+            type="button"
+            className="z-btn z-btn--block"
+            disabled={busy}
+            aria-busy={busy}
+            onClick={lock}
+          >
             {busy ? 'Locking…' : 'Lock the bill'}
           </button>
         ) : (
-          <button type="button" className="z-btn z-btn--block" disabled={busy} onClick={() => setSharing(true)}>
+          <button
+            type="button"
+            className="z-btn z-btn--block"
+            disabled={busy}
+            onClick={() => setSharing(true)}
+          >
             Share out what’s left
           </button>
         )}
@@ -573,8 +597,8 @@ export function Tap() {
         title={`Share ${formatMoney(openSum, cur)} between everyone?`}
       >
         <p className="z-muted">
-          Everyone pays an equal part of {totals.open.length === 1 ? 'the dish' : 'the dishes'} nobody took. Friends
-          can still change what they had until you lock the bill.
+          Everyone pays an equal part of {totals.open.length === 1 ? 'the dish' : 'the dishes'} nobody took.
+          Friends can still change what they had until you lock the bill.
         </p>
         <div className="btn-pair">
           <button type="button" className="z-btn z-btn--block z-btn--soft" onClick={() => setSharing(false)}>

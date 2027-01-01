@@ -20,7 +20,8 @@ import { Printed } from './translate';
 function whoHad(d: Draft, item: number, name: (i: number) => string): string {
   const who = d.allocations[item] ?? [];
   const parts = portionsOf(d, item);
-  if (d.people.length > 2 && who.length === d.people.length && Object.keys(parts).length === 0) return 'Everyone';
+  if (d.people.length > 2 && who.length === d.people.length && Object.keys(parts).length === 0)
+    return 'Everyone';
   const qty = d.receipt.items[item]?.qty ?? 1;
   return who
     .map((p) => {

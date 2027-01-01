@@ -176,8 +176,8 @@ export function EarnScansSheet({
       {step === 'explain' && (
         <>
           <p className="z-muted">
-            An ad from Google plays full screen for about 15 to 30 seconds. Let it finish, or no scans are added.
-            You can do this {plural(offer.leftThisMonth, 'more time')} this month
+            An ad from Google plays full screen for about 15 to 30 seconds. Let it finish, or no scans are
+            added. You can do this {plural(offer.leftThisMonth, 'more time')} this month
             {offer.leftToday < offer.leftThisMonth ? `, ${offer.leftToday} today` : ''}.
           </p>
           <div className="btn-pair">

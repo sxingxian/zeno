@@ -13,6 +13,8 @@ export interface Job {
   file: File;
   url: string;
   state: 'waiting' | 'reading' | 'ready' | 'failed';
+  /** Chosen by itself, so it opens as soon as it's read. */
+  alone: boolean;
   bill?: WaitingBill;
   error?: string;
   /** The scan allowance ran out: trying again won't help. */
@@ -91,7 +93,9 @@ async function work(ownerName: string) {
         change(job.id, { state: 'failed', error: failedText(e), out });
         if (out)
           put(
-            jobs.map((j) => (j.state === 'waiting' ? { ...j, state: 'failed', out, error: failedText(e) } : j)),
+            jobs.map((j) =>
+              j.state === 'waiting' ? { ...j, state: 'failed', out, error: failedText(e) } : j,
+            ),
           );
       }
     }
@@ -100,17 +104,21 @@ async function work(ownerName: string) {
   }
 }
 
-export const makeJob = (file: File): Job => ({
+const makeJob = (file: File, alone: boolean): Job => ({
   id: crypto.randomUUID(),
   file,
   url: URL.createObjectURL(file),
   state: 'waiting',
+  alone,
 });
 
 export function readAll(files: File[], ownerName: string) {
   // Pictures from an earlier upload that are done with make way.
   jobs.filter((j) => j.state === 'ready' || j.state === 'failed').forEach((j) => URL.revokeObjectURL(j.url));
-  put([...jobs.filter((j) => j.state === 'waiting' || j.state === 'reading'), ...files.map(makeJob)]);
+  put([
+    ...jobs.filter((j) => j.state === 'waiting' || j.state === 'reading'),
+    ...files.map((f) => makeJob(f, files.length === 1)),
+  ]);
   void work(ownerName);
 }
 
@@ -118,7 +126,7 @@ export function readAll(files: File[], ownerName: string) {
 export function retryJob(id: string, file: File, ownerName: string) {
   const old = jobs.find((j) => j.id === id);
   if (old) URL.revokeObjectURL(old.url);
-  put(jobs.map((j) => (j.id === id ? { ...makeJob(file), id } : j)));
+  put(jobs.map((j) => (j.id === id ? { ...makeJob(file, j.alone), id } : j)));
   void work(ownerName);
 }
 

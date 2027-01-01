@@ -17,6 +17,8 @@ import { Avatar, Sheet } from './ui';
 export interface ExtraPerson {
   /** "You" for yourself. */
   name: string;
+  /** The name their initial comes from, when `name` is "You". */
+  face?: string;
   colourIndex: number;
   isPayer: boolean;
   avatarUrl?: string | null;
@@ -44,7 +46,12 @@ function PersonToggle({ person, on, onClick }: { person: ExtraPerson; on: boolea
       style={{ '--who': colourVar(person.colourIndex) } as CSSProperties}
       onClick={onClick}
     >
-      <Avatar name={person.name} colourIndex={person.colourIndex} size={34} src={person.avatarUrl} />
+      <Avatar
+        name={person.face ?? person.name}
+        colourIndex={person.colourIndex}
+        size={34}
+        src={person.avatarUrl}
+      />
       {person.name}
     </button>
   );
@@ -56,7 +63,7 @@ function TriedList({ people, rows }: { people: ExtraPerson[]; rows: { text: stri
     <ul className="plain-list tried" aria-live="polite">
       {people.map((p, i) => (
         <li key={i}>
-          <Avatar name={p.name} colourIndex={p.colourIndex} size={42} src={p.avatarUrl} />
+          <Avatar name={p.face ?? p.name} colourIndex={p.colourIndex} size={42} src={p.avatarUrl} />
           <span className="owe-text">
             <strong className="owe-name">{p.name}</strong>
             <span className="z-muted small">{rows[i]?.sub}</span>
@@ -237,7 +244,13 @@ export function WhoseSheet({
           {money(back.cents - value)}. What about the rest?
         </p>
         <div role="radiogroup" aria-label="What to do with the rest" className="opts">
-          <button type="button" role="radio" className="opt" aria-checked={rest === 'back'} onClick={() => setRest('back')}>
+          <button
+            type="button"
+            role="radio"
+            className="opt"
+            aria-checked={rest === 'back'}
+            onClick={() => setRest('back')}
+          >
             <span>
               <strong>{owner.isPayer ? `It’s ${whose(owner.name)}` : `Pay ${mid(owner.name)} back`}</strong>
               <small>
@@ -247,7 +260,13 @@ export function WhoseSheet({
               </small>
             </span>
           </button>
-          <button type="button" role="radio" className="opt" aria-checked={rest !== 'back'} onClick={() => setRest(list)}>
+          <button
+            type="button"
+            role="radio"
+            className="opt"
+            aria-checked={rest !== 'back'}
+            onClick={() => setRest(list)}
+          >
             <span>
               <strong>Share it with others</strong>
               <small>Pick who pays a little less.</small>
@@ -325,7 +344,7 @@ export function WhoseSheet({
             style={{ '--who': colourVar(p.colourIndex) } as CSSProperties}
             onClick={() => setTo(i)}
           >
-            <Avatar name={p.name} colourIndex={p.colourIndex} size={34} src={p.avatarUrl} />
+            <Avatar name={p.face ?? p.name} colourIndex={p.colourIndex} size={34} src={p.avatarUrl} />
             {p.name}
           </button>
         ))}

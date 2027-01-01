@@ -328,9 +328,7 @@ export function Share() {
           </p>
         )}
         {signedIn && asks.length > 0 && (
-          <p className="hint-line center">
-            Done also sends {listNames(asks)} a request to accept this bill.
-          </p>
+          <p className="hint-line center">Done also sends {listNames(asks)} a request to accept this bill.</p>
         )}
         <AdSlot placement="share" />
         <ConsentBanner />

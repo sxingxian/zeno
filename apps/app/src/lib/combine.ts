@@ -13,7 +13,6 @@ import { api } from './clients';
 import { computeShares } from './draft';
 import { getLocalBill, saveLocalBill } from './guest-store';
 import {
-  circle,
   dashed,
   drawBackdrop,
   drawFooter,

@@ -92,7 +92,11 @@ function PalRow({ f, order, current }: { f: Friend; order: string[]; current?: b
             <span key={x.currency}>{formatMoney(Math.abs(x.cents), x.currency)}</span>
           ) : (
             <small key={x.currency}>
-              {Math.sign(x.cents) === Math.sign(list[0]!.cents) ? 'and ' : x.cents > 0 ? 'owes you ' : 'you owe '}
+              {Math.sign(x.cents) === Math.sign(list[0]!.cents)
+                ? 'and '
+                : x.cents > 0
+                  ? 'owes you '
+                  : 'you owe '}
               {formatMoney(Math.abs(x.cents), x.currency)}
             </small>
           ),
@@ -129,7 +133,11 @@ function PalGroups({ data, order, current }: { data: Balances; order: string[]; 
             {data.settled.map((f) => (
               <li key={f.ref}>
                 <Link to={`/friends/${f.ref}`} className="even-row" replace={current !== undefined}>
-                  <span className="pal-face" style={{ width: 40, height: 40, fontSize: 22, background: tintOf(f.colourIndex) }} aria-hidden="true">
+                  <span
+                    className="pal-face"
+                    style={{ width: 40, height: 40, fontSize: 22, background: tintOf(f.colourIndex) }}
+                    aria-hidden="true"
+                  >
                     {initialOf(f.name)}
                   </span>
                   <strong>{f.name}</strong>
@@ -182,7 +190,12 @@ export function Friends() {
       <PageHeader title="Friends" />
       {still ? <PeekPage /> : <p className="page-sub">{data ? inAll(data) : 'Adding up what’s owed…'}</p>}
       <main className="screen-main" style={still ? undefined : { gap: 26 }}>
-        {still ?? (data ? <PalGroups data={data} order={order} /> : <SkeletonList rows={4} label="Adding up what’s owed" />)}
+        {still ??
+          (data ? (
+            <PalGroups data={data} order={order} />
+          ) : (
+            <SkeletonList rows={4} label="Adding up what’s owed" />
+          ))}
       </main>
       <TabBar />
     </div>
@@ -242,11 +255,14 @@ const direction = (lines: readonly FriendLine[]) =>
 const oneCurrency = (lines: readonly FriendLine[]) => new Set(lines.map((l) => l.currency)).size <= 1;
 const paidBy = (l: FriendLine, name: string) => (l.youPaid ? 'you paid' : `${name} paid`);
 
-
 /** Who owes whom, and how much, as the top of their page. */
 function lead(f: Friend, total: readonly { currency: string; cents: number }[]) {
   const n = total[0];
-  if (!n) return { words: f.lines.length ? `You and ${f.name} are` : `You and ${f.name} are all`, amount: f.lines.length ? 'Even' : 'Settled' };
+  if (!n)
+    return {
+      words: f.lines.length ? `You and ${f.name} are` : `You and ${f.name} are all`,
+      amount: f.lines.length ? 'Even' : 'Settled',
+    };
   return {
     words: n.cents > 0 ? `${f.name} owes you` : `You owe ${f.name}`,
     amount: formatMoney(Math.abs(n.cents), n.currency),
@@ -361,7 +377,8 @@ function SettleBills({
       <ErrorNote message={error} />
       {pinned ? <div className="footer-cta">{button}</div> : button}
       <p className="hint-line center" style={{ marginTop: 14 }}>
-        {theyPay.length > 0 && 'Check your bank first. '}Zeno doesn’t move money. You can undo this on each bill.
+        {theyPay.length > 0 && 'Check your bank first. '}Zeno doesn’t move money. You can undo this on each
+        bill.
       </p>
     </section>
   );
@@ -398,7 +415,11 @@ function SettledBefore({ friend, plus }: { friend: Friend; plus: boolean }) {
           <ul className="plain-list">
             {lines.map((l) => (
               <li key={l.id}>
-                <Link to={l.local ? `/local/${l.billId}` : `/bills/${l.billId}`} className="tick-row" style={{ textDecoration: 'none', minHeight: 60 }}>
+                <Link
+                  to={l.local ? `/local/${l.billId}` : `/bills/${l.billId}`}
+                  className="tick-row"
+                  style={{ textDecoration: 'none', minHeight: 60 }}
+                >
                   <span className="tick-text">
                     <strong>{l.merchant ?? 'Receipt'}</strong>
                     <span>
@@ -574,7 +595,11 @@ export function FriendsDesk() {
                 </Link>
               )}
               {total.some((n) => n.cents > 0) && (
-                <button type="button" className="pill-btn" onClick={() => setRemind(reminderFor(friend, total))}>
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={() => setRemind(reminderFor(friend, total))}
+                >
                   <Icon name="chat" size={18} /> Remind
                 </button>
               )}
@@ -599,7 +624,11 @@ export function FriendsDesk() {
         ) : data && !none ? (
           <div className="none">
             <Monkey width={90} height={90} />
-            <p>{ref ? 'That friend isn’t on any of your bills now' : 'Choose a friend to see your bills together'}</p>
+            <p>
+              {ref
+                ? 'That friend isn’t on any of your bills now'
+                : 'Choose a friend to see your bills together'}
+            </p>
           </div>
         ) : null}
       </section>

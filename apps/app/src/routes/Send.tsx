@@ -104,8 +104,8 @@ export function Send() {
         ) : (
           <section className="z-stack">
             <p>
-              This phone doesn’t have the link. For safety, Zeno only keeps a scrambled copy, so make a new one.
-              The old link stops working, and everyone’s picks stay.
+              This phone doesn’t have the link. For safety, Zeno only keeps a scrambled copy, so make a new
+              one. The old link stops working, and everyone’s picks stay.
             </p>
             <button type="button" className="z-btn z-btn--block" onClick={replace} disabled={busy}>
               {busy ? 'Making a new link…' : 'Make a new link'}

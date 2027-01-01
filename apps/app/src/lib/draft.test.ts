@@ -235,6 +235,8 @@ describe('a scan whose items don’t match the count printed under them', () => 
     expect(newDraft(receipt).countOff).toBeUndefined();
     // A translated name is still the item that was read.
     const [first, ...rest] = receipt.items;
-    expect(itemsKey([{ ...first!, name: 'Coriander', printed: first!.name }, ...rest])).toBe(d.countOff!.items);
+    expect(itemsKey([{ ...first!, name: 'Coriander', printed: first!.name }, ...rest])).toBe(
+      d.countOff!.items,
+    );
   });
 });

@@ -1,12 +1,10 @@
 import { formatAmount, formatMoney, formatRate } from '@zeno/core';
 import { personColour, SHARE_IMAGE } from '@zeno/tokens';
 import {
-  circle,
   dashed,
   drawZeno,
   evenWithItems,
   ensureShareFonts,
-  firstName,
   nameIn,
   fit,
   GOOD,

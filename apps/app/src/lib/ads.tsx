@@ -174,14 +174,11 @@ function HouseAd() {
         <strong>{signedIn ? 'Zeno Plus' : 'Keep your bills'}</strong>
         <span>
           {signedIn
-            ? 'More scans, history kept longer, the desktop app. No ads.'
+            ? 'More scans, bills kept for longer, and no ads.'
             : 'Create a free account so your bills follow you to any phone.'}
         </span>
       </span>
-      <Link
-        to={signedIn ? '/settings/plan' : '/signup?next=/home'}
-        className="z-btn z-btn--sm house-ad-cta"
-      >
+      <Link to={signedIn ? '/settings/plan' : '/signup?next=/home'} className="z-btn z-btn--sm house-ad-cta">
         {signedIn ? 'See plans' : 'Sign up'}
       </Link>
     </div>
