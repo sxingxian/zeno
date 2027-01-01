@@ -1,5 +1,4 @@
 import { formatMoney, portionLabel, type Credit, type Treat } from '@zeno/core';
-import { personColourVar } from '@zeno/tokens';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useCallback, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
@@ -16,8 +15,11 @@ import {
   type ExtraPerson,
 } from '../components/extras';
 import { Icon } from '../components/Icon';
-import { Avatar, ErrorNote, FlowHeader, PaidTick, Sheet, Spinner } from '../components/ui';
+import { Faces, PeopleBar, colourVar, tintOf } from '../components/people';
+import { Way } from '../components/Way';
+import { Avatar, ErrorNote, FlowHeader, PaidTick, Sheet, Spinner, initialOf } from '../components/ui';
 import { api } from '../lib/clients';
+import { formatDate } from '../lib/format';
 import {
   isTreated,
   joinUrl,
@@ -53,6 +55,8 @@ export function Tap() {
   const [person, setPerson] = useState<LinkPerson | null>(null);
   const [giving, setGiving] = useState<number | null>(null);
   const [remind, setRemind] = useState<Reminder | null>(null);
+  const [managing, setManaging] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [treating, setTreating] = useState(false);
@@ -74,6 +78,9 @@ export function Tap() {
   if (!view) return error ? <ErrorNote message={error} /> : <Spinner label="Opening the bill" />;
 
   const title = view.receipt.merchant ?? 'Receipt';
+  const when = view.receipt.date
+    ? `${formatDate(view.receipt.date, { weekday: 'short', day: 'numeric', month: 'short' })}. `
+    : '';
   const totals = linkTotals(view);
   const payer = view.people.find((p) => p.isPayer);
   const me = totals.shares.find((s) => s.person.isOwner);
@@ -83,6 +90,14 @@ export function Tap() {
       (v) => withPick(v, who, item, p),
       () => api.post<LinkView>(`${path}/pick`, { person: who, item, ...p }),
     );
+
+  /** Everyone without a part of this dish takes an equal one. */
+  async function shareOut(item: number): Promise<boolean> {
+    if (!view) return false;
+    const free = view.people.filter((p) => !view.picks.some((k) => k.item === item && k.person === p.id));
+    for (const p of free) if (!(await pick(p.id, item, { mode: 'equal' }))) return false;
+    return true;
+  }
 
   const extraPeople: ExtraPerson[] = view.people.map((p) => ({
     name: p.isOwner ? 'You' : p.name,
@@ -148,11 +163,12 @@ export function Tap() {
   if (who && view.state === 'open')
     return (
       <div className="screen claim-screen">
-        <FlowHeader title={title} onBack={() => setPicking(null)} />
-        <main className="screen-main with-claim">
-          <h2 className="z-display page-lead">
-            {who.person.isOwner ? 'Tap what you had' : `Tap what ${who.person.name} had`}
-          </h2>
+        <FlowHeader
+          title={who.person.isOwner ? 'Tap what you had' : `Tap what ${who.person.name} had`}
+          sub={title}
+          onBack={() => setPicking(null)}
+        />
+        <main className="claim-main with-claim">
           <ErrorNote message={error} />
           <ClaimList
             view={view}
@@ -200,24 +216,35 @@ export function Tap() {
     );
     return (
       <div className="screen">
-        <FlowHeader title={title} backTo="/home" />
-        <main className="screen-main with-footer with-two">
-          <div className="lead-block">
-            <h2 className="z-display page-lead">
-              {due.length === 0
-                ? 'All settled up'
-                : youPaid
-                  ? `${add(due)} to come`
-                  : `Everyone pays ${payer?.name ?? 'the payer'}`}
-            </h2>
-            {owing.length > 0 && (
-              <p className="z-muted">
-                {youPaid
-                  ? `${add(back)} of ${add(owing)} is back with you.`
-                  : `${add(due)} still to pay, out of ${add(owing)}.`}
-              </p>
-            )}
-          </div>
+        <FlowHeader
+          title={title}
+          sub={
+            <>
+              {when}
+              {youPaid ? 'You' : (payer?.name ?? 'Someone')} paid{' '}
+              {formatMoney(view.receipt.totalCents, view.receipt.currency)}.
+            </>
+          }
+          backTo="/home"
+        >
+          <PeopleBar
+            people={totals.shares.map((s) => ({
+              name: s.person.isOwner ? 'You' : s.person.name,
+              colourIndex: s.person.colourIndex,
+              cents: s.cents,
+              text: owedText(view, s),
+              owing: !s.person.isPayer && !s.person.paid && s.cents > 0,
+            }))}
+          />
+          <p className="bar-says" aria-live="polite">
+            {due.length === 0
+              ? 'All settled up'
+              : youPaid
+                ? `${add(due)} still to come`
+                : `${add(due)} still to pay`}
+          </p>
+        </FlowHeader>
+        <main className="screen-main with-two">
           {notes.map((n) => (
             <p key={n} className="z-note z-note--warn small">
               {n}
@@ -303,12 +330,8 @@ export function Tap() {
                 })}
             </ul>
           </section>
-          <p className="fine-print">
-            <Icon name="shieldcheck" size={20} />
-            <span>
-              Shares are final. Friends can still open the link to see what they owe, but can’t change
-              anything.
-            </span>
+          <p className="hint-line">
+            Shares are final. Friends can still open the link to see what they owe, but can’t change anything.
           </p>
         </main>
         <div className="footer-cta z-stack">
@@ -339,91 +362,96 @@ export function Tap() {
   const has = (p: LinkPerson) => view.picks.some((k) => k.person === p.id);
   const mineEmpty = me && !has(me.person);
   const ready = totals.open.length === 0;
+  const picked = friends.filter((p) => p.done).length;
   const lead = ready
-    ? 'Everything is taken'
-    : friends.length === 0 || (here.length === 0 && waiting.length === friends.length)
+    ? waiting.length === 0
+      ? 'Everyone has picked'
+      : 'Everything is taken'
+    : friends.length === 0
       ? 'Waiting for your friends'
-      : here.length > 0
-        ? `${nameList(here.map((p) => p.name))} ${here.length === 1 ? 'is' : 'are'} still picking`
-        : waiting.length > 0
-          ? `${nameList(waiting.map((p) => p.name))} ${waiting.length === 1 ? 'hasn’t' : 'haven’t'} opened it`
-          : 'Almost there';
-  const shownOpen = totals.open.slice(0, 4);
+      : `${picked} of ${friends.length} ${picked === 1 || friends.length === 1 ? 'has' : 'have'} picked`;
+  const openSum = totals.open.reduce((n, o) => n + o.cents, 0);
+  const cur = view.receipt.currency;
+  const status = (p: LinkPerson) =>
+    p.done ? 'Done' : p.taken ? (has(p) ? 'Picking now' : 'Just opened') : has(p) ? 'Set by you' : 'Not opened';
 
   return (
     <div className="screen">
-      <FlowHeader title={title} backTo="/home" />
-      <main className="screen-main with-footer with-two">
-        <h2 className="z-display page-lead">{lead}</h2>
-        <div className="taken">
-          <p className="z-between">
-            <span>
-              <strong>{formatMoney(totals.takenCents, view.receipt.currency)}</strong> taken
-            </span>
-            <span className="z-muted">of {formatMoney(view.receipt.totalCents, view.receipt.currency)}</span>
-          </p>
-          <div
-            className="taken-bar"
-            role="progressbar"
-            aria-label="Amount taken"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round((100 * totals.takenCents) / Math.max(1, view.receipt.totalCents))}
-          >
-            {totals.shares
-              .filter((s) => s.cents > 0)
-              .map((s) => (
+      <FlowHeader
+        title={lead}
+        sub={
+          <>
+            {title}. {when}
+            {payer?.isOwner ? 'You' : (payer?.name ?? 'Someone')} paid{' '}
+            {formatMoney(view.receipt.totalCents, cur)}.
+          </>
+        }
+        backTo="/home"
+        action={
+          <button type="button" className="z-icon-btn" aria-label="Change this link" onClick={() => setManaging(true)}>
+            <Icon name="cog" size={20} />
+          </button>
+        }
+      >
+        {friends.length > 0 && (
+          <div className="link-pals">
+            {friends.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={p.done ? 'is-done' : undefined}
+                style={{ background: p.done ? colourVar(p.colourIndex) : tintOf(p.colourIndex) }}
+                onClick={() => setPerson(p)}
+              >
                 <span
-                  key={s.person.id}
-                  style={{
-                    width: `${(100 * s.cents) / Math.max(1, view.receipt.totalCents)}%`,
-                    background: personColourVar(s.person.colourIndex),
-                  }}
-                />
-              ))}
+                  className="pal-face"
+                  aria-hidden="true"
+                  style={p.done ? undefined : { background: colourVar(p.colourIndex), color: 'var(--on-colour)' }}
+                >
+                  {initialOf(p.name)}
+                </span>
+                <strong>{p.name}</strong>
+                <span>{status(p)}</span>
+              </button>
+            ))}
           </div>
+        )}
+        <div className="pill-pair">
+          <button type="button" className="pill-btn" onClick={() => navigate(`/send/${id}`)}>
+            <Icon name="grid" size={18} /> QR code and link
+          </button>
+          {me && !mineEmpty && !ready && (
+            <button type="button" className="pill-btn" onClick={() => setPicking(me.person.id)}>
+              <Icon name="pencil" size={17} /> What you had
+            </button>
+          )}
         </div>
+      </FlowHeader>
+      <main className="screen-main with-two">
         <ErrorNote message={error} />
         {mineEmpty && (
-          <button type="button" className="invite-row" onClick={() => setPicking(me.person.id)}>
-            <Icon name="receipt" size={24} stroke={1.7} />
-            <span>
+          <button type="button" className="tile" onClick={() => setPicking(me.person.id)}>
+            <Icon name="receipt" size={22} />
+            <span className="tile-text">
               <strong>Tap what you had</strong>
-              <span>Yours counts too.</span>
+              <span>Yours counts too</span>
             </span>
-            <Icon name="back" size={18} stroke={2} />
+            <span className="chev-r">
+              <Icon name="back" size={16} stroke={2} />
+            </span>
           </button>
         )}
-        <section className="z-card owes" aria-label="Who has tapped">
-          <ul className="plain-list">
-            {totals.shares.map((s) => {
-              const p = s.person;
-              const status = p.isOwner
-                ? p.isPayer
-                  ? 'Paid the bill'
-                  : 'You'
-                : p.done
-                  ? 'Done'
-                  : p.taken
-                    ? has(p)
-                      ? 'Picking now'
-                      : 'Just opened it'
-                    : has(p)
-                      ? 'Not opened yet, items set by you'
-                      : 'Not opened yet';
-              return (
-                <li key={p.id}>
-                  <button type="button" className="owe-row owe-row--tap" onClick={() => setPerson(p)}>
-                    <Avatar name={p.name} colourIndex={p.colourIndex} size={34} paid={p.isPayer} />
+        {ready ? (
+          <section aria-label="Everyone’s share">
+            <ul className="plain-list">
+              {totals.shares.map((s) => (
+                <li key={s.person.id}>
+                  <button type="button" className="owe-row owe-row--tap" onClick={() => setPerson(s.person)}>
+                    <Avatar name={s.person.name} colourIndex={s.person.colourIndex} size={42} />
                     <span className="owe-text">
-                      <strong className="owe-name">
-                        {p.name}
-                        {p.isOwner ? ' (you)' : ''}
-                      </strong>
-                      <span
-                        className={p.done || (p.isOwner && p.isPayer) ? 'good-ink small' : 'z-muted small'}
-                      >
-                        {status}
+                      <strong className="owe-name">{s.person.isOwner ? 'You' : s.person.name}</strong>
+                      <span className="z-muted small">
+                        {s.person.isPayer ? 'Paid the bill' : s.person.isOwner ? '' : status(s.person)}
                       </span>
                     </span>
                     <span className="owe-amt amt">
@@ -431,10 +459,64 @@ export function Tap() {
                     </span>
                   </button>
                 </li>
-              );
-            })}
-          </ul>
-        </section>
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <section aria-labelledby="not-taken">
+            <h2 id="not-taken" className="h2">
+              {formatMoney(openSum, cur)} not taken yet
+            </h2>
+            <ul className="plain-list">
+              {view.receipt.items
+                .map((it, item) => ({ it, item, o: totals.open.find((x) => x.item === item) }))
+                .sort((a, b) => Number(!a.o) - Number(!b.o))
+                .map(({ it, item, o }) => {
+                  const on = view.people.filter((p) =>
+                    view.picks.some((k) => k.item === item && k.person === p.id),
+                  );
+                  const whole = !o || o.left.num === o.left.den;
+                  const names = nameList(on.map((p) => (p.isOwner ? 'You' : p.name)));
+                  const inner = (
+                    <>
+                      <span className="tick-text">
+                        <strong>
+                          {it.qty > 1 ? `${it.qty} ` : ''}
+                          {it.name}
+                        </strong>
+                        <span className={o && on.length === 0 ? 'warn-ink' : undefined}>
+                          {on.length === 0
+                            ? 'No one yet'
+                            : o && !whole
+                              ? `${names}, ${portionLabel(o.left, it.qty)} left`
+                              : names}
+                        </span>
+                      </span>
+                      <Faces people={on} />
+                      <span className="amt">{formatMoney(it.totalCents, cur, { symbol: false })}</span>
+                    </>
+                  );
+                  return (
+                    <li key={item}>
+                      {o ? (
+                        <button
+                          type="button"
+                          className="tick-row as-btn"
+                          aria-label={`${it.name}: give it to someone`}
+                          onClick={() => setGiving(item)}
+                        >
+                          {inner}
+                        </button>
+                      ) : (
+                        <div className="tick-row">{inner}</div>
+                      )}
+                    </li>
+                  );
+                })}
+            </ul>
+            <p className="hint-line">Tap a dish to give it to someone.</p>
+          </section>
+        )}
         {view.people.length > 1 && (
           <>
             {discounts.map(({ a, index }) =>
@@ -465,75 +547,86 @@ export function Tap() {
             />
           </>
         )}
-        {totals.open.length > 0 && (
-          <section className="open-items" aria-label="Not taken yet">
-            <h3>Not taken yet</h3>
-            <ul className="plain-list">
-              {shownOpen.map((o) => {
-                const it = view.receipt.items[o.item]!;
-                const whole = o.left.num === o.left.den;
-                return (
-                  <li key={o.item}>
-                    <span>
-                      {whole
-                        ? `${it.qty > 1 ? `${it.qty}× ` : ''}${it.name}`
-                        : `${it.name}, ${portionLabel(o.left, it.qty)}`}
-                      <span className="z-muted small"> {formatMoney(o.cents, view.receipt.currency)}</span>
-                    </span>
-                    <button type="button" className="claim-chip" onClick={() => setGiving(o.item)}>
-                      Give to…
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-            {totals.open.length > shownOpen.length && (
-              <p className="z-muted small">and {totals.open.length - shownOpen.length} more</p>
-            )}
-          </section>
-        )}
-        <div className="two-col">
-          <button
-            type="button"
-            className="z-btn z-btn--ghost z-btn--sm"
-            onClick={() => navigate(`/send/${id}`)}
-          >
-            Show QR
-          </button>
-          <button
-            type="button"
-            className="z-btn z-btn--ghost z-btn--sm"
-            onClick={() => setConfirmReplace(true)}
-          >
-            Replace link
-          </button>
-        </div>
-        <p className="z-muted small center">
-          Someone tapped the wrong name? Tap them above to clear their picks.
-          <br />
-          <button type="button" className="link-btn" onClick={() => setConfirmDelete(true)}>
-            Delete this bill
-          </button>
-        </p>
       </main>
       <div className="footer-cta">
-        <button
-          type="button"
-          className="z-btn z-btn--block z-btn--lg"
-          disabled={!ready || busy}
-          aria-busy={busy}
-          onClick={lock}
-        >
-          {busy ? 'Locking…' : 'Lock the bill'}
-        </button>
+        {ready ? (
+          <button type="button" className="z-btn z-btn--block" disabled={busy} aria-busy={busy} onClick={lock}>
+            {busy ? 'Locking…' : 'Lock the bill'}
+          </button>
+        ) : (
+          <button type="button" className="z-btn z-btn--block" disabled={busy} onClick={() => setSharing(true)}>
+            Share out what’s left
+          </button>
+        )}
         <p className="z-muted small center">
           {ready
             ? waiting.length > 0
               ? `${nameList(waiting.map((p) => p.name))} ${waiting.length === 1 ? 'hasn’t' : 'haven’t'} said they’re done.`
-              : 'Nobody can change their picks after this.'
-            : 'You can lock it once everything is taken.'}
+              : 'Lock it to make these shares final.'
+            : 'You can lock the bill once everything is taken.'}
         </p>
       </div>
+
+      <Sheet
+        open={sharing}
+        onClose={() => setSharing(false)}
+        title={`Share ${formatMoney(openSum, cur)} between everyone?`}
+      >
+        <p className="z-muted">
+          Everyone pays an equal part of {totals.open.length === 1 ? 'the dish' : 'the dishes'} nobody took. Friends
+          can still change what they had until you lock the bill.
+        </p>
+        <div className="btn-pair">
+          <button type="button" className="z-btn z-btn--block z-btn--soft" onClick={() => setSharing(false)}>
+            Wait for them
+          </button>
+          <button
+            type="button"
+            className="z-btn z-btn--block"
+            onClick={async () => {
+              setSharing(false);
+              setBusy(true);
+              for (const o of totals.open) if (!(await shareOut(o.item))) break;
+              setBusy(false);
+            }}
+          >
+            Share it out
+          </button>
+        </div>
+      </Sheet>
+
+      <Sheet open={managing} onClose={() => setManaging(false)} title="This link">
+        <ul className="ways">
+          <Way
+            icon="grid"
+            title="Replace the link"
+            sub="The old one stops working"
+            onClick={() => {
+              setManaging(false);
+              setConfirmReplace(true);
+            }}
+          />
+          <Way
+            icon="gift"
+            title={view.receipt.treat ? 'Change the treat' : 'Is it someone’s treat?'}
+            sub="Choose who shares the cost"
+            onClick={() => {
+              setManaging(false);
+              setTreating(true);
+            }}
+          />
+          <Way
+            icon="trash"
+            danger
+            title="Delete this bill"
+            sub="The link closes for everyone"
+            onClick={() => {
+              setManaging(false);
+              setConfirmDelete(true);
+            }}
+          />
+        </ul>
+      </Sheet>
 
       <Sheet
         open={!!person}
@@ -542,6 +635,18 @@ export function Tap() {
       >
         {person && (
           <div className="z-stack">
+            {(totals.shares.find((s) => s.person.id === person.id)?.lines.length ?? 0) > 0 && (
+              <ul className="plain-list picked-list">
+                {totals.shares
+                  .find((s) => s.person.id === person.id)!
+                  .lines.map((l, i) => (
+                    <li key={i}>
+                      <span>{l.name}</span>
+                      <span className="amt">{formatMoney(l.cents, cur)}</span>
+                    </li>
+                  ))}
+              </ul>
+            )}
             <button
               type="button"
               className="z-btn z-btn--block"
@@ -604,13 +709,10 @@ export function Tap() {
               <button
                 type="button"
                 className="friend-row"
-                onClick={async () => {
+                onClick={() => {
                   const item = giving;
                   setGiving(null);
-                  const free = view.people.filter(
-                    (p) => !view.picks.some((k) => k.item === item && k.person === p.id),
-                  );
-                  for (const p of free) if (!(await pick(p.id, item, { mode: 'equal' }))) break;
+                  void shareOut(item);
                 }}
               >
                 <span className="give-all" aria-hidden="true">
@@ -689,7 +791,7 @@ export function Tap() {
         <div className="z-stack">
           <p>
             {view.billId
-              ? 'The link closes for everyone. The bill you locked before stays in your history as it was.'
+              ? 'The link closes for everyone. The bill you locked before stays in your bills as it was.'
               : 'The link closes for everyone and their picks are lost. This can’t be undone.'}
           </p>
           <div className="btn-pair">

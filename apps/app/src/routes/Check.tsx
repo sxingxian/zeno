@@ -98,6 +98,10 @@ export function Check() {
   const navigate = useNavigate();
   const goBack = useGoBack();
   const [itemEdit, setItemEdit] = useState<number | null>(null);
+  const [details, setDetails] = useState(false);
+  const [feesOpen, setFeesOpen] = useState(false);
+  const [fixTotal, setFixTotal] = useState(false);
+  const [currencyOpen, setCurrencyOpen] = useState(false);
   const [adjEdit, setAdjEdit] = useState<number | null>(null);
   const [asking, setAsking] = useState<number | null>(null);
   const taxName = useReceiptTax(draft?.receipt.currency).label;
@@ -132,7 +136,7 @@ export function Check() {
    * once shown on this bill it stays while you fix it.
    */
   const home = useHomeCurrency();
-  const [showCurrencyPref, setShowCurrencyPref] = useShowCurrency();
+  const [showCurrencyPref] = useShowCurrency();
   const currencyAuto =
     !!draft && (draft.receipt.currency !== home || (!!draft.fx && draft.fx.to !== draft.receipt.currency));
   const [currencyShown, setCurrencyShown] = useState(false);
@@ -147,17 +151,17 @@ export function Check() {
 
   const check = useMemo(() => (draft ? checkArithmetic(draft.receipt) : null), [draft]);
   // Router navigations run as transitions, so after clearing the draft on the way
-  // out this screen renders once more: stay blank instead of bouncing to History.
+  // out this screen renders once more: stay blank instead of bouncing to Home.
   if (!draft || !check)
-    return leaving.current ? null : <Navigate to={desk ? '/receipts' : '/home'} replace />;
+    return leaving.current ? null : <Navigate to={'/home'} replace />;
 
   const r = draft.receipt;
   const cur = r.currency;
   // Editing a saved bill: Back returns to that bill (asking first if anything changed).
   const editingBill = draft.editing?.entry === 'check' ? draft.editing : null;
-  // Where Back goes: the bill being edited; on a computer Receipts; otherwise History, where a bill that
+  // Where Back goes: the bill being edited; otherwise Home, where a bill that
   // isn't saved yet waits to be carried on with. Never the scanner: that would cost another scan.
-  const leaveTo = editingBill?.returnTo ?? (desk ? '/receipts' : '/home');
+  const leaveTo = editingBill?.returnTo ?? ('/home');
   function leave() {
     setConfirmLeave(false);
     leaving.current = true;
@@ -170,7 +174,6 @@ export function Check() {
     else leave();
   }
   const retake = () => navigate('/scan', { replace: true });
-  const itemsTotal = sum(r.items.map((i) => i.totalCents));
   const promos = itemPromosCents(r.items);
   // The amount to split: items plus the charges that count.
   const splitTotal = countedTotal(r);
@@ -216,266 +219,308 @@ export function Check() {
     setAdjEdit(r.adjustments.length);
   }
 
-  const scanned = draft.scannedAt
-    ? new Date(draft.scannedAt).toLocaleString('en-SG', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-      })
-    : null;
+  const off = printed != null && !check.ok && expectedPrinted ? printed - expectedPrinted.expectedCents : 0;
+  const typed = !draft.scannedAt;
+  const title = editingBill
+    ? 'Change the receipt'
+    : typed
+      ? 'What was on the bill?'
+      : off > 0
+        ? `${formatMoney(off, cur)} is missing`
+        : off < 0
+          ? `${formatMoney(-off, cur)} too much`
+          : 'Is this right?';
+  const under = typed
+    ? 'Tap a line to fill it in.'
+    : off !== 0
+      ? `The receipt says ${formatMoney(printed!, cur)}. Tap a line to fix it.`
+      : 'Tap anything to change it.';
+  const when = [
+    r.date ? formatDate(r.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : 'No date',
+    r.time ? clock(r.time) : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const cat = draft.category ? categoryStyle(draft.category) : null;
+  // Charges that came to nothing stay off the receipt: they're one tap away.
+  const charges = r.adjustments.map((a, i) => ({ a, i, counted: isCounted(r, a) }));
+  const shownCharges = charges.filter(({ a, counted }) => a.amountCents !== 0 && !isIncludedCharge(a, counted));
+  const included = charges.filter(({ a, counted }) => a.amountCents !== 0 && isIncludedCharge(a, counted));
+  const canRetake = !editingBill && !draft.outOfScans && !desk && !typed;
+  const next = () => {
+    update((d) => ({
+      ...d,
+      flagged: [],
+      receipt: recalcReceipt({
+        ...d.receipt,
+        // "The lines are right": the printed total was misread, so it follows them.
+        ...(off !== 0 ? { printedTotalCents: expectedPrinted!.expectedCents } : {}),
+      }),
+    }));
+    navigate('/split');
+  };
+  const paper = (
+    <section className="slip" aria-label="Receipt">
+      <button type="button" className="slip-head" onClick={() => setDetails(true)}>
+        <span>
+          <strong>{r.merchant || 'Where was this?'}</strong>
+          {r.translation?.merchant && r.translation.merchant !== r.merchant && (
+            <Printed name={r.translation.merchant} />
+          )}
+          <span>{when}</span>
+        </span>
+        <span className="slip-cat" style={cat ? { background: cat.tint } : undefined}>
+          {cat && <Icon name={cat.icon} size={17} />}
+          {draft.category ? categoryLabel(draft.category) : 'Category'}
+        </span>
+      </button>
+      <hr />
+      <ul className="plain-list">
+        {r.items.map((it, i) => {
+          const flagged = draft.flagged.includes(i);
+          const blank = !it.name.trim();
+          return (
+            <li key={i}>
+              <button
+                type="button"
+                className={`slip-row${flagged || (blank && !typed) ? ' is-flagged' : ''}`}
+                aria-label={`Change ${it.name || 'this item'}`}
+                onClick={() => setItemEdit(i)}
+              >
+                <span className="slip-qty">{it.qty}</span>
+                <span className="slip-name">
+                  {it.name || (typed ? 'Tap to add an item' : 'No name')}
+                  <Printed name={it.printed} />
+                  {!!it.discountCents && (
+                    <span className="slip-sub is-good">
+                      {formatMoney(itemPriceBeforePromo(it), cur)} less {formatMoney(it.discountCents, cur)} promo
+                    </span>
+                  )}
+                  {flagged && (
+                    <span className="slip-sub is-warn">{draft.flagNotes?.[i] ?? 'Check the name and price'}</span>
+                  )}
+                </span>
+                <span>{formatMoney(it.totalCents, cur, { symbol: false })}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <button type="button" className="slip-add" onClick={addItem}>
+        <Icon name="plus" size={17} stroke={2.2} /> Add an item
+      </button>
+      <hr />
+      {promos > 0 && (
+        <div className="slip-line">
+          <span>Promos, already taken off</span>
+          <span>−{formatMoney(promos, cur, { symbol: false })}</span>
+        </div>
+      )}
+      {shownCharges.map(({ a, i, counted }) => (
+        <button
+          key={i}
+          type="button"
+          className={`slip-line${counted ? '' : ' is-off'}`}
+          onClick={() => setFeesOpen(true)}
+        >
+          <span>
+            {a.label || KIND_LABEL[a.kind]}
+            {!counted && ', not counted'}
+          </span>
+          <span>
+            {a.amountCents < 0 ? '−' : ''}
+            {formatMoney(Math.abs(a.amountCents), cur, { symbol: false })}
+          </span>
+        </button>
+      ))}
+      <button type="button" className="slip-add" onClick={() => setFeesOpen(true)}>
+        <Icon name="plus" size={17} stroke={2.2} />{' '}
+        {shownCharges.length > 0 ? 'Add a discount, tip or other charge' : 'Add service charge, tax or a discount'}
+      </button>
+      <hr />
+      <div className="slip-total">
+        <span>{off !== 0 ? 'TOTAL SO FAR' : 'TOTAL'}</span>
+        <span>{formatMoney(splitTotal, cur)}</span>
+      </div>
+      {included.map(({ a, i }) => (
+        <div key={i} className="slip-line is-small">
+          <span>{includedLabel(a, { taxLabel: taxName, totalCents: splitTotal })}</span>
+          <span>{formatMoney(Math.abs(a.amountCents), cur, { symbol: false })}</span>
+        </div>
+      ))}
+      {printed == null ? null : off !== 0 ? (
+        <button type="button" className="slip-line is-small" onClick={() => setFixTotal(true)}>
+          <span>On the receipt</span>
+          <span>{formatMoney(printed, cur)}</span>
+        </button>
+      ) : splitTotal !== printed ? (
+        <p className="slip-says">
+          The receipt’s total is {formatMoney(printed, cur)}. You’re splitting {formatMoney(splitTotal, cur)}
+          {differenceReason(r, taxName)}.
+        </p>
+      ) : (
+        <p className="slip-says is-good">
+          <Icon name="check" size={17} stroke={2.6} /> Adds up to the printed total
+        </p>
+      )}
+    </section>
+  );
+  const continueButton = (
+    <button
+      type="button"
+      className={`z-btn z-btn--block${off !== 0 ? ' z-btn--ghost' : ''}`}
+      disabled={invalidItems > 0 || splitTotal <= 0}
+      onClick={next}
+    >
+      {off !== 0 ? 'The lines are right, carry on' : typed ? 'Next, who had what' : 'Looks right'}
+    </button>
+  );
 
   return (
     <div className="screen">
       <FlowHeader
-        title={
-          editingBill ? 'Edit the receipt' : desk || draft.outOfScans ? 'Add a bill' : 'Check the receipt'
-        }
+        title={title}
+        sub={under}
         step={1}
         onBack={back}
         action={
-          photoUrl ? (
+          photoUrl && !desk ? (
             <button
               type="button"
-              className="photo-thumb"
-              aria-label="See the receipt photo"
+              className="z-icon-btn"
+              aria-label="Look at the picture"
               onClick={() => setViewingPhoto(true)}
             >
-              <img src={photoUrl} alt="" />
+              <Icon name="gallery" size={20} />
             </button>
-          ) : editingBill || draft.outOfScans || desk ? undefined : (
-            <button type="button" className="z-icon-btn glass" aria-label="Retake photo" onClick={retake}>
-              <Icon name="camera" />
+          ) : canRetake ? (
+            <button type="button" className="z-icon-btn" aria-label="Take the picture again" onClick={retake}>
+              <Icon name="camera" size={20} />
             </button>
-          )
+          ) : undefined
         }
       />
       {viewingPhoto && photoUrl && <PhotoViewer url={photoUrl} onClose={() => setViewingPhoto(false)} />}
-      <Sheet open={confirmLeave} onClose={() => setConfirmLeave(false)} title="Discard your changes?">
-        <div className="z-stack">
-          <p className="z-muted">
-            {editingBill ? 'Your edits to this bill haven’t been saved.' : 'This bill hasn’t been saved yet.'}
-          </p>
-          <div className="btn-pair">
-            <button type="button" className="z-btn z-btn--block z-btn--soft z-btn--lg" onClick={leave}>
-              Discard changes
-            </button>
-            <button
-              type="button"
-              className="z-btn z-btn--block z-btn--lg"
-              onClick={() => setConfirmLeave(false)}
-            >
-              Keep editing
-            </button>
-          </div>
+      <Sheet open={confirmLeave} onClose={() => setConfirmLeave(false)} title="Leave without saving?">
+        <p className="z-muted">
+          {editingBill ? 'Your changes to this bill haven’t been saved.' : 'This bill hasn’t been saved yet.'}
+        </p>
+        <div className="btn-pair">
+          <button type="button" className="z-btn z-btn--block z-btn--soft" onClick={leave}>
+            {editingBill ? 'Discard my changes' : 'Discard it'}
+          </button>
+          <button type="button" className="z-btn z-btn--block" onClick={() => setConfirmLeave(false)}>
+            Keep editing
+          </button>
         </div>
       </Sheet>
-      <main className="screen-main with-footer check-main">
+      <main className="check-main">
         {draft.outOfScans && (
-          <p className="z-note out-of-scans" role="status">
-            <strong>
-              No scans left
-              {draft.outOfScans.resetsOn
-                ? ` until ${formatDate(draft.outOfScans.resetsOn, { day: 'numeric', month: 'short' })}`
-                : ''}
-              .
-            </strong>{' '}
-            Type the items in below and Zeno splits it the same way.{' '}
+          <div className="tile on-top" role="status">
+            <span className="tile-text">
+              <strong>
+                No scans left
+                {draft.outOfScans.resetsOn
+                  ? ` until ${formatDate(draft.outOfScans.resetsOn, { day: 'numeric', month: 'short' })}`
+                  : ''}
+              </strong>
+              <span>Type it in and Zeno splits it the same way.</span>
+            </span>
             {rewardOffer?.available ? (
-              <button type="button" className="z-link" onClick={() => setEarnOpen(true)}>
-                Watch a short ad for {rewardOffer.scans} more {rewardOffer.scans === 1 ? 'scan' : 'scans'}
+              <button type="button" className="pill-btn" onClick={() => setEarnOpen(true)}>
+                <Icon name="play" size={18} /> Watch an ad
               </button>
             ) : isPlus ? null : (
-              <Link to={draft.outOfScans.guest ? '/signup?next=/scan' : '/settings/plan'}>
-                {draft.outOfScans.guest ? 'Create a free account for more scans' : 'Get more scans'}
+              <Link
+                to={draft.outOfScans.guest ? '/signup?next=/scan' : '/settings/plan'}
+                className="pill-btn"
+              >
+                {draft.outOfScans.guest ? 'Get more' : 'See Plus'}
               </Link>
             )}
-          </p>
+          </div>
         )}
         {rewardOffer?.available && (
           <EarnScansSheet open={earnOpen} onClose={() => setEarnOpen(false)} offer={rewardOffer} />
         )}
-        <section className="z-card z-stack details-card" aria-label="Receipt details">
-          <label className="z-field" htmlFor="merchant">
-            Merchant
-            <input
-              id="merchant"
-              className="z-input strong-input"
-              maxLength={120}
-              value={r.merchant ?? ''}
-              placeholder="Where was this?"
-              onChange={(e) => setReceipt((rc) => ({ ...rc, merchant: e.target.value || null }))}
-            />
-            {r.translation?.merchant && r.translation.merchant !== r.merchant && (
-              <Printed name={`On the receipt: ${r.translation.merchant}`} />
-            )}
-          </label>
-          <div className="two-col two-col--date">
-            <div className="z-field">
-              <label htmlFor="date">Receipt date</label>
-              <DateField
-                id="date"
-                label="Receipt date"
-                value={r.date}
-                max={todayIso()}
-                presets={[
-                  { label: 'Today', value: todayIso() },
-                  { label: 'Yesterday', value: yesterdayIso() },
-                ]}
-                clearable
-                onChange={(v) => setReceipt((rc) => ({ ...rc, date: v }))}
-              />
-            </div>
-            <div className="z-field">
-              <label htmlFor="time">Time</label>
-              <TimeField
-                id="time"
-                label="Receipt time"
-                value={r.time ?? null}
-                placeholder="Add time"
-                clearable
-                onChange={(v) => setReceipt((rc) => ({ ...rc, time: v }))}
-              />
-            </div>
-          </div>
-          {scanned && <p className="meta-line">Scanned {scanned}</p>}
-          <fieldset className="cat-pick">
-            <legend>Category</legend>
-            <div className="cat-grid">
-              {CATEGORIES.map((c) => {
-                const on = draft.category === c;
-                const st = categoryStyle(c);
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    className="cat-tile"
-                    aria-pressed={on}
-                    style={{ background: st.tint }}
-                    onClick={() => update((d) => ({ ...d, category: on ? null : c }))}
-                  >
-                    <Icon name={st.icon} size={22} />
-                    <span>{categoryLabel(c)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
-        </section>
-
-        {showCurrency ? (
+        {(showCurrency || currencyOpen) && (
           <CurrencyCard
             draft={draft}
             update={update}
-            onHide={plus && !currencyAuto && !currencyShown ? () => setShowCurrencyPref(false) : undefined}
+            open={currencyOpen}
+            onOpen={() => setCurrencyOpen(true)}
+            onClose={() => setCurrencyOpen(false)}
           />
-        ) : (
-          plus && (
-            <button
-              type="button"
-              className="z-link small show-currency"
-              onClick={() => setShowCurrencyPref(true)}
-            >
-              <Icon name="plus" size={15} />
-              Show currency and conversion
-            </button>
-          )
         )}
-
-        {flaggedCount > 0 && (
-          <p className="z-note z-note--warn note-icon" role="status">
-            <Icon name="info" size={18} />
-            <span>
+        {flaggedCount > 0 && off === 0 && (
+          <p className="tile is-warn" role="status">
+            <Icon name="info" size={22} />
+            <span className="tile-text">
               <strong>
-                {flaggedCount} {flaggedCount === 1 ? 'thing' : 'things'} to check.
-              </strong>{' '}
-              The AI wasn’t sure about {flaggedCount === 1 ? 'this' : 'these'}. Tap to edit.
+                {flaggedCount} {flaggedCount === 1 ? 'line' : 'lines'} to check
+              </strong>
+              <span>Zeno wasn’t sure about {flaggedCount === 1 ? 'the one in colour' : 'the ones in colour'}.</span>
             </span>
           </p>
         )}
-
         {draft.joined && (
-          <p className="z-note z-note--good joined-note" role="status">
+          <p className="tile is-good" role="status">
             <Icon name="layers" size={22} />
-            <span>
+            <span className="tile-text">
               <strong>
                 {r.items.length} {r.items.length === 1 ? 'item' : 'items'} from {draft.joined.photos}{' '}
-                {draft.joined.photos === 1 ? 'photo' : 'photos'}
+                {draft.joined.photos === 1 ? 'picture' : 'pictures'}
               </strong>
               <span>
                 {draft.joined.repeated > 0 &&
-                  `${draft.joined.repeated} ${draft.joined.repeated === 1 ? 'line was' : 'lines were'} in two photos and ${
+                  `${draft.joined.repeated} ${draft.joined.repeated === 1 ? 'line was' : 'lines were'} in two pictures and ${
                     draft.joined.repeated === 1 ? 'is' : 'are'
                   } counted once. `}
-                {printed == null
-                  ? 'No total was in the photo, so check nothing is missing.'
-                  : check.ok
-                    ? 'Everything adds up to the printed total.'
-                    : 'It doesn’t add up to the printed total yet.'}
+                {printed == null && 'No total was in the picture, so check nothing is missing.'}
               </span>
             </span>
           </p>
         )}
-
+        {countOff && (
+          <p className="tile is-warn" role="status">
+            <Icon name="info" size={22} />
+            <span className="tile-text">
+              <strong>An amount may be on the wrong item</strong>
+              <span>
+                The receipt counts {countText(countOff.printed)} under the items, but these come to{' '}
+                {countText(countOff.read)}. Check them against the picture.
+              </span>
+            </span>
+          </p>
+        )}
         <TranslateRow
           receipt={r}
           language={languageOf(r)}
           plus={plus}
           onChange={(next) => setReceipt(() => next)}
         />
-
-        <section className="z-card items-card" aria-labelledby="items-head">
-          <div className="z-between items-head">
-            <h2 id="items-head" className="card-title">
-              Items ({r.items.length})
-            </h2>
-            <span className="z-muted small">Qty · price</span>
+        {desk && photoUrl ? (
+          <div className="check-pair">
+            <div className="check-photo">
+              <img src={photoUrl} alt="Your picture of the receipt" />
+            </div>
+            <div className="check-side">
+              {paper}
+              {continueButton}
+            </div>
           </div>
-          <ul className="plain-list item-rows">
-            {r.items.map((it, i) => {
-              const flagged = draft.flagged.includes(i) || !it.name.trim();
-              return (
-                <li key={i} className={`item-row ${flagged ? 'is-flagged' : ''}`}>
-                  <span className="qty">{it.qty}×</span>
-                  <span className="item-name">
-                    {it.name || <em className="z-muted">Unnamed item</em>}
-                    <Printed name={it.printed} />
-                    {!!it.discountCents && (
-                      <span className="promo-note">
-                        {formatMoney(itemPriceBeforePromo(it), cur)} − {formatMoney(it.discountCents, cur)}{' '}
-                        promo
-                      </span>
-                    )}
-                    {draft.flagged.includes(i) && (
-                      <span className="flag-note">{draft.flagNotes?.[i] ?? 'Check the name and price'}</span>
-                    )}
-                  </span>
-                  <span className="price">{formatMoney(it.totalCents, cur, { symbol: false })}</span>
-                  <button
-                    type="button"
-                    className="row-btn"
-                    aria-label={`Edit ${it.name || 'item'}`}
-                    onClick={() => setItemEdit(i)}
-                  >
-                    <Icon name="pencil" size={16} />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <button type="button" className="dashed-btn" onClick={addItem}>
-            + Add an item
-          </button>
-        </section>
-
-        <FeesCard
-          receipt={r}
-          onToggle={toggleCounted}
-          onChange={(adjustments) => setReceipt((rc) => ({ ...rc, adjustments }))}
-          onEditOther={setAdjEdit}
-          onAddOther={() => addAdjustment('other')}
-        />
+        ) : (
+          paper
+        )}
+        {off !== 0 && canRetake && (
+          <p className="hint-line center">
+            Still off?{' '}
+            <button type="button" className="link-btn" onClick={retake}>
+              Take the picture again
+            </button>{' '}
+            with just the receipt in it.
+          </p>
+        )}
 
         {countedDiscounts(r.adjustments, (a) => isCounted(r, a)).map(({ a, index }) => {
           const answer = draft.whose?.[a.label];
@@ -515,137 +560,133 @@ export function Check() {
             />
           );
         })}
-
-        <section className="z-card totals-card" aria-label="Totals check">
-          <dl className="totals">
-            {promos > 0 && (
-              <>
-                <dt>Items before promos</dt>
-                <dd>{formatMoney(itemsTotal + promos, cur)}</dd>
-                <dt>Item promos</dt>
-                <dd className="good-ink">−{formatMoney(promos, cur)}</dd>
-              </>
-            )}
-            <dt>Items subtotal</dt>
-            <dd>{formatMoney(itemsTotal, cur)}</dd>
-            {r.adjustments.map((a, i) => {
-              const counted = isCounted(r, a);
-              // Tax already in the prices goes under the total, like the receipt prints it.
-              if (isIncludedCharge(a, counted)) return null;
-              return (
-                <div key={i} className={`contents${counted ? '' : ' is-off'}`}>
-                  <dt>
-                    {a.label || KIND_LABEL[a.kind]}
-                    {!counted && <span className="off-note"> · not counted</span>}
-                  </dt>
-                  <dd className={counted && a.amountCents < 0 ? 'good-ink' : counted ? '' : 'z-muted'}>
-                    {!counted ? (
-                      '—'
-                    ) : (
-                      <>
-                        {a.amountCents < 0 ? '−' : ''}
-                        {formatMoney(Math.abs(a.amountCents), cur)}
-                      </>
-                    )}
-                  </dd>
-                </div>
-              );
-            })}
-            <hr className="totals-rule" aria-hidden="true" />
-            <dt className="total-dt">Total to split</dt>
-            <dd className="total-dd z-display total-figure">{formatMoney(splitTotal, cur)}</dd>
-            {r.adjustments.map((a, i) =>
-              isIncludedCharge(a, isCounted(r, a)) ? (
-                <div key={`incl-${i}`} className="contents totals-incl">
-                  <dt>{includedLabel(a, { taxLabel: taxName, totalCents: splitTotal })}</dt>
-                  <dd>{a.amountCents ? formatMoney(Math.abs(a.amountCents), cur) : '—'}</dd>
-                </div>
-              ) : null,
-            )}
-          </dl>
-          {countOff && (
-            <div className="z-note z-note--warn mismatch" role="status">
-              <p>
-                The receipt counts <strong>{countText(countOff.printed)}</strong> under the items, but these
-                come to <strong>{countText(countOff.read)}</strong>. An amount may be on the wrong item: check
-                them against the photo.
-              </p>
-              {!editingBill && !draft.outOfScans && !desk && (
-                <p className="small">
-                  Read twice and still off? Retake with just the receipt in the frame.{' '}
-                  <button type="button" className="z-link" onClick={retake}>
-                    Retake
-                  </button>
-                </p>
-              )}
-            </div>
-          )}
-          {printed == null ? null : !check.ok && expectedPrinted ? (
-            <div className="z-note z-note--warn mismatch">
-              <p>
-                Items and charges on the receipt add up to{' '}
-                <strong>{formatMoney(expectedPrinted.expectedCents, cur)}</strong>, but its total says{' '}
-                <strong>{formatMoney(printed, cur)}</strong>. Check the lines above, or fix the total.
-              </p>
-              {!editingBill && !draft.outOfScans && !desk && (
-                <p className="small">
-                  Read twice and still off? Retake with just the receipt in the frame.{' '}
-                  <button type="button" className="z-link" onClick={retake}>
-                    Retake
-                  </button>
-                </p>
-              )}
-              <label className="z-field total-fix" htmlFor="total">
-                Total printed on the receipt
-                <MoneyInput
-                  id="total"
-                  cents={printed}
-                  currency={cur}
-                  className="z-input money-input"
-                  onChange={(c) => setReceipt((rc) => ({ ...rc, printedTotalCents: c }))}
-                />
-              </label>
-              <button
-                type="button"
-                className="z-btn z-btn--sm z-btn--quiet"
-                onClick={() =>
-                  setReceipt((rc) => ({ ...rc, printedTotalCents: expectedPrinted.expectedCents }))
-                }
-              >
-                The lines are right
-              </button>
-            </div>
-          ) : splitTotal !== printed ? (
-            <p className="z-note small" role="status">
-              The receipt’s total is <strong>{formatMoney(printed, cur)}</strong>. You’re splitting{' '}
-              <strong>{formatMoney(splitTotal, cur)}</strong>
-              {differenceReason(r, taxName)}.
-            </p>
-          ) : (
-            <p className="match good-ink">
-              <span className="match-tick" aria-hidden="true">
-                <Icon name="check" size={13} stroke={2.2} />
-              </span>
-              Matches the total printed on the receipt
-            </p>
-          )}
-        </section>
       </main>
 
-      <div className="footer-cta">
-        {invalidItems > 0 && <p className="z-error center">Give every item a name to continue.</p>}
+      {!(desk && photoUrl) && (
+        <div className="footer-cta on-bg">
+          {invalidItems > 0 && !typed && <p className="z-error center">Give every item a name to carry on.</p>}
+          {continueButton}
+        </div>
+      )}
+
+      <Sheet open={details} onClose={() => setDetails(false)} title="About this bill">
+        <label className="z-field" htmlFor="merchant">
+          Place
+          <input
+            id="merchant"
+            className="z-input"
+            maxLength={120}
+            value={r.merchant ?? ''}
+            placeholder="Where was this?"
+            onChange={(e) => setReceipt((rc) => ({ ...rc, merchant: e.target.value || null }))}
+          />
+        </label>
+        <div className="two-col two-col--date">
+          <div className="z-field">
+            <label htmlFor="date">Date</label>
+            <DateField
+              id="date"
+              label="When was it?"
+              value={r.date}
+              max={todayIso()}
+              presets={[
+                { label: 'Today', value: todayIso() },
+                { label: 'Yesterday', value: yesterdayIso() },
+              ]}
+              clearable
+              onChange={(v) => setReceipt((rc) => ({ ...rc, date: v }))}
+            />
+          </div>
+          <div className="z-field">
+            <label htmlFor="time">Time</label>
+            <TimeField
+              id="time"
+              label="What time?"
+              value={r.time ?? null}
+              placeholder="Add time"
+              clearable
+              onChange={(v) => setReceipt((rc) => ({ ...rc, time: v }))}
+            />
+          </div>
+        </div>
+        <div className="cat-grid" role="group" aria-label="Category">
+          {CATEGORIES.map((c) => {
+            const on = draft.category === c;
+            const st = categoryStyle(c);
+            return (
+              <button
+                key={c}
+                type="button"
+                className="cat-tile"
+                aria-pressed={on}
+                style={{ background: on ? st.tint.replace('--t', '--z-p') : st.tint }}
+                onClick={() => update((d) => ({ ...d, category: on ? null : c }))}
+              >
+                <Icon name={st.icon} size={22} />
+                <span>{categoryLabel(c)}</span>
+              </button>
+            );
+          })}
+        </div>
         <button
           type="button"
-          className="z-btn z-btn--block z-btn--lg"
-          disabled={invalidItems > 0 || splitTotal <= 0}
+          className="tile"
           onClick={() => {
-            update((d) => ({ ...d, flagged: [], receipt: recalcReceipt(d.receipt) }));
-            navigate('/split');
+            setDetails(false);
+            setCurrencyOpen(true);
           }}
         >
-          {desk || !draft.scannedAt ? 'Next · who had what' : 'Looks right · assign items'}
+          <span className="tile-text">
+            <strong>Currency</strong>
+          </span>
+          <span>{cur}</span>
+          <span className="chev-r">
+            <Icon name="back" size={16} stroke={2} />
+          </span>
         </button>
-      </div>
+        <button type="button" className="z-btn z-btn--block" onClick={() => setDetails(false)}>
+          Done
+        </button>
+      </Sheet>
+
+      <Sheet open={feesOpen} onClose={() => setFeesOpen(false)} title="Discount, tip and charges">
+        <FeesCard
+          receipt={r}
+          onToggle={toggleCounted}
+          onChange={(adjustments) => setReceipt((rc) => ({ ...rc, adjustments }))}
+          onEditOther={(i) => {
+            setFeesOpen(false);
+            setAdjEdit(i);
+          }}
+          onAddOther={() => {
+            setFeesOpen(false);
+            addAdjustment('other');
+          }}
+        />
+        <div className="z-between">
+          <strong>Total to split</strong>
+          <span className="z-display total-figure">{formatMoney(splitTotal, cur)}</span>
+        </div>
+        <button type="button" className="z-btn z-btn--block" onClick={() => setFeesOpen(false)}>
+          Done
+        </button>
+      </Sheet>
+
+      <Sheet open={fixTotal && printed != null} onClose={() => setFixTotal(false)} title="The printed total">
+        <p className="z-muted">If Zeno read it wrong, type what the receipt says.</p>
+        <label className="z-field" htmlFor="total">
+          Total on the receipt ({cur})
+          <MoneyInput
+            id="total"
+            cents={printed ?? 0}
+            currency={cur}
+            onChange={(c) => setReceipt((rc) => ({ ...rc, printedTotalCents: c }))}
+          />
+        </label>
+        <button type="button" className="z-btn z-btn--block" onClick={() => setFixTotal(false)}>
+          Done
+        </button>
+      </Sheet>
 
       <WhoseSheet
         adj={asking != null ? (r.adjustments[asking] ?? null) : null}
@@ -1202,10 +1243,10 @@ function FeesCard({
     const off = (r.notCounted ?? []).includes(k);
     const amt = a ? formatMoney(Math.abs(a.amountCents), cur) : null;
     if (off) {
-      // Same wording as the receipt view: "GST 9% included · S$1.20".
+      // Same wording as the receipt view: "GST 9% included, S$1.20".
       if (a && (k === 'service' || k === 'tax'))
-        return `${includedLabel(a, { taxLabel, totalCents: countedTotal(r) })}${a.amountCents ? ` · ${amt}` : ''}`;
-      return a?.amountCents ? `Not counted · ${amt} on the receipt` : 'Not counted';
+        return `${includedLabel(a, { taxLabel, totalCents: countedTotal(r) })}${a.amountCents ? `, ${amt}` : ''}`;
+      return a?.amountCents ? `Not counted, ${amt} on the receipt` : 'Not counted';
     }
     if (!a || !a.amountCents) return hint[k];
     if (k === 'discount') return a.afterCharges ? `−${amt} off the total` : `−${amt} off the items`;
@@ -1262,10 +1303,7 @@ function FeesCard({
   };
 
   return (
-    <section className="z-card fees-card" aria-labelledby="fees-head">
-      <h2 id="fees-head" className="card-title">
-        Discount, service charge, {taxLabel} and tip
-      </h2>
+    <section className="fees-card" aria-label={`Discount, service charge, ${taxLabel} and tip`}>
       {promos > 0 && (
         <p className="z-note z-note--good promo-summary">
           <Icon name="tag" size={18} />
@@ -1277,15 +1315,10 @@ function FeesCard({
       )}
       <div className="fee-rows">
         {row('discount', discountLabel(adj('discount')))}
-        {row('service', 'Service charge')}
+        {row('service', 'Service')}
         {row('tax', taxLabel)}
         {row('tip', 'Tip')}
       </div>
-      <p className="z-muted tiny fee-order">
-        Discount comes off the items, service charge goes on after it, {taxLabel} on both, and the tip on the
-        items after the discount. Switch one off and it’s not added, nor counted in what comes after it.
-      </p>
-
       {others.length > 0 && (
         <ul className="plain-list item-rows other-fees">
           {others.map(({ a, i }) => (
@@ -1307,7 +1340,7 @@ function FeesCard({
         </ul>
       )}
       <button type="button" className="link-btn add-other" onClick={onAddOther}>
-        + Another charge or rounding
+        <Icon name="plus" size={18} stroke={2.2} /> Another charge or rounding
       </button>
     </section>
   );
@@ -1350,6 +1383,12 @@ function RateInput({
       }}
     />
   );
+}
+
+/** "19:42" → "7:42 pm" */
+function clock(time: string): string {
+  const [h = 0, m = 0] = time.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 }
 
 function yesterdayIso(): string {

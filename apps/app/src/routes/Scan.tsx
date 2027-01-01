@@ -20,9 +20,10 @@ import {
 } from '../lib/receipt-detect';
 import { useSession } from '../lib/session';
 import { CropEditor } from '../components/CropEditor';
-import { photosLeft, readWaiting, stackPhotos, type LongReceipt } from '../lib/long-receipt';
+import { photosLeft, readWaiting, stackPhotos, takeHandedLong, type LongReceipt } from '../lib/long-receipt';
 import { saveReceiptPhoto } from '../lib/receipt-photo';
 import { knownQuota, loadQuota, rememberQuota, useManualEntry } from '../lib/quota';
+import { useUpload } from '../lib/upload';
 import type { PartResponse, Quota, ScanResponse } from '../lib/types';
 
 export function quotaText(q: Quota | null, tier: string | undefined): string {
@@ -30,8 +31,8 @@ export function quotaText(q: Quota | null, tier: string | undefined): string {
   if (q.max == null) return 'Unlimited scans';
   const per = q.period === 'day' ? 'today' : q.period === 'week' ? 'this week' : 'this month';
   const who = tier === 'guest' ? 'guest scans' : 'scans';
-  const fromAds = q.bonus ? ` · ${q.bonus} from ads` : '';
-  return `${q.remaining ?? 0} of ${q.max} ${who} left ${per}${fromAds}`;
+  const n = q.remaining ?? 0;
+  return `${n} ${n === 1 ? who.slice(0, -1) : who} left ${per}`;
 }
 
 /** Chrome on Android: hears the Back button. Not in TypeScript's own list yet. */
@@ -70,6 +71,7 @@ export function Scan() {
   const goBack = useGoBack();
   const openCheck = useOpenCheck();
   const manualEntry = useManualEntry();
+  const uploadMany = useUpload();
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const nativeCamera = useRef<HTMLInputElement>(null);
@@ -113,14 +115,15 @@ export function Scan() {
     height: number;
     whole: boolean;
   } | null>(null);
-  // A photo picked on the home screen: read it straight away, no camera.
+  // A photo picked from the Add button: read it straight away, no camera.
   const [handed] = useState(() => peekHandedPhoto());
   const handedSent = useRef(false);
 
   // A receipt too long for one photo, being put together.
-  const [long, setLong] = useState<LongReceipt | null>(null);
+  const [given] = useState(takeHandedLong);
+  const [long, setLong] = useState<LongReceipt | null>(given);
   const [leaving, setLeaving] = useState(false);
-  const partId = useRef(0);
+  const partId = useRef(given?.parts.length ?? 0);
   const longRef = useRef(long);
   longRef.current = long;
   useEffect(() => () => longRef.current?.parts.forEach((p) => URL.revokeObjectURL(p.url)), []);
@@ -199,7 +202,7 @@ export function Scan() {
   // Not after a scan that just used the last one: that receipt is already on its way to Check.
   const justScanned = useRef(false);
   useEffect(() => {
-    if (quota?.remaining !== 0 || busy || justScanned.current) return;
+    if (quota?.remaining !== 0 || busy || justScanned.current || given) return;
     stopCamera();
     // A receipt that's been read but not saved isn't swapped for an empty bill.
     if (unfinished(draft)) openCheck();
@@ -261,7 +264,7 @@ export function Scan() {
     return () => window.clearInterval(timer);
   }, [cam, busy, camReady, cropping]);
 
-  // A photo picked on the home screen: read it as soon as the allowance is known.
+  // A photo picked from the Add button: read it as soon as the allowance is known.
   useEffect(() => {
     if (!handed || handedSent.current || !quotaChecked) return;
     handedSent.current = true;
@@ -269,6 +272,15 @@ export function Scan() {
     void onFile(handed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handed, quotaChecked]);
+
+  // Parts chosen on the upload page: the rest are read at once.
+  const givenRead = useRef(false);
+  useEffect(() => {
+    if (!given || givenRead.current || !session) return;
+    givenRead.current = true;
+    void readLong();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [given, session]);
 
   if (ready && !session) return <Navigate to="/" replace />;
 
@@ -312,7 +324,7 @@ export function Scan() {
   /** Left with the Back button while the photo was being read. */
   const left = () => window.location.pathname !== '/scan';
 
-  /** Open what was read. If the scanner was left meanwhile, it waits on History instead of jumping in. */
+  /** Open what was read. If the scanner was left meanwhile, it waits on Home instead of jumping in. */
   function openRead(d: Draft) {
     // Another bill is open now: don't swap it for this one.
     if (left() && inFlow(window.location.pathname)) return;
@@ -644,7 +656,7 @@ export function Scan() {
           : 'Start from the top of the receipt'
         : cam === 'starting'
           ? 'Starting the camera…'
-          : 'Camera is off · tap the button to take a photo'
+          : 'The camera is off. Upload a picture instead'
       : busy
         ? reading?.whole && (stage === 'sending' || stage === 'reading')
           ? 'Reading the whole photo…'
@@ -655,17 +667,17 @@ export function Scan() {
               : stage === 'backup'
                 ? 'Taking a little longer than usual…'
                 : stage === 'recheck'
-                  ? 'Checking the sums · reading it again'
+                  ? 'Checking the sums, reading it again'
                   : stage === 'second_pass'
-                    ? 'Almost there · taking a closer look'
-                    : 'Still reading · long receipts take a little longer'
+                    ? 'Almost there, taking a closer look'
+                    : 'Still reading. Long receipts take longer'
         : cam === 'live'
           ? found
-            ? 'Receipt found · hold steady and tap'
-            : 'Point at the receipt · Zeno frames it for you'
+            ? 'Found it. Hold steady and tap'
+            : 'Point at the receipt'
           : cam === 'starting'
             ? 'Starting the camera…'
-            : 'Camera is off · tap the button to take a photo';
+            : 'The camera is off. Upload a picture instead';
 
   // The frame: on the part being read while reading, else on the receipt the camera found, else centred.
   const frameBox = partCamera ? null : busy ? reading : found;
@@ -863,7 +875,7 @@ export function Scan() {
               <span>
                 <Icon name="gallery" size={22} />
               </span>
-              Photos
+              Upload
             </button>
             <button
               type="button"
@@ -935,7 +947,15 @@ export function Scan() {
         className="z-sr"
         tabIndex={-1}
         aria-hidden="true"
-        onChange={(e) => onFile(e.target.files?.[0])}
+        multiple={!long}
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          if (files.length > 1 && !long) {
+            e.target.value = '';
+            stopCamera();
+            uploadMany(files, true);
+          } else void onFile(files[0]);
+        }}
       />
     </div>
   );

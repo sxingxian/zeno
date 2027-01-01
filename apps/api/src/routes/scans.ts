@@ -1,6 +1,13 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { checkArithmetic, MAX_PHOTOS, ParsedReceiptSchema, Platform, type Tier } from '@zeno/core';
+import {
+  checkArithmetic,
+  MAX_PHOTOS,
+  MAX_UPLOAD_PICTURES,
+  ParsedReceiptSchema,
+  Platform,
+  type Tier,
+} from '@zeno/core';
 import type { Context } from 'hono';
 import type { AppEnv, AuthUser, Env } from '../env';
 import { hmacHex, secretOr } from '../lib/crypto';
@@ -48,6 +55,18 @@ async function maxPhotos(env: Env): Promise<number> {
     .maybeSingle();
   const n = Number(data?.value ?? MAX_PHOTOS);
   return Number.isInteger(n) ? Math.min(MAX_PHOTOS, Math.max(1, n)) : MAX_PHOTOS;
+}
+
+/** How many pictures one upload may hold. Each is a scan of its own; this keeps one person from filling the queue. */
+const UPLOAD_PICTURES = 4;
+async function uploadMax(env: Env): Promise<number> {
+  const { data } = await serviceClient(env)
+    .from('app_settings')
+    .select('value')
+    .eq('key', 'upload_max_pictures')
+    .maybeSingle();
+  const n = Number(data?.value ?? UPLOAD_PICTURES);
+  return Number.isInteger(n) ? Math.min(MAX_UPLOAD_PICTURES, Math.max(1, n)) : UPLOAD_PICTURES;
 }
 
 /** The photo in the form, checked by its bytes. The type the phone says is not trusted. */
@@ -270,8 +289,11 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
     const { platform } = parseQuery(c, z.object({ platform: Platform.default('pwa') }));
     const user = c.get('user');
     const tier = await resolveTier(c.env, user);
-    const quota = await quotaWithBonus(c.env, await quotaSubject(c, user, tier), tier, platform);
-    return c.json({ tier, platform, ...quota });
+    const [quota, pictures] = await Promise.all([
+      quotaSubject(c, user, tier).then((s) => quotaWithBonus(c.env, s, tier, platform)),
+      uploadMax(c.env),
+    ]);
+    return c.json({ tier, platform, ...quota, uploadMax: pictures });
   });
 
   /**
@@ -301,8 +323,14 @@ export function scanRoutes(makeOcr: (env: Env) => OcrProvider = (env) => new Wor
     const ipHash = c.get('ipHash');
     // Apps that can take a long receipt in several photos say so; older ones get the same answers as before.
     const photos = form.get('long') === '1' ? await maxPhotos(c.env) : 1;
+    // The person said this is the first of several parts, so it's read as one even if it looks complete.
+    const first = photos > 1 && form.get('parts') === '1';
     const run: Run = async (hooks, stillWanted) => {
-      const result = await makeOcr(c.env).extract(bytes, mime, { ...hooks, long: photos > 1 });
+      const result = await makeOcr(c.env).extract(bytes, mime, {
+        ...hooks,
+        long: photos > 1,
+        ...(first ? { part: true } : {}),
+      });
       if (!result.ok) {
         c.executionCtx.waitUntil(
           logEvent(c.env, {

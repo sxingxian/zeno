@@ -12,6 +12,8 @@ import { checkArithmetic, type ArithmeticResult } from './validate';
 
 /** As many photos as one receipt can ever take. The admin portal can set fewer. */
 export const MAX_PHOTOS = 4;
+/** The most pictures one upload can ever hold; the admin setting is usually lower. */
+export const MAX_UPLOAD_PICTURES = 10;
 
 export interface PartItem {
   name: string;

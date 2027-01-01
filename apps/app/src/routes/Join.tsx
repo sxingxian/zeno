@@ -6,7 +6,9 @@ import { ClaimList, ShareReceipt } from '../components/claim';
 import { GuestLimit } from '../components/GuestLimit';
 import { Icon } from '../components/Icon';
 import { discountNoun } from '../components/extras';
-import { Avatar, ErrorNote, Spinner } from '../components/ui';
+import { PeekPage } from '../components/Peek';
+import { colourVar } from '../components/people';
+import { Avatar, ErrorNote, Spinner, initialOf } from '../components/ui';
 import { api } from '../lib/clients';
 import { config } from '../lib/config';
 import { NAME_MAX } from '../lib/draft';
@@ -103,12 +105,11 @@ export function Join() {
             onRetry={() => void begin()}
           />
         ) : startError ? (
-          <div className="join-wait">
-            <ErrorNote message={startError.text} />
-            <button type="button" className="z-btn" onClick={() => void begin()}>
+          <Still title="That didn’t open" text={startError.text}>
+            <button type="button" className="z-btn z-btn--block" onClick={() => void begin()}>
               Try again
             </button>
-          </div>
+          </Still>
         ) : (
           <Spinner label="Opening the bill" />
         )}
@@ -134,7 +135,9 @@ function JoinBill({ token }: { token: string }) {
   if (closed) return <Closed text="Ask whoever paid to send you a new one." />;
   if (!view || !totals)
     return (
-      <JoinShell>{error ? <ErrorNote message={error} /> : <Spinner label="Opening the bill" />}</JoinShell>
+      <JoinShell>
+        {error ? <Still title="That didn’t open" text={error} /> : <Spinner label="Opening the bill" />}
+      </JoinShell>
     );
   // You opened your own link: back to your side of it.
   if (view.isOwner && view.id) return <Navigate to={`/tap/${view.id}`} replace />;
@@ -159,24 +162,17 @@ function JoinBill({ token }: { token: string }) {
   if ((!mine || renaming) && !seen)
     return (
       <JoinShell>
-        <main className="join-main join-narrow">
-          <article className="z-paper join-bill" aria-label="The bill">
-            <p className="join-payer">
-              <Avatar name={payerName} colourIndex={payer?.colourIndex ?? 0} size={34} paid />
-              {payerName} paid
-            </p>
-            <h1 className="z-display">{merchant}</h1>
-            <p className="join-facts">
-              <span>
-                {view.receipt.date
-                  ? `${formatDate(view.receipt.date, { weekday: 'short', day: 'numeric', month: 'short' })}, `
-                  : ''}
-                {view.receipt.items.length} {view.receipt.items.length === 1 ? 'item' : 'items'}
-              </span>
-              <strong>{formatMoney(view.receipt.totalCents, view.receipt.currency)}</strong>
-            </p>
-          </article>
-          <h2 className="z-display page-lead">Which one is you?</h2>
+        <div className="head-title join-head">
+          <h1>Which one is you?</h1>
+          <p>
+            {merchant}
+            {view.receipt.date
+              ? `, ${formatDate(view.receipt.date, { day: 'numeric', month: 'short' })}`
+              : ''}
+            . {payerName} paid {formatMoney(view.receipt.totalCents, view.receipt.currency)}.
+          </p>
+        </div>
+        <main className="screen-main">
           <ErrorNote message={error} />
           <ul className="plain-list name-list">
             {view.people
@@ -195,10 +191,12 @@ function JoinBill({ token }: { token: string }) {
                       : 'Tap to start';
                 const inner = (
                   <>
-                    <Avatar name={p.name} colourIndex={p.colourIndex} size={44} />
-                    <span className="owe-text">
-                      <strong className="name-big">{p.name}</strong>
-                      <span className="z-muted small">{sub}</span>
+                    <span className="pal-face" aria-hidden="true">
+                      {initialOf(p.name)}
+                    </span>
+                    <span className="pal-text">
+                      <strong>{p.name}</strong>
+                      <span>{sub}</span>
                     </span>
                   </>
                 );
@@ -207,7 +205,8 @@ function JoinBill({ token }: { token: string }) {
                     {usable ? (
                       <button
                         type="button"
-                        className="name-row"
+                        className="pal"
+                        style={{ background: colourVar(p.colourIndex) }}
                         onClick={() => {
                           if (p.isYou) setRenaming(false);
                           else if (p.taken) setLooking(p.id);
@@ -215,26 +214,24 @@ function JoinBill({ token }: { token: string }) {
                         }}
                       >
                         {inner}
-                        <span className="name-go" aria-hidden="true">
+                        <span className="chev-r" style={{ color: 'inherit' }} aria-hidden="true">
                           <Icon name="back" size={18} stroke={2} />
                         </span>
                       </button>
                     ) : (
-                      <div className="name-row is-taken">{inner}</div>
+                      <div className="pal is-taken">{inner}</div>
                     )}
                   </li>
                 );
               })}
           </ul>
           {view.state === 'open' && <AddName onAdd={(name) => void takeName({ name })} />}
-          <p className="fine-print">
-            <Icon name="shieldcheck" size={20} />
-            <span>
-              No app or account needed. We keep your first name and what you tap with this bill.{' '}
-              <a href={`${config.siteUrl}/privacy`} target="_blank" rel="noopener">
-                Privacy policy
-              </a>
-            </span>
+          <div className="grow" />
+          <p className="z-muted small" style={{ margin: 0 }}>
+            No app or account needed. We keep your first name and what you tap with this bill, nothing else.{' '}
+            <a href={`${config.siteUrl}/privacy`} target="_blank" rel="noopener">
+              Privacy policy
+            </a>
           </p>
         </main>
       </JoinShell>
@@ -265,33 +262,59 @@ function JoinBill({ token }: { token: string }) {
     /** Money the payer gives them: what was left of their voucher. */
     const back = share.cents < 0 && !isPayer;
     const owes = !isPayer && !treated && share.cents > 0;
+    const name = share.person.name;
+    /** Nothing left to do here. */
+    const settled = isPayer || treated || share.cents === 0 || share.person.paid;
+    const words = isPayer
+      ? 'You paid this one'
+      : treated && !seen
+        ? `It’s on them, ${name}`
+        : share.cents === 0
+          ? `${seen ? `${name} has` : 'You have'} nothing to pay`
+          : seen
+            ? `${name} has paid`
+            : 'You’re all paid up';
+    const big =
+      settled && !(seen && owes && !share.person.paid)
+        ? null
+        : {
+            words: back
+              ? `${payerName} owes ${seen ? name : 'you'}`
+              : seen
+                ? `${name} owes ${payerName}`
+                : `You owe ${payerName}`,
+            amount: owedText(view, share),
+          };
     return (
       <JoinShell right={you}>
-        <main className="join-main join-narrow with-footer">
-          <div className="lead-block">
-            <h1 className="z-display page-lead">
-              {isPayer
-                ? 'You paid this one'
-                : treated && !seen
-                  ? `It’s on them, ${share.person.name}`
-                  : share.cents === 0
-                    ? `${seen ? `${share.person.name} has` : 'You have'} nothing to pay`
-                    : back
-                      ? share.person.paid
-                        ? 'You’re all paid up'
-                        : `${payerName} owes ${seen ? share.person.name : 'you'} ${owedText(view, share)}`
-                      : seen
-                        ? `${share.person.name} owes ${payerName} ${owedText(view, share)}`
-                        : share.person.paid
-                          ? 'You’re all paid up'
-                          : `You owe ${payerName} ${owedText(view, share)}`}
-            </h1>
-            <p className="z-muted">
-              {treated && treat && !seen
-                ? `${listNames(treat.people.map((i) => view.people[i]?.name ?? ''))} ${treat.people.length === 1 ? 'is' : 'are'} treating you. There’s nothing to pay.`
-                : 'The bill is locked, so this is final.'}
-            </p>
+        {settled && !seen ? (
+          <PeekPage awake={treated} size={200} />
+        ) : (
+          <div className="head-title join-head">
+            {big ? (
+              <h1 className="is-sum">
+                <span>{big.words}</span>
+                <span className={`big-money${big.amount.length > 9 ? ' is-long' : ''}`}>{big.amount}</span>
+              </h1>
+            ) : (
+              <h1>{words}</h1>
+            )}
+            {!big && <p>The bill is locked, so this is final.</p>}
           </div>
+        )}
+        <main className="screen-main">
+          {settled && !seen && (
+            <div>
+              <h1>{words}</h1>
+              <p className="z-muted" style={{ margin: '8px 0 0', fontSize: 16 }}>
+                {treated && treat
+                  ? `${listNames(treat.people.map((i) => view.people[i]?.name ?? ''))} ${treat.people.length === 1 ? 'is' : 'are'} treating you. There’s nothing to pay for ${merchant}.`
+                  : share.cents > 0
+                    ? `${owedText(view, share)} to ${payerName} for ${merchant}.`
+                    : `For ${merchant}.`}
+              </p>
+            </div>
+          )}
           <ErrorNote message={error} />
           <ShareReceipt view={view} share={share} />
           {treated && (
@@ -315,8 +338,7 @@ function JoinBill({ token }: { token: string }) {
               <span>How to pay: check {payerName}’s message, or just ask.</span>
             </p>
           )}
-        </main>
-        <div className="join-foot z-stack">
+          <div className="grow" />
           {owes &&
             !seen &&
             !share.person.paid &&
@@ -338,14 +360,13 @@ function JoinBill({ token }: { token: string }) {
               </button>
             ))}
           <Link to="/" className="join-promo">
-            <Monkey width={52} height={52} className="only-day" />
-            <Monkey width={52} height={52} night className="only-night" />
+            <Monkey width={40} height={40} className="only-day" />
+            <Monkey width={40} height={40} night className="only-night" />
             <span>
-              <strong>{treated ? 'Your turn to treat next time?' : 'Your turn to pay next time?'}</strong>
-              <span>Scan it with Zeno, free</span>
+              {treated ? 'Treating next time?' : 'Paying next time?'} <strong>Use Zeno, free</strong>
             </span>
           </Link>
-        </div>
+        </main>
       </JoinShell>
     );
   }
@@ -354,30 +375,26 @@ function JoinBill({ token }: { token: string }) {
   if (share.person.done)
     return (
       <JoinShell right={you}>
-        <main className="join-main join-narrow with-footer">
-          <h1 className="z-display page-lead">Thanks, {share.person.name}</h1>
+        <div className="head-title join-head">
+          <h1>Thanks, {share.person.name}</h1>
+          <p>Hold off paying for now.</p>
+        </div>
+        <main className="screen-main">
           <ErrorNote message={error} />
           <ShareReceipt view={view} share={share} />
-          <section className="z-card hold-card">
-            <Icon name="history" size={22} />
-            <div>
-              <h2>Hold off paying for now</h2>
-              <p className="z-muted small">
-                The bill gets locked once everyone has tapped. Your share can still change if someone joins a
-                shared dish. This page updates by itself.
-              </p>
-            </div>
-          </section>
-        </main>
-        <div className="join-foot">
+          <p className="z-muted" style={{ margin: 0 }}>
+            {payerName} locks the bill once everyone has picked. Your share can still change if someone joins a
+            shared dish. This page updates by itself.
+          </p>
+          <div className="grow" />
           <button
             type="button"
-            className="z-btn z-btn--block z-btn--lg z-btn--ghost"
+            className="z-btn z-btn--block z-btn--ghost"
             onClick={() => void mark('done', false)}
           >
             Change what I had
           </button>
-        </div>
+        </main>
       </JoinShell>
     );
 
@@ -400,11 +417,11 @@ function JoinBill({ token }: { token: string }) {
   return (
     <JoinShell right={you}>
       <div className="join-claim">
-        <main className="join-main">
-          <div className="lead-block">
-            <h1 className="z-display page-lead">Tap what you had</h1>
-            <p className="z-muted">
-              {merchant} · {payerName} paid
+        <main className="claim-main">
+          <div className="head-title">
+            <h1>Tap what you had</h1>
+            <p>
+              {merchant}, {payerName} paid
               {view.receipt.translated &&
                 `. Item names have been translated${language?.name ? ` from ${language.name}` : ''}. The original names are shown below them.`}
             </p>
@@ -416,7 +433,7 @@ function JoinBill({ token }: { token: string }) {
           <div className="claim-total-line">
             <span>
               <span className="strong">{share.cents < 0 ? 'You get back, so far' : 'Your share so far'}</span>
-              <span className="z-muted claim-parts">{parts.join(' · ')}</span>
+              <span className="z-muted claim-parts">{parts.join(', ')}</span>
             </span>
             <span className="claim-sum amt" aria-live="polite">
               {isTreated(share) ? 'Treated' : owedText(view, share)}
@@ -455,13 +472,13 @@ function AddName({ onAdd }: { onAdd: (name: string) => void }) {
         if (n) onAdd(n);
       }}
     >
-      <label className="z-sr" htmlFor="join-name">
-        Your first name
+      <label className="section-label" htmlFor="join-name">
+        Not listed?
       </label>
       <input
         id="join-name"
         className="z-input"
-        placeholder="Not listed? Your first name"
+        placeholder="Your first name"
         autoComplete="given-name"
         maxLength={NAME_MAX}
         value={name}
@@ -476,7 +493,7 @@ function AddName({ onAdd }: { onAdd: (name: string) => void }) {
 
 export function JoinShell({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
-    <div className="join">
+    <div className="screen join">
       <header className="join-top">
         <span className="z-logo" role="img" aria-label="Zeno">
           <Monkey width={30} height={30} className="only-day" />
@@ -492,20 +509,28 @@ export function JoinShell({ children, right }: { children: ReactNode; right?: Re
   );
 }
 
+/** Peek, a few words, and at most one thing to do. */
+function Still({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
+  return (
+    <>
+      <PeekPage size={210} />
+      <main className="screen-main">
+        <h1>{title}</h1>
+        <p>{text}</p>
+        {children}
+      </main>
+    </>
+  );
+}
+
 function Closed({ text }: { text: string }) {
   return (
     <JoinShell>
-      <main className="join-closed">
-        <Monkey width={140} height={140} className="only-day" />
-        <Monkey width={140} height={140} night className="only-night" />
-        <h1 className="z-display">This link has closed</h1>
-        <p>{text}</p>
-      </main>
-      <div className="join-foot">
-        <Link to="/" className="z-btn z-btn--block z-btn--lg z-btn--ghost">
-          <Icon name="scan" /> Split my own bill
+      <Still title="This link has closed" text={text}>
+        <Link to="/" className="z-btn z-btn--block">
+          <Icon name="frame" size={21} /> Split my own bill
         </Link>
-      </div>
+      </Still>
     </JoinShell>
   );
 }

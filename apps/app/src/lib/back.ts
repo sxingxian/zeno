@@ -9,7 +9,7 @@ import { useLocation, useNavigate } from 'react-router';
  */
 const KEY = 'zeno-trail';
 /** The steps of making a bill. Once it's done they make way for the saved bill. */
-const FLOW = ['/scan', '/check', '/split', '/share'];
+const FLOW = ['/scan', '/upload', '/check', '/split', '/share'];
 export const inFlow = (path: string) => FLOW.includes(path);
 
 let trail: string[] = (() => {

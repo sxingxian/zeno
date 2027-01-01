@@ -101,6 +101,19 @@ async function friendsOf(env: Env, rows: Row[], keyOf: (r: Row) => string) {
   });
 }
 
+/** Lines on your bills where the friend tapped "I've paid" on the link and you haven't confirmed it yet. */
+async function saidPaid(env: Env, user: string): Promise<Set<string>> {
+  const { data, error } = await serviceClient(env)
+    .from('bill_link_people')
+    .select('participant_id, bill_links!inner (owner_id)')
+    .eq('bill_links.owner_id', user)
+    .not('said_paid_at', 'is', null)
+    .not('participant_id', 'is', null)
+    .limit(OPEN_MAX);
+  if (error) throw new ApiError(500, 'database_error');
+  return new Set((data ?? []).map((r) => r.participant_id as string));
+}
+
 export function balanceRoutes() {
   const app = new Hono<AppEnv>();
   app.use('*', requireUser(), burst('API_BURST'));
@@ -117,7 +130,10 @@ export function balanceRoutes() {
       lines(c.env, user, true, SETTLED_MAX),
     ]);
     const keyOf = friendKeys([...open, ...settled]);
-    const friends = await friendsOf(c.env, open, keyOf);
+    const [friends, said] = await Promise.all([
+      friendsOf(c.env, open, keyOf),
+      saidPaid(c.env, user).catch(() => new Set<string>()),
+    ]);
     const busy = new Set(friends.map((f) => f.key));
     const square = new Map<string, Row[]>();
     for (const r of settled) {
@@ -126,7 +142,10 @@ export function balanceRoutes() {
     }
     return c.json({
       // The key holds an account id, so it stays here.
-      friends: friends.map(({ key: _key, ...f }) => f),
+      friends: friends.map(({ key: _key, ...f }) => ({
+        ...f,
+        lines: f.lines.map((l) => (l.youPaid && said.has(l.id) ? { ...l, saidPaid: true } : l)),
+      })),
       settled: [...square.values()].map((list) => {
         const face = list.find((r) => r.friend_user) ?? list[0]!;
         return {

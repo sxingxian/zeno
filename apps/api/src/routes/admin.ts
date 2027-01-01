@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { MAX_PHOTOS, ScanLimitSchema } from '@zeno/core';
+import { MAX_PHOTOS, MAX_UPLOAD_PICTURES, ScanLimitSchema } from '@zeno/core';
 import type { AppEnv, Env } from '../env';
 import { requireAdmin, requireUser } from '../lib/auth';
 import { promoCode, randomToken, sha256Hex } from '../lib/crypto';
@@ -390,9 +390,11 @@ export function adminRoutes() {
         'guest_ip_daily_scans',
         'legal_email_daily_cap',
         'scan_max_photos',
+        'upload_max_pictures',
       ])
       .parse(c.req.param('key'));
-    const max = key === 'scan_max_photos' ? MAX_PHOTOS : 36500;
+    const max =
+      key === 'scan_max_photos' ? MAX_PHOTOS : key === 'upload_max_pictures' ? MAX_UPLOAD_PICTURES : 36500;
     const body = await parseJson(c, z.object({ value: z.number().int().min(1).max(max), reason: Reason }));
     await audit(c.env, {
       actor_id: c.get('user').id,

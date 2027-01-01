@@ -77,6 +77,14 @@ const SETTINGS: {
     unit: 'photos',
   },
   {
+    fallback: 4,
+    max: 10,
+    key: 'upload_max_pictures',
+    label: 'Pictures in one upload',
+    help: 'Each separate bill is one scan and one AI reading. Keep this low: everyone shares the daily AI readings.',
+    unit: 'pictures',
+  },
+  {
     fallback: 50,
     key: 'legal_email_daily_cap',
     label: 'Terms and privacy notice emails per day',

@@ -3,6 +3,7 @@ import { personColourVar } from '@zeno/tokens';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import encodeQR from 'qr';
 import { Icon } from './Icon';
+import { Faces, tintOf } from './people';
 import { Avatar, Sheet } from './ui';
 import { extraLabel } from '../lib/extras';
 import { discountNoun } from './extras';
@@ -79,6 +80,7 @@ export function ClaimList({
   const totals = useMemo(() => linkTotals(view), [view]);
   const me = totals.shares.find((s) => s.person.id === personId);
   const colour = personColourVar(me?.person.colourIndex ?? 0);
+  const pale = tintOf(me?.person.colourIndex ?? 0);
   view.picks.filter((k) => k.person === personId).forEach((k) => mineCents.set(k.item, 0));
   {
     // Lines come in item order, one per item this person has.
@@ -108,17 +110,17 @@ export function ClaimList({
             ? rest.length === 0 && !mine.portion
               ? 'Just you'
               : allEqual
-                ? `Shared by ${rest.length + 1} · ${money} each`
-                : `${money}${spare ? ` · ${counted ? `${spareText.replace(/ of \d+$/, '')} left` : `${spareText} still open`}` : rest.length ? ` · with ${names.length > 2 ? `${names.length} others` : names.join(' and ')}` : ''}`
+                ? `Shared by ${rest.length + 1}, ${money} each`
+                : `${money}${spare ? `, ${counted ? `${spareText.replace(/ of \d+$/, '')} left` : `${spareText} still open`}` : rest.length ? `, with ${names.length > 2 ? `${names.length} others` : names.join(' and ')}` : ''}`
             : gone
               ? `All taken by ${names.length > 2 ? `${names.length} people` : names.join(' and ')}`
               : rest.length === 0
                 ? 'No one yet'
                 : rest.length > 1 && !rest.some((k) => k.portion)
-                  ? `Shared by ${rest.length} · tap to join`
+                  ? `Shared by ${rest.length}, tap to join`
                   : rest.some((k) => k.portion) && spare
-                    ? `${names.length > 2 ? `${names.length} people` : names.join(' and ')} had some · ${spareText.replace(/ of \d+$/, '')} left`
-                    : `${names.join(' and ')} · tap to share`;
+                    ? `${names.length > 2 ? `${names.length} people` : names.join(' and ')} had some, ${spareText.replace(/ of \d+$/, '')} left`
+                    : `${names.join(' and ')}, tap to share`;
           const chip = mine
             ? mine.portion
               ? cap(portionLabel(mine.portion, it.qty))
@@ -134,7 +136,7 @@ export function ClaimList({
             <li
               key={i}
               className={`claim-row${mine ? ' is-mine' : ''}${gone ? ' is-gone' : ''}`}
-              style={{ '--who': colour } as CSSProperties}
+              style={{ '--who': colour, '--who-pale': pale } as CSSProperties}
             >
               {counted ? (
                 <button
@@ -148,7 +150,7 @@ export function ClaimList({
                     <span className="claim-name">
                       {it.qty}× {it.name}
                     </span>
-                    <span className="claim-note">{it.printed ? `${it.printed} · ${note}` : note}</span>
+                    <span className="claim-note">{it.printed ? `${it.printed}, ${note}` : note}</span>
                   </span>
                 </button>
               ) : (
@@ -167,7 +169,7 @@ export function ClaimList({
                       {it.qty > 1 ? `${it.qty}× ` : ''}
                       {it.name}
                     </span>
-                    <span className="claim-note">{it.printed ? `${it.printed} · ${note}` : note}</span>
+                    <span className="claim-note">{it.printed ? `${it.printed}, ${note}` : note}</span>
                   </span>
                 </button>
               )}
@@ -203,6 +205,9 @@ export function ClaimList({
                   </button>
                 )
               )}
+              <Faces
+                people={view.people.filter((p) => view.picks.some((k) => k.item === i && k.person === p.id))}
+              />
               <span className="claim-price amt">{formatAmount(it.totalCents, cur)}</span>
             </li>
           );
@@ -421,7 +426,7 @@ export function ShareReceipt({ view, share }: { view: LinkView; share: LinkShare
         </ul>
       )}
       <p className="share-receipt-total">
-        <span>{treated ? 'To pay' : share.cents < 0 ? 'To get back' : 'Share'}</span>
+        <span>{treated ? 'To pay' : share.cents < 0 ? 'To get back' : share.person.isYou ? 'Your share' : 'Share'}</span>
         <span>{treated ? 'Nothing' : owedText(view, share)}</span>
       </p>
       {view.receipt.fx && share.fxCents != null && !treated && (
@@ -546,7 +551,7 @@ export function SaidPaidCard({
   onNo: () => void;
 }) {
   return (
-    <section className="z-card said-paid" aria-label={`${name} says it’s paid`}>
+    <section className="boxed said-paid" aria-label={`${name} says it’s paid`}>
       <div className="z-row">
         <Avatar name={name} colourIndex={colourIndex} size={38} />
         <span className="owe-text">

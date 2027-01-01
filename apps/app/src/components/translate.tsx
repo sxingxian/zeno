@@ -33,11 +33,11 @@ export function TranslateRow({
       ? `This receipt is in ${language.name}`
       : 'Is this receipt in another language?';
   return (
-    <section className="one-currency translate-row" aria-label="Item names">
+    <section className="tile on-top" aria-label="Item names">
       <Icon name="lang" size={22} />
-      <span>
+      <span className="tile-text">
         <strong>{title}</strong>
-        <span className="z-muted small">
+        <span>
           {done
             ? 'The original names are shown below them.'
             : plus
@@ -46,15 +46,15 @@ export function TranslateRow({
         </span>
       </span>
       {done ? (
-        <button type="button" className="z-btn z-btn--sm" onClick={() => onChange(asPrinted(receipt))}>
+        <button type="button" className="pill-btn" onClick={() => onChange(asPrinted(receipt))}>
           Undo
         </button>
       ) : plus ? (
-        <button type="button" className="z-btn z-btn--sm" onClick={() => setOpen(true)}>
+        <button type="button" className="pill-btn" onClick={() => setOpen(true)}>
           Translate
         </button>
       ) : (
-        <Link to="/settings/plan" className="z-btn z-btn--sm">
+        <Link to="/settings/plan" className="pill-btn">
           See Plus
         </Link>
       )}
@@ -135,8 +135,10 @@ function TranslateSheet({
           </button>
         ))}
       </div>
-      <div className="part-options">
-        <strong className="small">Preview</strong>
+      <div>
+        <p className="section-label" style={{ margin: '0 0 8px' }}>
+          Preview
+        </p>
         <ul className="plain-list how-it-looks">
           {SAMPLE[picked].map(([name, printed]) => (
             <li key={printed}>

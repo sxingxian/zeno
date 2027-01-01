@@ -734,33 +734,6 @@
   :root:not([data-theme='light']) .welcome-brand {
     color: #f3f1ec;
   }
-  :root:not([data-theme='light']) .welcome-title {
-    font-size: 40px;
-    color: #f7f2ea;
-  }
-  :root:not([data-theme='light']) .welcome-title em {
-    color: #e9c9c2;
-  }
-  :root:not([data-theme='light']) .welcome-sheet {
-    background: rgba(251, 249, 245, 0.08);
-    border: 1px solid rgba(251, 249, 245, 0.14);
-    box-shadow: none;
-    backdrop-filter: blur(6px);
-  }
-  :root:not([data-theme='light']) .welcome .z-btn:not(.z-btn--soft) {
-    background: #f3f1ec;
-    color: #1d1d21;
-    font-weight: 600;
-  }
-  :root:not([data-theme='light']) .welcome .z-btn--soft {
-    background: rgba(251, 249, 245, 0.14);
-    color: #f3f1ec;
-  }
-  :root:not([data-theme='light']) .welcome-sub,
-  :root:not([data-theme='light']) .welcome-legal,
-  :root:not([data-theme='light']) .welcome .divider {
-    color: #c9c5d8;
-  }
   :root:not([data-theme='light']) .welcome .divider::before,
   :root:not([data-theme='light']) .welcome .divider::after {
     background: rgba(251, 249, 245, 0.2);
@@ -787,33 +760,6 @@
 }
 :root[data-theme='dark'] .welcome-brand {
   color: #f3f1ec;
-}
-:root[data-theme='dark'] .welcome-title {
-  font-size: 40px;
-  color: #f7f2ea;
-}
-:root[data-theme='dark'] .welcome-title em {
-  color: #e9c9c2;
-}
-:root[data-theme='dark'] .welcome-sheet {
-  background: rgba(251, 249, 245, 0.08);
-  border: 1px solid rgba(251, 249, 245, 0.14);
-  box-shadow: none;
-  backdrop-filter: blur(6px);
-}
-:root[data-theme='dark'] .welcome .z-btn:not(.z-btn--soft) {
-  background: #f3f1ec;
-  color: #1d1d21;
-  font-weight: 600;
-}
-:root[data-theme='dark'] .welcome .z-btn--soft {
-  background: rgba(251, 249, 245, 0.14);
-  color: #f3f1ec;
-}
-:root[data-theme='dark'] .welcome-sub,
-:root[data-theme='dark'] .welcome-legal,
-:root[data-theme='dark'] .welcome .divider {
-  color: #c9c5d8;
 }
 :root[data-theme='dark'] .welcome .divider::before,
 :root[data-theme='dark'] .welcome .divider::after {

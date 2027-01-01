@@ -32,6 +32,7 @@ import { ChooseUsername } from './routes/ChooseUsername';
 import { Send } from './routes/Send';
 import { Split } from './routes/Split';
 import { Tap } from './routes/Tap';
+import { Upload } from './routes/Upload';
 import { Welcome } from './routes/Welcome';
 
 const desk = () => import('./desktop/Desktop');
@@ -74,6 +75,7 @@ function flowRoutes() {
   return (
     <>
       <Route path="/scan" element={<Scan />} />
+      <Route path="/upload" element={<Upload />} />
       <Route path="/check" element={<Check />} />
       <Route path="/split" element={<Split />} />
       <Route path="/share" element={<Share />} />

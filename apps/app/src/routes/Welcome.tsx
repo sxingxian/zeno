@@ -63,7 +63,7 @@ export function Welcome() {
   return (
     <div className="welcome">
       <div className="welcome-scene welcome-scene--day" aria-hidden="true">
-        <OnsenScene />
+        <OnsenScene view="60 130 560 440" />
       </div>
       <div className="welcome-scene welcome-scene--night" aria-hidden="true">
         <MidnightScene />

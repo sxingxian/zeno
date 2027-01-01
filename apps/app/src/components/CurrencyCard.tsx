@@ -77,6 +77,7 @@ function CurrencyPicker({
       >
         <strong>{c.code}</strong>
         <span>{c.name}</span>
+        {c.code === value && <Icon name="check" size={19} stroke={2.4} />}
       </button>
     </li>
   );
@@ -85,29 +86,30 @@ function CurrencyPicker({
       <button
         id={id}
         type="button"
-        className="z-input cur-trigger"
+        className="pill-btn"
         aria-haspopup="dialog"
         aria-label={`${label}: ${value}, ${currencyName(value)}. Change`}
         onClick={() => setOpen(true)}
       >
-        <strong>{value}</strong>
-        <span>{currencyName(value)}</span>
+        {value}
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} title={label}>
         <div className="z-stack">
-          <input
-            className="z-input"
-            type="search"
-            placeholder="Search, e.g. yen or EUR"
-            aria-label="Search currencies"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
+          <label className="find">
+            <Icon name="search" size={19} />
+            <input
+              type="search"
+              placeholder="Yen, ringgit or USD"
+              aria-label="Search currencies"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </label>
           {top.length > 0 && (
             <>
-              <p className="z-eyebrow">Suggested</p>
+              <p className="section-label">Suggested</p>
               <ul className="plain-list cur-list">{top.map(row)}</ul>
-              <p className="z-eyebrow">All currencies</p>
+              <p className="section-label">All currencies</p>
             </>
           )}
           <ul className="plain-list cur-list">{rest.map(row)}</ul>
@@ -126,12 +128,16 @@ function CurrencyPicker({
 export function CurrencyCard({
   draft,
   update,
-  onHide,
+  open,
+  onOpen,
+  onClose,
 }: {
   draft: Draft;
   update: (fn: (d: Draft) => Draft) => void;
-  /** Plus, when the card is shown by choice: put it away again. */
-  onHide?: () => void;
+  /** The pop-up where the currencies are chosen. */
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
 }) {
   const home = useHomeCurrency();
   const { me } = useSession();
@@ -242,26 +248,35 @@ export function CurrencyCard({
         : `Reference rate${active?.date ? `, ${formatDate(active.date, { day: 'numeric', month: 'short' })}` : ''}`;
 
   return (
-    <section className="z-card z-stack currency-card" aria-labelledby={`${uid}-h`}>
-      <div className="z-between">
-        <h2 id={`${uid}-h`} className="card-title">
-          Currency
-        </h2>
-        {converting && converted != null ? (
-          <span className="cur-total amt">
-            {formatMoney(r.totalCents, from)} → <strong>{formatMoney(converted, to)}</strong>
+    <>
+      <div className="tile on-top">
+        <Icon name="card" size={22} />
+        <span className="tile-text">
+          <strong>
+            {converting && converted != null
+              ? `${formatMoney(r.totalCents, from)} is ${formatMoney(converted, to)}`
+              : `Paid in ${currencyName(from)}`}
+          </strong>
+          <span>
+            {converting
+              ? status === 'loading'
+                ? 'Getting the rate…'
+                : active
+                  ? sourceText
+                  : 'This needs a rate'
+              : `Everyone settles in ${from}`}
           </span>
-        ) : (
-          onHide && (
-            <button type="button" className="z-link small cur-hide" onClick={onHide}>
-              Hide
-            </button>
-          )
-        )}
+        </span>
+        <button type="button" className="pill-btn" onClick={onOpen}>
+          Change
+        </button>
       </div>
-      <div className="cur-pair">
-        <div className="z-field">
-          <label htmlFor={`${uid}-from`}>Paid in</label>
+      <Sheet open={open} onClose={onClose} title="Which currency?">
+        <div className="cur-row">
+          <span className="tile-text">
+            <strong>Paid in</strong>
+            <span>{currencyName(from)}</span>
+          </span>
           <CurrencyPicker
             id={`${uid}-from`}
             label="Paid in"
@@ -270,47 +285,43 @@ export function CurrencyCard({
             onChange={setPaidIn}
           />
         </div>
-        <span className="cur-arrow" aria-hidden="true">
-          →
-        </span>
-        <div className="z-field">
+        <div className="cur-row">
+          <span className="tile-text">
+            <strong>Split in</strong>
+            <span>{canConvert ? currencyName(to) : 'Another currency is part of Plus'}</span>
+          </span>
           {canConvert ? (
-            <>
-              <label htmlFor={`${uid}-to`}>Split in</label>
-              <CurrencyPicker
-                id={`${uid}-to`}
-                label="Split in"
-                value={to}
-                suggested={[home, from]}
-                onChange={setSplitIn}
-              />
-            </>
+            <CurrencyPicker
+              id={`${uid}-to`}
+              label="Split in"
+              value={to}
+              suggested={[home, from]}
+              onChange={setSplitIn}
+            />
           ) : (
-            <>
-              <span className="cur-label">
-                Split in <span className="plus-chip">Plus</span>
-              </span>
-              {/* Not a link: the Zeno Plus link in the note below is the way in. */}
-              <span className="cur-locked" aria-label={`Split in ${home}: part of Zeno Plus`}>
-                <Icon name="key" size={16} />
-                {home === from ? 'Other' : home}
-              </span>
-            </>
+            <Link to="/settings/plan" className="pill-btn">
+              See Plus
+            </Link>
           )}
         </div>
-      </div>
-
-      {!canConvert ? (
-        <p className="z-muted small">
-          Everyone settles in {from}. Pick the currency the receipt is in under <em>Paid in</em>. Converting
-          each share into another currency at the day’s rate is part of{' '}
-          <Link to="/settings/plan">Zeno Plus</Link>.
-        </p>
-      ) : !converting ? (
-        <p className="z-muted small">
-          Everyone settles in {from}. Pick another currency under <em>Split in</em> to convert each share.
-        </p>
-      ) : editing ? (
+        {converting && active && !editing && (
+          <div className="cur-sum">
+            <span>{formatMoney(r.totalCents, from)}</span>
+            <strong>{converted != null ? formatMoney(converted, to) : ''}</strong>
+            <span className="cur-src">
+              {formatRate(from, to, active.rate)}. {sourceText}
+              {active.source === 'market' && (
+                <>
+                  {' by '}
+                  <a href="https://www.exchangerate-api.com" rel="noopener noreferrer" target="_blank">
+                    ExchangeRate-API
+                  </a>
+                </>
+              )}
+            </span>
+          </div>
+        )}
+      {!converting ? null : editing ? (
         <form
           className="cur-rate-edit"
           onSubmit={(e) => {
@@ -337,10 +348,10 @@ export function CurrencyCard({
             <span>{to}</span>
           </label>
           <div className="z-row">
-            <button className="z-btn z-btn--sm" disabled={!validRate(Number(rateText.replace(/,/g, '')))}>
+            <button className="pill-btn is-on" disabled={!validRate(Number(rateText.replace(/,/g, '')))}>
               Use this rate
             </button>
-            <button type="button" className="z-btn z-btn--sm z-btn--quiet" onClick={resetToReference}>
+            <button type="button" className="pill-btn" onClick={resetToReference}>
               {status === 'failed' ? 'Try again' : 'Use the reference rate'}
             </button>
           </div>
@@ -354,37 +365,25 @@ export function CurrencyCard({
             </p>
           ) : (
             <>
-              <p>
-                <strong className="amt">{formatRate(from, to, active.rate)}</strong>
-                <span className="z-muted small"> · {sourceText}</span>
-              </p>
+              <p className="strong">Don’t agree with the rate?</p>
               <button
                 type="button"
-                className="z-link small"
+                className="pill-btn"
                 onClick={() => {
                   setRateText(String(Number(active.rate.toPrecision(6))));
                   setEditing(true);
                 }}
               >
-                Edit rate
+                Use your own rate
               </button>
             </>
           )}
-          {active && active.source !== 'manual' && (
-            <p className="z-muted tiny">
-              Banks and cards add their own margin. Edit the rate to match what was actually charged.
-              {active.source === 'market' && (
-                <>
-                  {' '}
-                  <a href="https://www.exchangerate-api.com" rel="noopener noreferrer" target="_blank">
-                    Rates by ExchangeRate-API
-                  </a>
-                </>
-              )}
-            </p>
-          )}
         </div>
       )}
-    </section>
+        <button type="button" className="z-btn z-btn--block" onClick={onClose}>
+          Done
+        </button>
+      </Sheet>
+    </>
   );
 }

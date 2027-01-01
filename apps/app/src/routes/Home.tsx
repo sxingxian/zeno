@@ -24,6 +24,8 @@ import {
 import { useBook, type Book } from '../lib/book';
 import { unfinished, useDraft } from '../lib/draft';
 import { monthKey, todaySg } from '../lib/format';
+import { useWaiting } from '../lib/inbox';
+import { useJobs } from '../lib/reader';
 import { loadQuota, useManualEntry } from '../lib/quota';
 import { useSession } from '../lib/session';
 import { addMonth, loadSpending, monthName, sumOf, currenciesIn } from '../lib/spending';
@@ -36,6 +38,8 @@ export function Home() {
   const { draft } = useDraft();
   const book = useBook();
   const quota = useQuota();
+  const { list: waiting } = useWaiting();
+  const jobs = useJobs();
   if (ready && !session) return <Navigate to="/" replace />;
 
   const empty =
@@ -43,7 +47,8 @@ export function Home() {
     !book.error &&
     !book.owedError &&
     book.rows.length + book.links.length + (book.balances?.friends.length ?? 0) === 0 &&
-    !unfinished(draft);
+    !unfinished(draft) &&
+    waiting.length + jobs.length === 0;
   const head = (
     <header className="page-header z-between">
       <span className="z-logo">
@@ -243,7 +248,9 @@ function NeedsYou({ book }: { book: Book }) {
     friend.lines.filter((l) => l.saidPaid && l.youPaid && l.canMark).map((line): Said => ({ friend, line })),
   );
   const left = unfinished(draft) ? draft : null;
-  if (paid.length + book.asked.length + book.links.length === 0 && !left) return null;
+  const { list: waiting, open } = useWaiting();
+  const toRead = useJobs().filter((j) => j.state === 'waiting' || j.state === 'reading').length;
+  if (paid.length + book.asked.length + book.links.length + waiting.length + toRead === 0 && !left) return null;
   const count = left?.receipt.items.length ?? 0;
   return (
     <section aria-labelledby="needs-you">
@@ -269,6 +276,44 @@ function NeedsYou({ book }: { book: Book }) {
           </Link>
         </div>
       )}
+      {toRead > 0 && (
+        <div className="need">
+          <span className="need-icon" aria-hidden="true">
+            <Icon name="gallery" size={20} />
+          </span>
+          <Link to="/upload" className="need-text">
+            <strong>Reading {toRead === 1 ? 'your picture' : `${toRead} pictures`}</strong>
+            <span>They’ll wait for you here</span>
+          </Link>
+          <Link to="/upload" className="pill-btn">
+            View
+          </Link>
+        </div>
+      )}
+      {waiting.map((w) => (
+        <div key={w.id} className="need">
+          <span className="need-icon" aria-hidden="true">
+            <Icon name="receipt" size={21} />
+          </span>
+          <span className="need-text">
+            <strong>{w.draft.receipt.merchant?.trim() || 'A bill'} is ready to check</strong>
+            <span>
+              {formatMoney(w.draft.receipt.totalCents, w.draft.receipt.currency)}, {w.draft.receipt.items.length}{' '}
+              {w.draft.receipt.items.length === 1 ? 'item' : 'items'}
+            </span>
+          </span>
+          <button
+            type="button"
+            className="pill-btn"
+            onClick={async () => {
+              await open(w);
+              navigate('/check');
+            }}
+          >
+            Check
+          </button>
+        </div>
+      ))}
       {paid.map((s) => (
         <div key={s.line.id} className="need">
           <Avatar name={s.friend.name} colourIndex={s.friend.colourIndex} size={42} src={s.friend.avatarUrl} />
@@ -297,7 +342,7 @@ function NeedsYou({ book }: { book: Book }) {
                 ? 'No one has joined yet'
                 : l.done === l.friends
                   ? 'Everyone has picked'
-                  : `${l.done} of ${l.friends} ${l.friends === 1 ? 'friend has' : 'friends have'} picked`}
+                  : `${l.done} of ${l.friends} ${l.friends === 1 ? 'friend' : 'friends'} ${l.done === 1 ? 'has' : 'have'} picked`}
             </strong>
             <span>
               {formatMoney(Number(l.totalCents), l.currency)}, {l.merchant ?? 'Receipt'}

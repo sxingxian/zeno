@@ -94,3 +94,14 @@ export async function stackPhotos(blobs: Blob[]): Promise<Blob> {
   canvas.height = 0;
   return out ?? blobs[0]!;
 }
+
+/** Parts chosen on the upload page, for the scanner to carry on with. In memory only. */
+let handed: LongReceipt | null = null;
+export function handOverLong(l: LongReceipt) {
+  handed = l;
+}
+export function takeHandedLong(): LongReceipt | null {
+  const l = handed;
+  handed = null;
+  return l;
+}
