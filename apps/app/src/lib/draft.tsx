@@ -43,6 +43,14 @@ export interface Draft {
    */
   portions?: (Record<number, Portion> | null)[];
   mode: 'items' | 'even';
+  /**
+   * Split equally, but not between everyone: these people are left out. The
+   * bill itself is then "by item", with every dish shared by the others, which
+   * comes to the same for each of them to the cent.
+   */
+  evenOut?: number[];
+  /** Who had what before it was split equally, to go back to. */
+  before?: Pick<Draft, 'allocations' | 'portions'> | null;
   /** Someone's treat. Whose discount it was is kept with the discount itself. */
   treat?: Treat | null;
   /**
@@ -186,6 +194,30 @@ export function setItemPeople(
   const kept = Object.entries(parts).filter(([p]) => who.includes(Number(p)));
   portions[item] = kept.length ? Object.fromEntries(kept) : null;
   return { ...d, allocations, portions };
+}
+
+export const isEqual = (d: Pick<Draft, 'mode' | 'evenOut'>) => d.mode === 'even' || !!d.evenOut?.length;
+
+/** Split equally, leaving these people out (nobody, usually). */
+export function splitEqually(d: Draft, out: readonly number[] = []): Draft {
+  const before = isEqual(d) ? d.before : { allocations: d.allocations, portions: d.portions };
+  const left = out.filter((i) => i < d.people.length);
+  const sharing = d.people.map((_, i) => i).filter((i) => !left.includes(i));
+  if (left.length === 0 || sharing.length === 0)
+    return { ...d, before, mode: 'even', evenOut: undefined, ...(before ?? {}) };
+  return {
+    ...d,
+    before,
+    mode: 'items',
+    evenOut: [...left],
+    allocations: d.receipt.items.map(() => [...sharing]),
+    portions: d.receipt.items.map(() => null),
+  };
+}
+
+/** Back to who had what, as it was. */
+export function splitByItem(d: Draft): Draft {
+  return { ...d, mode: 'items', evenOut: undefined, before: null, ...(d.evenOut?.length ? d.before : {}) };
 }
 
 /** Request body for POST/PUT /v1/bills. */
