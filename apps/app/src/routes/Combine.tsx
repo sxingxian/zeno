@@ -720,7 +720,7 @@ function ResultCard({
       </section>
       {note && (
         <p className="fine-print">
-          <Icon name="divide" size={20} />
+          <Icon name="merge" size={20} />
           <span>{note}</span>
         </p>
       )}
