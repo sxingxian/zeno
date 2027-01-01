@@ -120,7 +120,7 @@ export const RECEIPT_JSON_SCHEMA = {
             description:
               'item name with the lines under it that say how it is made, in any language (e.g. "Teh Less Sugar Cold", "奶茶 少糖"); these never make it a discount',
           },
-          qty: { type: 'integer' },
+          qty: { type: 'number', description: 'as printed; a weight stays a decimal, e.g. 0.65' },
           total: { type: 'string', description: 'line total as printed, e.g. "13.50"' },
           unitPrice: { type: ['string', 'null'] },
           promo: {
@@ -130,6 +130,10 @@ export const RECEIPT_JSON_SCHEMA = {
         },
         required: ['name', 'qty', 'total'],
       },
+    },
+    printedCount: {
+      type: ['string', 'null'],
+      description: 'count or total quantity printed under the items, as printed, e.g. "9.650" or "10"',
     },
     subtotal: { type: ['string', 'null'] },
     included: {

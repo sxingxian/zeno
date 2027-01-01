@@ -42,6 +42,11 @@ export interface Draft {
   editing?: { returnTo: string; entry: 'check' | 'share' } | null;
   /** Opened for typing in because the scan allowance is used up (shown as a note on Check). */
   outOfScans?: { resetsOn: string | null; guest: boolean } | null;
+  /**
+   * Scanned: the count printed under the items ("项:(9.650)") didn't match the items read, even after
+   * reading again. Shown on Check while the items are as read (`items` is itemsKey of them).
+   */
+  countOff?: { printed: number; read: number; items: string } | null;
   /** Set once the person picked "Split in" themselves (so it isn't auto-filled again). */
   fxChosen?: boolean;
   /** Server id once saved (signed-in) or local id (guest). */
@@ -85,7 +90,12 @@ export function emptyReceipt(now = new Date()): ParsedReceipt {
   };
 }
 
+/** The items as a key, to tell whether they've changed since they were read. */
+export const itemsKey = (items: ParsedReceipt['items']) =>
+  items.map((i) => `${i.name}|${i.qty}|${i.totalCents}`).join('\n');
+
 export function newDraft(receipt: ParsedReceipt, check?: ArithmeticResult, ownerName = 'You'): Draft {
+  const count = check?.issues.find((i) => i.code === 'count_vs_items');
   const issues = (check?.issues ?? []).filter((i) => i.itemIndex != null);
   const flagged = issues.map((i) => i.itemIndex!);
   const flagNotes: Record<number, string> = {};
@@ -112,6 +122,15 @@ export function newDraft(receipt: ParsedReceipt, check?: ArithmeticResult, owner
     payerIndex: 0,
     category: null,
     dirty: true,
+    ...(count
+      ? {
+          countOff: {
+            printed: count.expectedCents / 100,
+            read: count.actualCents / 100,
+            items: itemsKey(receipt.items),
+          },
+        }
+      : {}),
   };
 }
 

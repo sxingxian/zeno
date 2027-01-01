@@ -30,7 +30,7 @@ import { PhotoViewer } from '../components/PhotoViewer';
 import { loadReceiptPhoto } from '../lib/receipt-photo';
 import { EarnScansSheet, useRewardOffer } from '../components/EarnScans';
 import { useInDesk } from '../components/desk';
-import { useDraft } from '../lib/draft';
+import { itemsKey, useDraft } from '../lib/draft';
 import { useSession } from '../lib/session';
 import { CATEGORIES, formatDate } from '../lib/format';
 import { categoryLabel, categoryStyle } from '../lib/categories';
@@ -168,6 +168,9 @@ export function Check() {
   const expectedPrinted = check.issues.find(
     (i) => i.code === 'items_vs_total' || i.code === 'subtotal_vs_total',
   );
+  // The count printed under the items didn't match the read: said until the items are changed.
+  const countOff = draft.countOff && draft.countOff.items === itemsKey(r.items) ? draft.countOff : null;
+  const countText = (v: number) => String(Math.round(v * 1000) / 1000);
 
   // Every change re-works the percentages and the total to split.
   const setReceipt = (fn: (r: ParsedReceipt) => ParsedReceipt) =>
@@ -479,6 +482,23 @@ export function Check() {
               ) : null,
             )}
           </dl>
+          {countOff && (
+            <div className="z-note z-note--warn mismatch" role="status">
+              <p>
+                The receipt counts <strong>{countText(countOff.printed)}</strong> under the items, but these
+                come to <strong>{countText(countOff.read)}</strong>. An amount may be on the wrong item: check
+                them against the photo.
+              </p>
+              {!editingBill && !draft.outOfScans && !desk && (
+                <p className="small">
+                  Read twice and still off? Retake with just the receipt in the frame.{' '}
+                  <button type="button" className="z-link" onClick={() => navigate('/scan')}>
+                    Retake
+                  </button>
+                </p>
+              )}
+            </div>
+          )}
           {printed == null ? null : !check.ok && expectedPrinted ? (
             <div className="z-note z-note--warn mismatch">
               <p>
