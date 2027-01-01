@@ -3,7 +3,7 @@ import { feeKind } from './fees';
 import type { ParsedReceipt } from './receipt';
 
 export type ArithmeticIssueCode =
-  'items_vs_subtotal' | 'subtotal_vs_total' | 'items_vs_total' | 'line_vs_unit';
+  'items_vs_subtotal' | 'subtotal_vs_total' | 'items_vs_total' | 'line_vs_unit' | 'count_vs_items';
 
 export interface ArithmeticIssue {
   code: ArithmeticIssueCode;
@@ -88,4 +88,24 @@ export function checkArithmetic(r: ParsedReceipt): ArithmeticResult {
   }
 
   return { ok: issues.length === 0, issues, itemsTotalCents: itemsTotal, adjustmentsTotalCents: adjTotal };
+}
+
+/**
+ * The item count printed under the items ("项:(9.650)", "Items: 10") against the items read. It catches
+ * a row left out, or an amount moved to another name, even when the sums still fit (the amounts are
+ * all there, in the wrong places). Shops print either the number of lines or the quantities added up
+ * (a weight of 0.65 counts as 0.65); either matching is fine. Null when it matches or isn't printed.
+ */
+export function checkCount(
+  count: { printed: number; read: number; lines: number } | null | undefined,
+): ArithmeticIssue | null {
+  if (!count) return null;
+  if (Math.abs(count.printed - count.read) < 0.0015 || count.printed === count.lines) return null;
+  const n = (v: number) => (Number.isInteger(v) ? String(v) : String(Math.round(v * 1000) / 1000));
+  return {
+    code: 'count_vs_items',
+    expectedCents: Math.round(count.printed * 100),
+    actualCents: Math.round(count.read * 100),
+    message: `The receipt counts ${n(count.printed)} under the items, but the items read come to ${n(count.read)} (${count.lines} lines): a row may be missing, a weight read as 1, or an amount with the wrong name.`,
+  };
 }

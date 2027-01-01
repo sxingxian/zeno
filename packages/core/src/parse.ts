@@ -29,9 +29,30 @@ export interface ModelReceipt {
   total?: string | number | null;
   /** Charges the receipt says are already in the prices, e.g. ["tax", "service"]. */
   included?: string[] | null;
+  /**
+   * The count or total quantity printed under the items ("项:(9.650)", "Items: 10", "Qty 9.65"), as
+   * printed: a check on the items read (a row left out or moved shows up here even when the sums fit).
+   */
+  printedCount?: string | number | null;
 }
 
-export type ParseOutcome = { ok: true; receipt: ParsedReceipt } | { ok: false; error: string };
+export type ParseOutcome =
+  | {
+      ok: true;
+      receipt: ParsedReceipt;
+      /**
+       * The printed item count against the items read, when the receipt prints one: `read` adds the
+       * quantities as read (a weight like 0.65 as it is), `lines` counts the items. For checkCount.
+       */
+      count?: ItemCount | null;
+    }
+  | { ok: false; error: string };
+
+export interface ItemCount {
+  printed: number;
+  read: number;
+  lines: number;
+}
 
 const KINDS = new Set(['discount', 'service', 'tax', 'rounding', 'other']);
 
@@ -53,6 +74,8 @@ export function isTaxLabel(label: string): boolean {
 type Line = {
   name: string;
   qty: number;
+  /** The quantity as read, before rounding to a whole count (a weight: 0.65). */
+  readQty?: number;
   totalCents: number | null;
   unitPriceCents: number | null;
   /** Promo already taken out of totalCents. */
@@ -791,11 +814,14 @@ export function parseModelReceipt(raw: unknown, opts: ParseOptions = {}): ParseO
   const items = (Array.isArray(m.items) ? m.items : [])
     .map((it): Line & { promo: number } => {
       const totalCents = it?.total != null ? toCents(it.total, cur) : null;
-      const qtyNum = Math.round(Number(it?.qty ?? 1));
+      const readQty = Number(String(it?.qty ?? 1).replace(',', '.'));
+      const qtyNum = Math.round(readQty);
       const promo = it?.promo != null && it.promo !== '' ? toCents(it.promo, cur) : null;
+      const qty = Number.isFinite(qtyNum) && qtyNum >= 1 ? Math.min(qtyNum, 999) : 1;
       return {
         name: String(it?.name ?? '').trim(),
-        qty: Number.isFinite(qtyNum) && qtyNum >= 1 ? Math.min(qtyNum, 999) : 1,
+        qty,
+        ...(Number.isFinite(readQty) && readQty > 0 && readQty !== qty ? { readQty } : {}),
         totalCents,
         unitPriceCents: it?.unitPrice != null ? toCents(it.unitPrice, cur) : null,
         promo: promo == null ? 0 : Math.abs(promo),
@@ -868,7 +894,7 @@ export function parseModelReceipt(raw: unknown, opts: ParseOptions = {}): ParseO
     ),
     time: normaliseTime(m.time ?? null),
     currency: cur,
-    items: fixed.items.map(({ discountCents, ...it }) => {
+    items: fixed.items.map(({ discountCents, readQty: _r, ...it }) => {
       delete (it as { promo?: number }).promo;
       return discountCents ? { ...it, discountCents } : it;
     }),
@@ -880,5 +906,24 @@ export function parseModelReceipt(raw: unknown, opts: ParseOptions = {}): ParseO
   };
   const parsed = ParsedReceiptSchema.safeParse(candidate);
   if (!parsed.success) return { ok: false, error: 'schema_mismatch' };
-  return { ok: true, receipt: parsed.data };
+  // The count printed under the items, against what was read: weights as read, whole counts otherwise.
+  const printed = printedCountOf(m.printedCount);
+  const count =
+    printed == null
+      ? null
+      : {
+          printed,
+          read: Math.round(fixed.items.reduce((n, it) => n + (it.readQty ?? it.qty), 0) * 1000) / 1000,
+          lines: fixed.items.length,
+        };
+  return { ok: true, receipt: parsed.data, count };
+}
+
+/** "9.650", "(9.650)", "10", "Items: 10" → the number; null when there isn't a plain one. */
+function printedCountOf(v: unknown): number | null {
+  if (v == null || v === '') return null;
+  const m = /\d+(?:[.,]\d{1,3})?/.exec(String(v));
+  if (!m) return null;
+  const n = Number(m[0].replace(',', '.'));
+  return Number.isFinite(n) && n > 0 && n < 10_000 ? n : null;
 }

@@ -1,10 +1,13 @@
 import {
   checkArithmetic,
+  checkCount,
   formatMoney,
   parseModelReceipt,
   readPart,
   RECEIPT_JSON_SCHEMA,
   type ArithmeticResult,
+  type ItemCount,
+  type ParseOutcome,
   type ParsedReceipt,
   type ReceiptPart,
 } from '@zeno/core';
@@ -19,7 +22,16 @@ import type { Env } from '../env';
  */
 
 export type OcrOutcome =
-  | { ok: true; receipt: ParsedReceipt; check: ArithmeticResult; model: string; latencyMs: number }
+  | {
+      ok: true;
+      receipt: ParsedReceipt;
+      /** The sums, and the printed item count against the items read (readIssues). */
+      check: ArithmeticResult;
+      /** The count printed under the items and what was read, when printed (for the Check screen). */
+      count?: ItemCount | null;
+      model: string;
+      latencyMs: number;
+    }
   /** Part of a long receipt: lines with prices, and no total in the photo (or one of several photos). */
   | { ok: 'part'; part: ReceiptPart; model: string; latencyMs: number }
   | {
@@ -114,8 +126,13 @@ const RULES = `Rules:
   (the first row of numbers can even be level with the "品名" or "Description" heading). Pair them by order: the
   first row of numbers with the first name, the second with the second. There are exactly as many items as names
   printed: never repeat a name or leave one out to make the rows fit.
-- A quantity can be a weight or a decimal ("0.65" kg of coriander at 1.00): the line total is the amount column,
-  never the price column. A total quantity printed under the items ("项:(9.650)", "Qty 9.65") must match.
+- A quantity can be a weight or a decimal ("0.65" kg of coriander at 1.00): give the quantity as printed (0.65,
+  never 1), and the line total from the amount column, never the price column. Copy the count or total quantity
+  printed under the items ("项:(9.650)", "Items: 10", "Qty 9.65") into "q": it must match the items listed (their
+  quantities added up, or how many there are), so a row you skipped or moved shows up there.
+- The photo can be tilted or taken at an angle, and the paper curled: follow each printed row across the slope
+  to its numbers at the right, and keep the rows in the order printed. Every row of numbers is one item: never
+  skip a row that repeats the one above (three rows of 0.40 are three items), and never make up a row.
 - An item's promo is listed once, with the item: never repeat it in the adjustments. "Total Savings", "You saved",
   "共节省" only add up promos already listed, and payment lines (card, cash, NETS, PayNow, "Non-DBS/POSB Credit",
   信用卡, change) say how the bill was paid: leave both out.
@@ -154,12 +171,12 @@ const RULES = `Rules:
 const SYSTEM = `You read photos of shop and restaurant receipts and return their contents as compact JSON.
 ${RULES}
 Answer with ONE line of minified JSON (no spaces, no line breaks) and nothing else, in this shape:
-{"m":merchant,"d":"date as printed","t":"HH:MM","k":"SG","c":"SGD","i":[[name,qty,"total","promo"]],"s":"subtotal","a":[[kind,label,"amount",percent]],"x":[included],"T":"total"}
+{"m":merchant,"d":"date as printed","t":"HH:MM","k":"SG","c":"SGD","i":[[name,qty,"total","promo"]],"s":"subtotal","a":[[kind,label,"amount",percent]],"x":[included],"T":"total","q":"count or total quantity printed under the items, as printed, or null"}
 "promo" is the amount off printed under that item, or null when there is none.
 "x" lists what the prices already include ("tax", "service"), or is [] when the receipt doesn't say.
-Example: {"m":"Kopi Corner","d":"21/10/2026","t":"13:05","k":"SG","c":"SGD","i":[["Kopi C Siu Dai",2,"3.40",null],["Kaya toast",1,"2.80",null]],"s":"6.20","a":[["discount","Member 5%","-0.31",5],["service","SVC CHG 10%","0.59",10],["tax","GST 9%","0.58",9]],"x":[],"T":"7.06"}
-Example with prices that include GST: {"m":"Toast Box","d":"22-10-26","t":"08:10","k":"SG","c":"SGD","i":[["Kopi",1,"1.90",null]],"s":null,"a":[["tax","GST 9% incl.","0.16",9]],"x":["tax"],"T":"1.90"}
-Example with item promos: {"m":"7-Eleven","d":"26 Oct 2026","t":"10:55","k":"SG","c":"SGD","i":[["Iced coffee can",1,"2.60","1.60"],["Sour candy",1,"1.30","0.30"]],"s":null,"a":[["tax","GST AMT","0.16",null]],"x":["tax"],"T":"2.00"}`;
+Example: {"m":"Kopi Corner","d":"21/10/2026","t":"13:05","k":"SG","c":"SGD","i":[["Kopi C Siu Dai",2,"3.40",null],["Kaya toast",1,"2.80",null]],"s":"6.20","a":[["discount","Member 5%","-0.31",5],["service","SVC CHG 10%","0.59",10],["tax","GST 9%","0.58",9]],"x":[],"T":"7.06","q":null}
+Example with prices that include GST: {"m":"Toast Box","d":"22-10-26","t":"08:10","k":"SG","c":"SGD","i":[["Kopi",1,"1.90",null]],"s":null,"a":[["tax","GST 9% incl.","0.16",9]],"x":["tax"],"T":"1.90","q":"1"}
+Example with item promos: {"m":"7-Eleven","d":"26 Oct 2026","t":"10:55","k":"SG","c":"SGD","i":[["Iced coffee can",1,"2.60","1.60"],["Sour candy",1,"1.30","0.30"]],"s":null,"a":[["tax","GST AMT","0.16",null]],"x":["tax"],"T":"2.00","q":null}`;
 
 /**
  * Sent only when the app can take a long receipt in parts, so an ordinary scan
@@ -202,9 +219,20 @@ export function expandCompact(raw: unknown): unknown {
     total: o.T ?? null,
     included: Array.isArray(o.x) ? o.x : null,
     // Told to, the reader leaves out a total that isn't in the photo, but it can forget to add "z". No total and
-    // nothing else from the foot of a receipt (subtotal, charges, tax) says the same.
-    ...(o.z || (o.T === null && o.s == null && rows(o.a).length === 0) ? { cut: true } : {}),
+    // nothing else from the foot of a receipt (subtotal, charges, tax, item count) says the same.
+    ...(o.z || (o.T === null && o.s == null && o.q == null && rows(o.a).length === 0) ? { cut: true } : {}),
+    printedCount: typeof o.q === 'string' || typeof o.q === 'number' ? o.q : null,
   };
+}
+
+/**
+ * What's wrong with a read: sums that don't add up, and the item count printed under the items that
+ * doesn't match (an amount moved to another name keeps the sums right; the count still shows it).
+ */
+export function readIssues(p: Extract<ParseOutcome, { ok: true }>) {
+  const c = checkArithmetic(p.receipt);
+  const count = checkCount(p.count);
+  return count ? [...c.issues, count] : c.issues;
 }
 
 type AiResult = { response?: unknown; answer?: unknown } | string | null | undefined;
@@ -493,11 +521,11 @@ export class WorkersAiOcr implements OcrProvider {
   ): Promise<{ model: string; parsed: Extract<Parsed, { ok: true }> }> {
     const reads = [first];
     const score = (p: Extract<Parsed, { ok: true }>) => {
-      const c = checkArithmetic(p.receipt);
+      const issues = readIssues(p);
       return {
-        ok: c.ok,
-        issues: c.issues.length,
-        off: c.issues.reduce((n, i) => n + Math.abs(i.expectedCents - i.actualCents), 0),
+        ok: issues.length === 0,
+        issues: issues.length,
+        off: issues.reduce((n, i) => n + Math.abs(i.expectedCents - i.actualCents), 0),
       };
     };
     const left = () => deadline - Date.now();
@@ -513,13 +541,13 @@ export class WorkersAiOcr implements OcrProvider {
       // 1. The same model, shown its answer and what doesn't add up.
       if (left() >= this.timing.recheckMinMs && !isQueryModel(first.model)) {
         onPhase?.('recheck');
-        const c = checkArithmetic(first.parsed.receipt);
+        const issues = readIssues(first.parsed);
         const cur = first.parsed.receipt.currency;
         const feedback = [
-          'That reading does not add up:',
-          ...c.issues.slice(0, 4).map((i) => `- ${i.message}`),
+          'That reading does not match the receipt:',
+          ...issues.slice(0, 4).map((i) => `- ${i.message}`),
           `The receipt's total is ${formatMoney(first.parsed.receipt.totalCents, cur)}.`,
-          'Read every item again from the photo, one numbered line at a time: an amount printed on the barcode line under a name belongs to that item, and no amount moves to the next item.',
+          'Read every item again from the photo, one printed row at a time, following each row across even if the photo is tilted: an amount printed on the barcode line under a name belongs to that item, no amount moves to the next item, rows that repeat (0.40, 0.40, 0.40) are separate items, and a weight stays a decimal quantity.',
           'Item promos stay with their items; a "Total Saving" line only repeats them. Return the whole JSON again.',
         ].join('\n');
         const again = await this.read(
@@ -605,8 +633,9 @@ export class WorkersAiOcr implements OcrProvider {
         hooks.onPhase?.('second_pass');
         parsed = (await this.transcribeAndStructure(model, photo as ChatMessage, deadline)) ?? parsed;
       }
-      // A usable read that doesn't add up: read again before showing it.
-      if (parsed?.ok && !checkArithmetic(parsed.receipt).ok) {
+      // A usable read that doesn't add up, or whose items don't match the count printed under them:
+      // read again before showing it.
+      if (parsed?.ok && readIssues(parsed).length) {
         const best = await this.recheck(
           { model, parsed },
           messages as ChatMessage[],
@@ -619,10 +648,12 @@ export class WorkersAiOcr implements OcrProvider {
       }
       const latencyMs = Date.now() - started;
       if (parsed?.ok) {
+        const issues = readIssues(parsed);
         return {
           ok: true,
           receipt: parsed.receipt,
-          check: checkArithmetic(parsed.receipt),
+          check: { ...checkArithmetic(parsed.receipt), ok: issues.length === 0, issues },
+          count: parsed.count ?? null,
           model,
           latencyMs,
         };

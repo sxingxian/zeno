@@ -84,7 +84,7 @@ describe('a scan that does not add up is read again before anyone sees it', () =
     expect(out.check.ok).toBe(true);
     expect(out.receipt.items.reduce((a, i) => a + i.totalCents, 0)).toBe(3035);
     expect(out.receipt.inclusive).toEqual(['tax']);
-    expect(JSON.stringify(asked[1])).toContain('does not add up');
+    expect(JSON.stringify(asked[1])).toContain('does not match the receipt');
   });
 
   it('then the other model, when the first still gets it wrong', async () => {
@@ -113,5 +113,78 @@ describe('a scan that does not add up is read again before anyone sees it', () =
     const out = await new WorkersAiOcr(env, FAST).extract(JPEG, 'image/jpeg');
     expect(out.ok === true && out.check.ok).toBe(true);
     expect(calls).toEqual(['main']);
+  });
+});
+
+// The owner's tilted scan (1 Jan, 16:25): every amount read, one 0.40 moved to the end. It adds up to
+// 30.35 all the same; only the count printed under the items (项:(9.650)) gives it away.
+const leeHeQ = (rows: [string, number, string][]) =>
+  JSON.stringify({
+    ...JSON.parse(leeHe([])),
+    i: rows.map(([name, qty, total]) => [name, qty, total, null]),
+    x: ['tax'],
+    s: null,
+    q: '(9.650)',
+  });
+const HEAD: [string, number, string][] = [
+  ['上等酱青', 1, '4.20'],
+  ['小磨芝麻香油', 1, '3.50'],
+  ['金针菇', 1, '0.40'],
+  ['金针菇', 1, '0.40'],
+];
+const MOVED = leeHeQ([
+  ...HEAD,
+  ['金针菇', 1, '0.60'],
+  ['白玉菇', 1, '1.30'],
+  ['平菇', 1, '15.00'],
+  ['美国肥牛羊卷', 1, '3.90'],
+  ['水芹', 1, '0.65'],
+  ['泰国香菜', 1, '0.40'],
+]);
+const COUNTED = leeHeQ([
+  ...HEAD,
+  ['金针菇', 1, '0.40'],
+  ['白玉菇', 1, '0.60'],
+  ['平菇', 1, '1.30'],
+  ['美国肥牛羊卷', 1, '15.00'],
+  ['水饺', 1, '3.90'],
+  ['泰国香菜', 0.65, '0.65'],
+]);
+
+describe('a scan that adds up but not to the count printed under the items is read again', () => {
+  it('the same model, told the count, reads every row in its place', async () => {
+    let n = 0;
+    const { env, calls, asked } = envWith({ main: async () => ({ response: n++ === 0 ? MOVED : COUNTED }) });
+    const out = await new WorkersAiOcr(env, FAST).extract(JPEG, 'image/jpeg');
+    expect(out.ok).toBe(true);
+    if (out.ok !== true) return;
+    expect(calls).toEqual(['main', 'main']);
+    expect(out.check.ok).toBe(true);
+    expect(out.receipt.items.map((i) => [i.name, i.totalCents]).slice(4)).toEqual([
+      ['金针菇', 40],
+      ['白玉菇', 60],
+      ['平菇', 130],
+      ['美国肥牛羊卷', 1500],
+      ['水饺', 390],
+      ['泰国香菜', 65],
+    ]);
+    expect(out.count).toEqual({ printed: 9.65, read: 9.65, lines: 10 });
+    const second = JSON.stringify(asked[1]);
+    expect(second).toContain('counts 9.65 under the items');
+    expect(second).toContain('tilted');
+  });
+
+  it('when no read matches the count, the Check screen is told', async () => {
+    const { env } = envWith({
+      main: { response: MOVED },
+      backup: { response: 'sorry' },
+      text: { response: 'sorry' },
+    });
+    const out = await new WorkersAiOcr(env, FAST).extract(JPEG, 'image/jpeg');
+    expect(out.ok).toBe(true);
+    if (out.ok !== true) return;
+    expect(out.check.ok).toBe(false);
+    expect(out.check.issues.map((i) => i.code)).toEqual(['count_vs_items']);
+    expect(out.count).toEqual({ printed: 9.65, read: 10, lines: 10 });
   });
 });

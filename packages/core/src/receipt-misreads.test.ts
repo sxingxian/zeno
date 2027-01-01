@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseModelReceipt } from './parse';
-import { checkArithmetic } from './validate';
+import { checkArithmetic, checkCount } from './validate';
 
 /**
  * Real first reads from the owner's New Year receipts (1 Jan 2027) that didn't add up, next to the
@@ -173,5 +173,75 @@ describe('tax added on top stays on top', () => {
     });
     expect(checkArithmetic(r).ok).toBe(true);
     expect(r.inclusive ?? []).toEqual([]);
+  });
+});
+
+describe('Lee He, tilted photo: every amount there, one moved, so the sums still fit', () => {
+  // The owner's scan of 1 Jan, 16:25: one 0.40 skipped and put on the last line instead, so every row from
+  // 白玉菇 down took the amount above it. 30.35 either way; only the printed count (项:(9.650)) shows it.
+  const raw = (rows: [string, number, string][], q: string | null) => ({
+    merchant: '好鲜生 LEE HE TRADING PTE LTD',
+    date: '31/12/2026',
+    country: 'SG',
+    currency: 'SGD',
+    items: rows.map(([name, qty, total]) => ({ name, qty, total, promo: null })),
+    subtotal: null,
+    adjustments: [{ kind: 'tax', label: 'GST 9%', amount: '2.51', ratePercent: 9 }],
+    included: ['tax'],
+    total: '30.35',
+    printedCount: q,
+  });
+  const outcome = (rows: [string, number, string][], q: string | null = '(9.650)') => {
+    const r = parseModelReceipt(raw(rows, q), NOW);
+    if (!r.ok) throw new Error(r.error);
+    return r;
+  };
+  const head: [string, number, string][] = [
+    ['上等酱青', 1, '4.20'],
+    ['小磨芝麻香油', 1, '3.50'],
+    ['金针菇', 1, '0.40'],
+    ['金针菇', 1, '0.40'],
+  ];
+  const moved = outcome([
+    ...head,
+    ['金针菇', 1, '0.60'],
+    ['白玉菇', 1, '1.30'],
+    ['平菇', 1, '15.00'],
+    ['美国肥牛羊卷', 1, '3.90'],
+    ['水芹', 1, '0.65'],
+    ['泰国香菜', 1, '0.40'],
+  ]);
+  const right = (coriander: number) =>
+    outcome([
+      ...head,
+      ['金针菇', 1, '0.40'],
+      ['白玉菇', 1, '0.60'],
+      ['平菇', 1, '1.30'],
+      ['美国肥牛羊卷', 1, '15.00'],
+      ['水饺', 1, '3.90'],
+      ['泰国香菜', coriander, '0.65'],
+    ]);
+
+  it('the sums fit, so they alone can’t tell', () => {
+    expect(checkArithmetic(moved.receipt).ok).toBe(true);
+  });
+
+  it('the count printed under the items does: 9.650, but the items read come to 10', () => {
+    expect(moved.count).toEqual({ printed: 9.65, read: 10, lines: 10 });
+    expect(checkCount(moved.count)?.code).toBe('count_vs_items');
+  });
+
+  it('the right read, the coriander a weight of 0.65, matches it', () => {
+    const r = right(0.65);
+    expect(checkArithmetic(r.receipt).ok).toBe(true);
+    expect(r.count).toEqual({ printed: 9.65, read: 9.65, lines: 10 });
+    expect(checkCount(r.count)).toBeNull();
+    expect(r.receipt.items.at(-1)).toMatchObject({ name: '泰国香菜', qty: 1, totalCents: 65 });
+  });
+
+  it('a count of lines ("Items: 10") matches too, and no count printed is no check', () => {
+    expect(checkCount(right(1).count)).not.toBeNull();
+    expect(checkCount(outcome(head, 'Items: 4').count)).toBeNull();
+    expect(outcome(head, null).count).toBeNull();
   });
 });

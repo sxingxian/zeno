@@ -4,6 +4,7 @@ import {
   computeShares,
   emptyReceipt,
   fromBillDetail,
+  itemsKey,
   newDraft,
   toBillInput,
   withCurrency,
@@ -209,5 +210,31 @@ describe('a name on the bill', () => {
     expect(billName('  Alicia   Tan ')).toBe('Alicia Tan');
     expect(billName('Person 1')).toBe('Person 1');
     expect(billName('Ben       Lim')).toBe('Ben Lim');
+  });
+});
+
+describe('a scan whose items don’t match the count printed under them', () => {
+  it('keeps the count for the Check screen, until the items change', () => {
+    const receipt = {
+      merchant: 'LEE HE TRADING PTE LTD',
+      date: null,
+      currency: 'SGD',
+      items: [{ name: '泰国香菜', qty: 1, totalCents: 40 }],
+      subtotalCents: null,
+      adjustments: [],
+      totalCents: 40,
+    };
+    const d = newDraft(receipt, {
+      ok: false,
+      issues: [{ code: 'count_vs_items', message: '', expectedCents: 965, actualCents: 1000 }],
+      itemsTotalCents: 40,
+      adjustmentsTotalCents: 0,
+    });
+    expect(d.countOff).toEqual({ printed: 9.65, read: 10, items: itemsKey(receipt.items) });
+    expect(itemsKey([{ name: '泰国香菜', qty: 1, totalCents: 65 }])).not.toBe(d.countOff!.items);
+    expect(newDraft(receipt).countOff).toBeUndefined();
+    // A translated name is still the item that was read.
+    const [first, ...rest] = receipt.items;
+    expect(itemsKey([{ ...first!, name: 'Coriander', printed: first!.name }, ...rest])).toBe(d.countOff!.items);
   });
 });
