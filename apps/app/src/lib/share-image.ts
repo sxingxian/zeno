@@ -1,6 +1,7 @@
 import { formatAmount, formatMoney, formatRate, portionLabel, type Portion } from '@zeno/core';
 import { personColour, SHARE_IMAGE } from '@zeno/tokens';
 import type { ComputedShare } from './draft';
+import { extraLabel } from './extras';
 
 /**
  * Share images drawn on the phone (nothing is uploaded), matching the chosen
@@ -31,6 +32,8 @@ export interface ShareImageInput {
   feesLabel?: string;
   /** Settled in another currency: totals are shown converted, item lines as printed. */
   fx?: { to: string; rate: number; totalCents: number } | null;
+  /** What each charge is called, by its place on the receipt (to name a voucher). */
+  discounts?: string[];
   /**
    * The bill's own lines, for the PDF's summary: the items, each charge that's
    * added, and any already in the prices (shown under the total).
@@ -43,23 +46,71 @@ export interface ShareImageInput {
   };
 }
 
+/** A voucher of someone's or a treat: then each person's share needs explaining. */
+const hasExtras = (input: ShareImageInput) => input.shares.some((s) => s.extras.length > 0);
+
 /** An even split with the receipt's items to hand: the items are listed once, not per person. */
-function evenWithItems(input: ShareImageInput): boolean {
-  return input.even && (input.bill?.items?.length ?? 0) > 0;
+export function evenWithItems(input: ShareImageInput): boolean {
+  return input.even && !hasExtras(input) && (input.bill?.items?.length ?? 0) > 0;
 }
 
 /** Item lines a person (or, for an even split, the bill) needs to show nothing hidden. */
 function linesNeeded(input: ShareImageInput): number {
   if (evenWithItems(input)) return input.bill!.items!.length;
-  if (input.even) return 1;
-  return Math.max(1, ...input.shares.map((s) => s.lines.length + (s.adjustmentsCents !== 0 ? 1 : 0)));
+  return Math.max(1, ...input.shares.map((s) => shareRows(input, s).length));
 }
 
-/** A person's share in the currency the group settles in. */
-export function owed(input: ShareImageInput, share: ComputedShare): string {
-  return input.fx && share.convertedCents != null
-    ? formatMoney(share.convertedCents, input.fx.to)
-    : formatMoney(share.shareCents, input.currency);
+/** Paid for by the others, so their prices are left out. */
+export const isTreatedShare = (s: Pick<ComputedShare, 'extras' | 'shareCents'>) =>
+  s.shareCents === 0 && s.extras.some((e) => e.kind === 'treated');
+
+/** A person's share in the currency the group settles in. "Treated", or "+S$15.83" when they get money back. */
+export function owed(input: Pick<ShareImageInput, 'fx' | 'currency'>, share: ComputedShare): string {
+  if (isTreatedShare(share)) return 'Treated';
+  const [cents, cur] =
+    input.fx && share.convertedCents != null
+      ? [share.convertedCents, input.fx.to]
+      : [share.shareCents, input.currency];
+  return `${cents < 0 ? '+' : ''}${formatMoney(Math.abs(cents), cur)}`;
+}
+
+/** What each person's share is made of, line by line (the receipt's currency). `cut` shortens item names. */
+export function shareRows(input: ShareImageInput, share: ComputedShare, cut = Infinity): [string, string][] {
+  if (isTreatedShare(share)) return [];
+  const cur = input.currency;
+  const extra = share.extras.reduce((n, e) => n + e.cents, 0);
+  const own: [string, string][] = input.even
+    ? [
+        [
+          extra ? 'Equal share' : `Equal share of ${formatAmount(input.totalCents, cur)}`,
+          formatAmount(share.shareCents - extra, cur),
+        ],
+      ]
+    : [
+        ...share.lines.map((l) => [lineLabel(l, cut), formatAmount(l.cents, cur)] as [string, string]),
+        ...(share.adjustmentsCents !== 0
+          ? [
+              [input.feesLabel ?? 'Discount, service & GST', formatAmount(share.adjustmentsCents, cur)] as [
+                string,
+                string,
+              ],
+            ]
+          : []),
+      ];
+  return [
+    ...own,
+    ...share.extras.map(
+      (e) =>
+        [
+          extraLabel(
+            e,
+            (i) => input.shares[i]?.person.name ?? '',
+            (i) => input.discounts?.[i] ?? 'Voucher',
+          ),
+          formatAmount(e.cents, cur),
+        ] as [string, string],
+    ),
+  ];
 }
 
 export const MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
@@ -368,24 +419,20 @@ function paper(
       y += bandH + 2 * s;
 
       // Item lines
-      const rows: [string, string][] = input.even
-        ? [[`Equal share of ${formatAmount(input.totalCents, cur)}`, formatAmount(share.shareCents, cur)]]
-        : [
-            ...share.lines.map((l) => [lineLabel(l, 26), formatAmount(l.cents, cur)] as [string, string]),
-            ...(share.adjustmentsCents !== 0
-              ? [
-                  [
-                    input.feesLabel ?? 'Discount, service & GST',
-                    formatAmount(share.adjustmentsCents, cur),
-                  ] as [string, string],
-                ]
-              : []),
-          ];
+      const rows = shareRows(input, share, 26);
       const shown = rows.length > L.maxLines ? rows.slice(0, L.maxLines - 1) : rows;
       if (rows.length > L.maxLines) {
         const rest = rows.slice(L.maxLines - 1);
-        const restCents =
-          share.lines.slice(L.maxLines - 1).reduce((a, l) => a + l.cents, 0) + share.adjustmentsCents;
+        // Whatever isn't listed, so the lines still add up to the share.
+        const listed =
+          share.lines.slice(0, L.maxLines - 1).reduce((a, l) => a + l.cents, 0) +
+          [
+            ...(share.adjustmentsCents !== 0 ? [share.adjustmentsCents] : []),
+            ...share.extras.map((e) => e.cents),
+          ]
+            .slice(0, Math.max(0, L.maxLines - 1 - share.lines.length))
+            .reduce((a, c) => a + c, 0);
+        const restCents = share.shareCents - listed;
         shown.push([`+ ${rest.length} more`, formatAmount(restCents, cur)]);
       }
       ctx.font = `400 ${(story ? 23 : 21) * s}px ${MONO}`;
@@ -413,7 +460,7 @@ function paper(
   const grand = input.fx ? formatMoney(input.fx.totalCents, input.fx.to) : formatMoney(input.totalCents, cur);
   const grandW = ctx.measureText(grand).width;
   put(grand, right - 18 * s, y, 'right');
-  if (input.even && input.shares.length > 1) {
+  if (input.even && !hasExtras(input) && input.shares.length > 1) {
     ctx.font = `400 ${(story ? 24 : 22) * s}px ${MONO}`;
     ctx.fillStyle = SHARE_IMAGE.muted;
     put(`÷ ${input.shares.length}`, right - 18 * s - grandW - 16 * s, y, 'right');

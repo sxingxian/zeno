@@ -1,9 +1,19 @@
 import { PEOPLE_COLOUR_COUNT, personColourVar } from '@zeno/tokens';
-import { formatMoney, openPortion, type Portion } from '@zeno/core';
+import { creditWithout, formatMoney, isCounted, openPortion, treatWithout, type Portion } from '@zeno/core';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { TotalsSheet } from '../components/TotalsSheet';
+import {
+  countedDiscounts,
+  creditText,
+  ExtraRow,
+  needsAsking,
+  TreatSheet,
+  treatText,
+  WhoseCard,
+  WhoseSheet,
+} from '../components/extras';
 import { useInDesk } from '../components/desk';
 import {
   Avatar,
@@ -24,12 +34,15 @@ import {
   computeShares,
   NAME_MAX,
   portionsOf,
+  setCredit,
   setItemPeople,
   toBillInput,
   useDraft,
   type Draft,
 } from '../lib/draft';
+import { extraPeople, tryShares } from '../lib/extras';
 import { rememberLink } from '../lib/links';
+import { owed as owedOn } from '../lib/share-image';
 import { useMyAvatar, useSession } from '../lib/session';
 import type { Friend, Person } from '../lib/types';
 import { useReceiptTax } from '../lib/tax';
@@ -46,6 +59,8 @@ export function Split() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const [sizing, setSizing] = useState<number | null>(null);
+  const [treating, setTreating] = useState(false);
+  const [asking, setAsking] = useState<{ index: number; rest: boolean } | null>(null);
   const [gate, setGate] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -59,10 +74,28 @@ export function Split() {
   const cur = draft.receipt.currency;
   const { shares, unassigned, fx } = result;
   // Each person's share in the currency the group settles in.
-  const owed = (sh: (typeof shares)[number]) =>
-    fx && sh.convertedCents != null ? formatMoney(sh.convertedCents, fx.to) : formatMoney(sh.shareCents, cur);
+  const owed = (sh: (typeof shares)[number]) => owedOn({ fx, currency: cur }, sh);
   const unassignedCents = unassigned.reduce((s, i) => s + (draft.receipt.items[i]?.totalCents ?? 0), 0);
   const ready = draft.mode === 'even' || unassigned.length === 0;
+
+  const everyoneHere = extraPeople(draft, myAvatar);
+  const discounts = countedDiscounts(draft.receipt.adjustments, (a) => isCounted(draft.receipt, a));
+  const group = draft.people.length > 1;
+  const toAsk = group ? discounts.filter(({ a }) => needsAsking(a, draft.whose?.[a.label])) : [];
+
+  /** One more question first, when a voucher's owner or what's left of it isn't settled. */
+  function review() {
+    if (!draft) return;
+    const open = discounts.find(({ a }) => group && !a.credit && draft.whose?.[a.label] === 'one');
+    const over = discounts.find(
+      ({ a }) =>
+        a.credit && !a.credit.rest && (shares[a.credit.to]?.extras.length ?? 0) > 0 && overflows(a.credit.to),
+    );
+    if (open) setAsking({ index: open.index, rest: false });
+    else if (over) setAsking({ index: over.index, rest: true });
+    else navigate('/share');
+  }
+  const overflows = (i: number) => (shares[i]?.shareCents ?? 0) < 0 && i !== draft.payerIndex;
 
   function toggle(item: number, person: number) {
     update((d) => {
@@ -210,6 +243,34 @@ export function Split() {
             · tap a name to change
           </p>
         )}
+        {toAsk.map(({ a, index }) => (
+          <WhoseCard
+            key={index}
+            adj={a}
+            currency={cur}
+            onEveryone={() => update((d) => setCredit(d, index, null))}
+            onOne={() => setAsking({ index, rest: false })}
+          />
+        ))}
+        {group &&
+          discounts
+            .filter(({ a }) => a.credit)
+            .map(({ a, index }) => (
+              <ExtraRow
+                key={index}
+                icon="tag"
+                title={creditText(a, everyoneHere)}
+                sub={`${formatMoney(Math.abs(a.amountCents), cur)} off their share`}
+                onClick={() => setAsking({ index, rest: false })}
+              />
+            ))}
+        {group && (
+          <ExtraRow
+            icon="gift"
+            {...(draft.treat ? treatText(draft.treat, everyoneHere) : { title: 'Is it someone’s treat?' })}
+            onClick={() => setTreating(true)}
+          />
+        )}
       </div>
 
       <main className="screen-main with-totals">
@@ -332,19 +393,41 @@ export function Split() {
             </>
           )}
           {draft.mode === 'items'
-            ? ` · discount, service charge and ${tax} shared in proportion to each person’s items.`
+            ? ` · ${discounts.some(({ a }) => !a.credit) ? 'discount, service charge' : 'service charge'} and ${tax} shared in proportion to each person’s items.`
             : ''}
         </p>
-        <button
-          type="button"
-          className="z-btn z-btn--block z-btn--lg"
-          disabled={!ready}
-          onClick={() => navigate('/share')}
-        >
+        <button type="button" className="z-btn z-btn--block z-btn--lg" disabled={!ready} onClick={review}>
           {ready ? 'Review summary' : 'Assign every item to continue'}
         </button>
       </TotalsSheet>
 
+      <TreatSheet
+        open={treating}
+        onClose={() => setTreating(false)}
+        people={everyoneHere}
+        value={draft.treat ?? null}
+        currency={cur}
+        shares={(treat) => tryShares({ ...draft, treat })}
+        onSave={(treat) => {
+          update((d) => ({ ...d, treat }));
+          setTreating(false);
+        }}
+      />
+      <WhoseSheet
+        adj={asking ? (draft.receipt.adjustments[asking.index] ?? null) : null}
+        atRest={asking?.rest}
+        onClose={() => setAsking(null)}
+        people={everyoneHere}
+        currency={cur}
+        complete={ready}
+        shares={(credit) => tryShares({ ...setCredit(draft, asking!.index, credit), treat: null })}
+        onSave={(credit) => {
+          const { index, rest } = asking!;
+          update((d) => setCredit(d, index, credit));
+          setAsking(null);
+          if (rest) navigate('/share');
+        }}
+      />
       <PartsSheet
         item={sizing}
         draft={draft}
@@ -1211,6 +1294,13 @@ function removePerson(d: Draft, i: number): Draft {
         : Object.fromEntries(Object.entries(parts).map(([p, v]) => [fix(Number(p)), v])),
     ),
     payerIndex: d.payerIndex === i ? fix(Math.max(0, owner)) : fix(d.payerIndex),
+    treat: treatWithout(d.treat, i),
+    receipt: {
+      ...d.receipt,
+      adjustments: d.receipt.adjustments.map((a) =>
+        a.credit ? { ...a, credit: creditWithout(a.credit, i) } : a,
+      ),
+    },
   };
 }
 

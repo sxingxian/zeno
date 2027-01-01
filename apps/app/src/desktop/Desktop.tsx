@@ -41,7 +41,8 @@ function apiError(e: unknown) {
 const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: '/overview', label: 'Overview', icon: 'grid' },
   { to: '/receipts', label: 'Receipts', icon: 'receipt' },
-  { to: '/splits', label: 'Splits', icon: 'people' },
+  { to: '/friends', label: 'Friends', icon: 'people' },
+  { to: '/splits', label: 'Splits', icon: 'divide' },
   { to: '/reports', label: 'Reports', icon: 'chart' },
 ];
 

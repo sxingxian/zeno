@@ -1,13 +1,25 @@
-import { formatMoney, portionLabel } from '@zeno/core';
+import { formatMoney, portionLabel, type Credit, type Treat } from '@zeno/core';
 import { personColourVar } from '@zeno/tokens';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useCallback, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ClaimList, RemindSheet, SaidPaidCard, type Reminder } from '../components/claim';
+import {
+  countedDiscounts,
+  creditText,
+  ExtraRow,
+  needsAsking,
+  TreatSheet,
+  treatText,
+  WhoseCard,
+  WhoseSheet,
+  type ExtraPerson,
+} from '../components/extras';
 import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, FlowHeader, PaidTick, Sheet, Spinner } from '../components/ui';
 import { api } from '../lib/clients';
 import {
+  isTreated,
   joinUrl,
   linkTotals,
   linkToken,
@@ -43,6 +55,10 @@ export function Tap() {
   const [remind, setRemind] = useState<Reminder | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
+  const [treating, setTreating] = useState(false);
+  const [asking, setAsking] = useState<{ index: number; rest: boolean } | null>(null);
+  /** Vouchers the payer said were everyone's, for this visit. */
+  const [answered, setAnswered] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<string[]>([]);
 
@@ -68,8 +84,40 @@ export function Tap() {
       () => api.post<LinkView>(`${path}/pick`, { person: who, item, ...p }),
     );
 
+  const extraPeople: ExtraPerson[] = view.people.map((p) => ({
+    name: p.isOwner ? 'You' : p.name,
+    colourIndex: p.colourIndex,
+    isPayer: p.isPayer,
+  }));
+  /** Everyone's share if the receipt said this, for the treat and voucher sheets. */
+  const tryOut = (receipt: Partial<LinkView['receipt']>) => {
+    const v = { ...view, receipt: { ...view.receipt, ...receipt } };
+    return linkTotals(v).shares.map((s) => ({
+      cents: s.cents,
+      extras: s.extras,
+      text: (s.cents < 0 ? '+' : '') + owedText(v, s),
+    }));
+  };
+  const withCredit = (index: number, credit: Credit | null) =>
+    view.receipt.adjustments.map((a, i) => (i === index ? { ...a, credit } : a));
+  const saveExtras = (body: { treat: Treat | null } | { discount: number; credit: Credit | null }) =>
+    change(null, () => api.post<LinkView>(`${path}/extras`, body));
+  const discounts = countedDiscounts(view.receipt.adjustments, () => true);
+
   async function lock() {
     if (!view) return;
+    // A voucher worth more than its owner's share: what happens to the rest comes first.
+    const over = discounts.find(
+      ({ a }) =>
+        a.credit &&
+        !a.credit.rest &&
+        (totals.shares[a.credit.to]?.cents ?? 0) < 0 &&
+        !view.people[a.credit.to]?.isPayer,
+    );
+    if (over) {
+      setAsking({ index: over.index, rest: true });
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -86,8 +134,10 @@ export function Tap() {
       await change(null, () => api.get<LinkView>(path));
       window.scrollTo({ top: 0 });
     } catch (e) {
+      // Fetch the change first: a refresh clears the message that says why it didn't lock.
+      if (e instanceof ApiRequestError && e.status === 409) await change(null, () => api.get<LinkView>(path));
       setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
-      if (e instanceof ApiRequestError && e.status === 409) void change(null, () => api.get<LinkView>(path));
+      window.scrollTo({ top: 0 });
     } finally {
       setBusy(false);
     }
@@ -127,7 +177,7 @@ export function Tap() {
   // ---- A4: locked
   if (view.state === 'locked') {
     const youPaid = payer?.isOwner;
-    const owing = totals.shares.filter((s) => !s.person.isPayer);
+    const owing = totals.shares.filter((s) => !s.person.isPayer && s.cents > 0);
     const back = owing.filter((s) => s.person.paid);
     const add = (list: typeof owing) =>
       owedText(view, {
@@ -206,11 +256,23 @@ export function Tap() {
                           {p.isOwner ? ' (you)' : ''}
                         </strong>
                         <span className={p.paid ? 'good-ink small' : 'z-muted small'}>
-                          {p.isPayer ? 'Paid the bill' : p.paid ? 'Paid' : 'To pay'}
+                          {p.isPayer
+                            ? 'Paid the bill'
+                            : s.cents === 0
+                              ? isTreated(s)
+                                ? 'Treated'
+                                : 'Nothing to pay'
+                              : s.cents < 0
+                                ? p.paid
+                                  ? 'Paid back'
+                                  : 'You pay this back'
+                                : p.paid
+                                  ? 'Paid'
+                                  : 'To pay'}
                         </span>
                       </span>
                       <span className={`owe-amt amt${p.paid ? ' is-settled' : ''}`}>{owedText(view, s)}</span>
-                      {youPaid && !p.paid && (
+                      {youPaid && !p.paid && s.cents > 0 && (
                         <button
                           type="button"
                           className="claim-chip"
@@ -226,12 +288,16 @@ export function Tap() {
                           Remind
                         </button>
                       )}
-                      <PaidTick
-                        paid={p.paid}
-                        payer={p.isPayer}
-                        name={p.name}
-                        onToggle={p.isPayer ? undefined : () => void setPaid(p, !p.paid)}
-                      />
+                      {s.cents === 0 && !p.isPayer ? (
+                        <span className="paid-tick-space" aria-hidden="true" />
+                      ) : (
+                        <PaidTick
+                          paid={p.paid}
+                          payer={p.isPayer}
+                          name={p.name}
+                          onToggle={p.isPayer ? undefined : () => void setPaid(p, !p.paid)}
+                        />
+                      )}
                     </li>
                   );
                 })}
@@ -360,13 +426,45 @@ export function Tap() {
                         {status}
                       </span>
                     </span>
-                    <span className="owe-amt amt">{owedText(view, s)}</span>
+                    <span className="owe-amt amt">
+                      {isTreated(s) ? 'Treated' : `${s.cents < 0 ? '+' : ''}${owedText(view, s)}`}
+                    </span>
                   </button>
                 </li>
               );
             })}
           </ul>
         </section>
+        {view.people.length > 1 && (
+          <>
+            {discounts.map(({ a, index }) =>
+              needsAsking(a, answered.includes(index) ? 'everyone' : undefined) ? (
+                <WhoseCard
+                  key={index}
+                  adj={a}
+                  currency={view.receipt.currency}
+                  onEveryone={() => setAnswered((l) => [...l, index])}
+                  onOne={() => setAsking({ index, rest: false })}
+                />
+              ) : (
+                <ExtraRow
+                  key={index}
+                  icon="tag"
+                  title={creditText(a, extraPeople)}
+                  sub={`${formatMoney(Math.abs(a.amountCents), view.receipt.currency)} on the receipt`}
+                  onClick={() => setAsking({ index, rest: false })}
+                />
+              ),
+            )}
+            <ExtraRow
+              icon="gift"
+              {...(view.receipt.treat
+                ? treatText(view.receipt.treat, extraPeople)
+                : { title: 'Is it someone’s treat?' })}
+              onClick={() => setTreating(true)}
+            />
+          </>
+        )}
         {totals.open.length > 0 && (
           <section className="open-items" aria-label="Not taken yet">
             <h3>Not taken yet</h3>
@@ -524,6 +622,34 @@ export function Tap() {
           </ul>
         )}
       </Sheet>
+
+      <TreatSheet
+        open={treating}
+        onClose={() => setTreating(false)}
+        people={extraPeople}
+        value={view.receipt.treat ?? null}
+        currency={view.receipt.currency}
+        shares={(treat) => tryOut({ treat })}
+        onSave={(treat) => {
+          setTreating(false);
+          void saveExtras({ treat });
+        }}
+      />
+      <WhoseSheet
+        adj={asking ? (view.receipt.adjustments[asking.index] ?? null) : null}
+        atRest={asking?.rest}
+        onClose={() => setAsking(null)}
+        people={extraPeople}
+        currency={view.receipt.currency}
+        complete={ready}
+        shares={(credit) => tryOut({ treat: null, adjustments: withCredit(asking!.index, credit) })}
+        onSave={(credit) => {
+          const { index } = asking!;
+          setAsking(null);
+          setAnswered((l) => [...l, index]);
+          void saveExtras({ discount: index, credit });
+        }}
+      />
 
       <Sheet open={confirmReplace} onClose={() => setConfirmReplace(false)} title="Replace the link?">
         <div className="z-stack">

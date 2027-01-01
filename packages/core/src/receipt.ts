@@ -40,6 +40,27 @@ export type ReceiptItem = z.infer<typeof ReceiptItemSchema>;
 export const AdjustmentKind = z.enum(['discount', 'service', 'tax', 'rounding', 'other']);
 export type AdjustmentKind = z.infer<typeof AdjustmentKind>;
 
+/**
+ * A voucher or card discount that belongs to one person rather than everyone.
+ * People are counted from 0, in the order they're on the bill.
+ */
+export const CreditSchema = z.object({
+  to: z.number().int().min(0).max(29),
+  /**
+   * When it's worth more than their share: 'back' pays them the rest, a list
+   * shares it among those people. Absent = not asked yet (treated as 'back').
+   */
+  rest: z.union([z.literal('back'), z.array(z.number().int().min(0).max(29)).min(1).max(29)]).optional(),
+});
+export type Credit = z.infer<typeof CreditSchema>;
+
+/** Someone's treat: `who` pays nothing, `by` share their cost equally (absent = everyone else). */
+export const TreatSchema = z.object({
+  who: z.array(z.number().int().min(0).max(29)).min(1).max(29),
+  by: z.array(z.number().int().min(0).max(29)).min(1).max(29).optional(),
+});
+export type Treat = z.infer<typeof TreatSchema>;
+
 export const AdjustmentSchema = z.object({
   kind: AdjustmentKind,
   label: text(60),
@@ -57,6 +78,10 @@ export const AdjustmentSchema = z.object({
    * to switched off. Set on saved bills only; absent on older ones.
    */
   inPrices: z.boolean().optional(),
+  /** A voucher taken off at the very end, so service charge and tax were on the full price. */
+  afterCharges: z.boolean().optional(),
+  /** Whose discount it was. Absent = everyone's. */
+  credit: CreditSchema.nullable().optional(),
 });
 export type Adjustment = z.infer<typeof AdjustmentSchema>;
 

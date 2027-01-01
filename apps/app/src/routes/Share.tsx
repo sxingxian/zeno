@@ -1,4 +1,4 @@
-import { formatMoney, includedLabel, isCounted, isIncludedCharge, sum } from '@zeno/core';
+import { includedLabel, isCounted, isIncludedCharge, sum, withCountedFlags } from '@zeno/core';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
@@ -12,6 +12,8 @@ import { saveLocalBill } from '../lib/guest-store';
 import { useMyAvatar, useSession } from '../lib/session';
 import { AdSlot, ConsentBanner } from '../lib/ads';
 import {
+  isTreatedShare,
+  owed as owedOn,
   PICTURE_MAX_PEOPLE,
   pictureFits,
   renderShareImage,
@@ -122,7 +124,13 @@ export function Share() {
       payerName: payer ? named(payer) : null,
       even: draft.mode === 'even',
       title: storyTitle(draft.category, draft.receipt.merchant),
-      feesLabel: `Discount, service & ${tax}`,
+      // A voucher that was one person's has its own line, so it isn't in everyone's fees.
+      feesLabel: withCountedFlags(draft.receipt).some(
+        (a) => a.kind === 'discount' && a.counted !== false && !a.credit,
+      )
+        ? `Discount, service & ${tax}`
+        : `Service & ${tax}`,
+      discounts: draft.receipt.adjustments.map((a) => a.label),
       bill: billLines(draft, receiptTax.label),
     };
   }, [draft, tax, receiptTax.label, myName]);
@@ -183,11 +191,7 @@ export function Share() {
   // After Done or Back clears the draft, don't bounce to History while the router moves on.
   if (!draft || !input) return leaving.current ? null : <Navigate to="/history" replace />;
   const d = draft;
-  const cur = d.receipt.currency;
-  const owed = (sh: (typeof input.shares)[number]) =>
-    input.fx && sh.convertedCents != null
-      ? formatMoney(sh.convertedCents, input.fx.to)
-      : formatMoney(sh.shareCents, cur);
+  const owed = (sh: (typeof input.shares)[number]) => owedOn(input, sh);
   const title = d.receipt.merchant ?? 'Your bill';
   const heading = storyTitle(d.category, d.receipt.merchant);
   const kind = asPdf ? 'PDF' : 'image';
@@ -333,7 +337,20 @@ export function Share() {
                   : p.email
                     ? `invite to ${p.email} when you save`
                     : null;
-              const status = isPayer ? 'Paid the bill' : p.paid ? 'Paid' : 'To pay';
+              const nothing = s.shareCents === 0;
+              const status = isPayer
+                ? 'Paid the bill'
+                : isTreatedShare(s)
+                  ? 'Nothing to pay'
+                  : p.paid
+                    ? s.shareCents < 0
+                      ? 'Paid back'
+                      : 'Paid'
+                    : s.shareCents < 0
+                      ? 'To get back'
+                      : nothing
+                        ? 'Nothing to pay'
+                        : 'To pay';
               const sub = next && !isPayer ? `${status} · ${next}` : status;
               return (
                 <li key={s.index} className="owe-row">
@@ -351,6 +368,8 @@ export function Share() {
                   <span className={`owe-amt amt${p.paid || isPayer ? ' is-settled' : ''}`}>{owed(s)}</span>
                   {isPayer ? (
                     <PaidTick paid payer name={p.name} />
+                  ) : nothing ? (
+                    <span className="paid-tick-space" aria-hidden="true" />
                   ) : (
                     <PaidTick
                       paid={p.paid}

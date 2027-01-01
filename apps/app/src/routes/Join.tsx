@@ -4,12 +4,22 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, Navigate } from 'react-router';
 import { ClaimList, ShareReceipt } from '../components/claim';
 import { Icon } from '../components/Icon';
+import { discountNoun } from '../components/extras';
 import { Avatar, ErrorNote, Spinner } from '../components/ui';
 import { api } from '../lib/clients';
 import { config } from '../lib/config';
 import { NAME_MAX } from '../lib/draft';
 import { formatDate, titleCaseInput } from '../lib/format';
-import { linkTotals, owedText, useLinkView, withPick, type LinkView, type PickMode } from '../lib/links';
+import { listNames } from '../lib/extras';
+import {
+  isTreated,
+  linkTotals,
+  owedText,
+  useLinkView,
+  withPick,
+  type LinkView,
+  type PickMode,
+} from '../lib/links';
 import { useSession } from '../lib/session';
 import { useTurnstile } from '../lib/turnstile';
 
@@ -234,6 +244,12 @@ function JoinBill({ token }: { token: string }) {
   // ---- B5: locked
   if (view.state === 'locked') {
     const isPayer = share.person.isPayer;
+    const treated = isTreated(share);
+    const treat = share.extras.find((e) => e.kind === 'treated');
+    const voucher = share.extras.find((e) => e.kind === 'voucher');
+    /** Money the payer gives them: what was left of their voucher. */
+    const back = share.cents < 0 && !isPayer;
+    const owes = !isPayer && !treated && share.cents > 0;
     return (
       <JoinShell right={you}>
         <main className="join-main join-narrow with-footer">
@@ -241,17 +257,44 @@ function JoinBill({ token }: { token: string }) {
             <h1 className="z-display page-lead">
               {isPayer
                 ? 'You paid this one'
-                : seen
-                  ? `${share.person.name} owes ${payerName} ${owedText(view, share)}`
-                  : share.person.paid
-                    ? 'You’re all paid up'
-                    : `You owe ${payerName} ${owedText(view, share)}`}
+                : treated && !seen
+                  ? `It’s on them, ${share.person.name}`
+                  : share.cents === 0
+                    ? `${seen ? `${share.person.name} has` : 'You have'} nothing to pay`
+                    : back
+                      ? share.person.paid
+                        ? 'You’re all paid up'
+                        : `${payerName} owes ${seen ? share.person.name : 'you'} ${owedText(view, share)}`
+                      : seen
+                        ? `${share.person.name} owes ${payerName} ${owedText(view, share)}`
+                        : share.person.paid
+                          ? 'You’re all paid up'
+                          : `You owe ${payerName} ${owedText(view, share)}`}
             </h1>
-            <p className="z-muted">The bill is locked, so this is final.</p>
+            <p className="z-muted">
+              {treated && treat && !seen
+                ? `${listNames(treat.people.map((i) => view.people[i]?.name ?? ''))} ${treat.people.length === 1 ? 'is' : 'are'} treating you. There’s nothing to pay.`
+                : 'The bill is locked, so this is final.'}
+            </p>
           </div>
           <ErrorNote message={error} />
           <ShareReceipt view={view} share={share} />
-          {!isPayer && !seen && !share.person.paid && (
+          {treated && (
+            <p className="fine-print">
+              <Icon name="gift" size={20} />
+              <span>Prices are left out here, because it’s a treat.</span>
+            </p>
+          )}
+          {voucher && !seen && !treated && (
+            <p className="fine-print">
+              <Icon name="tag" size={20} />
+              <span>
+                {formatMoney(-voucher.cents, view.receipt.currency)} went to you, because it was your{' '}
+                {discountNoun(view.receipt.adjustments[voucher.adjustment ?? -1]?.label ?? '')}.
+              </span>
+            </p>
+          )}
+          {owes && !seen && !share.person.paid && (
             <p className="fine-print fine-print--ink">
               <Icon name="chat" size={20} />
               <span>How to pay: check {payerName}’s message, or just ask.</span>
@@ -259,7 +302,7 @@ function JoinBill({ token }: { token: string }) {
           )}
         </main>
         <div className="join-foot z-stack">
-          {!isPayer &&
+          {owes &&
             !seen &&
             !share.person.paid &&
             (share.person.saidPaid ? (
@@ -283,7 +326,7 @@ function JoinBill({ token }: { token: string }) {
             <Monkey width={52} height={52} className="only-day" />
             <Monkey width={52} height={52} night className="only-night" />
             <span>
-              <strong>Your turn to pay next time?</strong>
+              <strong>{treated ? 'Your turn to treat next time?' : 'Your turn to pay next time?'}</strong>
               <span>Scan it with Zeno, free</span>
             </span>
           </Link>
@@ -333,6 +376,10 @@ function JoinBill({ token }: { token: string }) {
   const parts = [
     `Items ${formatMoney(share.itemsCents, cur, { symbol: false })}`,
     ...share.fees.map((f) => `${shortFee(f.label)} ${formatMoney(f.amountCents, cur, { symbol: false })}`),
+    ...share.extras.map(
+      (e) =>
+        `${e.kind === 'voucher' || e.kind === 'rest' ? discountNoun(view.receipt.adjustments[e.adjustment ?? -1]?.label ?? '') : e.kind === 'treating' ? 'treat' : 'treated'} ${formatMoney(e.cents, cur, { symbol: false })}`,
+    ),
   ];
   return (
     <JoinShell right={you}>
@@ -350,11 +397,11 @@ function JoinBill({ token }: { token: string }) {
         <section className="claim-total" aria-label="Your share">
           <div className="claim-total-line">
             <span>
-              <span className="strong">Your share so far</span>
+              <span className="strong">{share.cents < 0 ? 'You get back, so far' : 'Your share so far'}</span>
               <span className="z-muted claim-parts">{parts.join(' · ')}</span>
             </span>
             <span className="claim-sum amt" aria-live="polite">
-              {owedText(view, share)}
+              {isTreated(share) ? 'Treated' : owedText(view, share)}
             </span>
           </div>
           <button

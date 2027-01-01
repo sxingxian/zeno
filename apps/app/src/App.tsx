@@ -9,6 +9,7 @@ import { SessionProvider, useSession } from './lib/session';
 import { nikoAsked } from './lib/superior-niko';
 import { BillDetail, LocalBillDetail } from './routes/BillDetail';
 import { Check } from './routes/Check';
+import { FriendPage, FriendsDesk } from './routes/Friends';
 import { History } from './routes/History';
 import { Invite } from './routes/Invite';
 import { Join, takeToken } from './routes/Join';
@@ -132,6 +133,8 @@ function AppRoutes() {
             <Route path="/receipts" element={<Receipts />} />
             <Route path="/receipts/:id" element={<BillDetail desktop />} />
             <Route path="/bills/:id" element={<BillDetail desktop />} />
+            <Route path="/friends" element={<FriendsDesk />} />
+            <Route path="/friends/:ref" element={<FriendsDesk />} />
             <Route path="/splits" element={<Splits />} />
             <Route path="/shared" element={<Splits />} />
             <Route path="/reports" element={<Reports />} />
@@ -182,6 +185,8 @@ function AppRoutes() {
       <Route path="/join" element={<Join />} />
       {flowRoutes()}
       <Route path="/history" element={<History />} />
+      <Route path="/friends" element={<Navigate to="/history?show=friends" replace />} />
+      <Route path="/friends/:ref" element={<FriendPage />} />
       <Route path="/shared" element={<History sharedOnly />} />
       <Route path="/bills/:id" element={<BillDetail />} />
       <Route path="/receipts/:id" element={<BillDetail />} />

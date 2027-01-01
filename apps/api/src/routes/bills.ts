@@ -7,9 +7,10 @@ import {
   validRate,
   Platform,
   ReceiptItemSchema,
-  splitByItems,
-  splitEvenly,
+  splitBill,
+  TreatSchema,
   validPortion,
+  validTreat,
 } from '@zeno/core';
 import type { AppEnv, AuthUser, Env } from '../env';
 import { assertMfa, requireUser } from '../lib/auth';
@@ -94,6 +95,8 @@ export const BillInput = z
       .max(6000)
       .default([]),
     splitMode: z.enum(['items', 'even']).default('items'),
+    /** Someone's treat: who pays nothing, and who shares their cost. */
+    treat: TreatSchema.nullable().default(null),
     status: z.enum(['open', 'settled']).default('open'),
     platform: Platform.default('pwa'),
     /** Settle in another currency: shares are converted at this rate (to per one unit of `currency`). */
@@ -138,6 +141,22 @@ export const BillInput = z
           ctx.addIssue({ code: 'custom', message: 'unknown participant', path: ['allocations', i] });
       }),
     );
+    const n = b.participants.length;
+    b.adjustments.forEach((a, i) => {
+      if (!a.credit) return;
+      const rest = Array.isArray(a.credit.rest) ? a.credit.rest : [];
+      if (a.kind !== 'discount' || a.credit.to >= n || rest.some((p) => p >= n || p === a.credit!.to))
+        ctx.addIssue({ code: 'custom', message: 'invalid credit', path: ['adjustments', i] });
+    });
+    if (b.treat) {
+      const everyone = [...b.treat.who, ...(b.treat.by ?? [])];
+      if (
+        everyone.some((p) => p >= n) ||
+        new Set(everyone).size !== everyone.length ||
+        !validTreat(b.treat, n)
+      )
+        ctx.addIssue({ code: 'custom', message: 'invalid treat', path: ['treat'] });
+    }
     const seen = new Set<string>();
     b.portions.forEach((p, i) => {
       const key = `${p.item}:${p.participant}`;
@@ -154,32 +173,28 @@ export function buildBillPayload(b: BillInput) {
   const payer = b.participants.findIndex((p) => p.isPayer);
   const payerId = payer >= 0 ? ids[payer] : ids[b.participants.findIndex((p) => p.isOwner)];
   const part = new Map(b.portions.map((p) => [`${p.item}:${p.participant}`, { num: p.num, den: p.den }]));
-  let shares: { shareCents: number; itemsCents: number; adjustmentsCents: number }[];
-
-  if (b.splitMode === 'even') {
-    const even = splitEvenly(b.totalCents, ids, payerId);
-    shares = ids.map((id) => ({ shareCents: even.get(id)!, itemsCents: 0, adjustmentsCents: 0 }));
-  } else {
-    const result = splitByItems({
-      items: b.items.map((it, i) => ({
-        name: it.name,
-        totalCents: it.totalCents,
-        assignees: [...new Set(b.allocations[i] ?? [])].map((p) => ids[p]!),
-        portions: Object.fromEntries((b.allocations[i] ?? []).map((p) => [ids[p]!, part.get(`${i}:${p}`)])),
-      })),
-      totalCents: b.totalCents,
-      participants: ids,
-      payerId,
-    });
-    if (!result.complete) {
-      throw new ApiError(400, 'items_unassigned', undefined, { items: result.unassignedItemIndexes });
-    }
-    shares = result.shares.map((s) => ({
-      shareCents: s.shareCents,
-      itemsCents: s.itemsCents,
-      adjustmentsCents: s.adjustmentsCents,
-    }));
+  const result = splitBill({
+    items: b.items.map((it, i) => ({
+      name: it.name,
+      totalCents: it.totalCents,
+      assignees: [...new Set(b.allocations[i] ?? [])].map((p) => ids[p]!),
+      portions: Object.fromEntries((b.allocations[i] ?? []).map((p) => [ids[p]!, part.get(`${i}:${p}`)])),
+    })),
+    adjustments: b.adjustments,
+    totalCents: b.totalCents,
+    even: b.splitMode === 'even',
+    participants: ids,
+    payerId,
+    treat: b.treat,
+  });
+  if (!result.complete) {
+    throw new ApiError(400, 'items_unassigned', undefined, { items: result.unassignedItemIndexes });
   }
+  const shares = result.shares.map((s) => ({
+    shareCents: s.shareCents,
+    itemsCents: s.itemsCents,
+    adjustmentsCents: b.splitMode === 'even' ? 0 : s.shareCents - s.itemsCents,
+  }));
 
   // Converted shares add up exactly to the converted total (largest remainder).
   const fx = b.fx
@@ -211,6 +226,7 @@ export function buildBillPayload(b: BillInput) {
     subtotalCents: b.subtotalCents,
     totalCents: b.totalCents,
     adjustments: b.adjustments,
+    treat: validTreat(b.treat, b.participants.length),
     splitMode: b.splitMode,
     status: b.status,
     platform: b.platform,

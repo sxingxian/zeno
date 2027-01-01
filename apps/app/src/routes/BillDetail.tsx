@@ -18,7 +18,9 @@ import { Avatar, ErrorNote, FlowHeader, isOnZeno, PaidTick, Sheet, Spinner } fro
 import { api } from '../lib/clients';
 import { DeskPage, SectionError, SkeletonCard } from '../components/desk';
 import { computeShares, fromBillDetail, useDraft, type Draft } from '../lib/draft';
+import { extraLabel } from '../lib/extras';
 import { formatDate } from '../lib/format';
+import { isTreatedShare, owed as owedOn } from '../lib/share-image';
 import { deleteLocalBill, getLocalBill, type LocalBill } from '../lib/guest-store';
 import type { BillDetail as Detail, Friend } from '../lib/types';
 import { joinUrl, linkToken } from '../lib/links';
@@ -104,8 +106,25 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
   const fxCur = b.fx_currency && b.fx_total_cents != null ? b.fx_currency : null;
   const owed = (p: { share_cents: number; fx_share_cents?: number | null }) =>
     fxCur && p.fx_share_cents != null
-      ? formatMoney(Number(p.fx_share_cents), fxCur)
-      : formatMoney(Number(p.share_cents), cur);
+      ? formatMoney(Math.abs(Number(p.fx_share_cents)), fxCur)
+      : formatMoney(Math.abs(Number(p.share_cents)), cur);
+  // Vouchers and treats, worked out the same way as when the bill was split.
+  const split = computeShares(fromBillDetail(bill)).shares;
+  const extrasOf = (i: number) => {
+    const s = split[i];
+    if (!s || isTreatedShare(s)) return null;
+    return s.extras
+      .filter((e) => e.cents !== 0)
+      .map(
+        (e) =>
+          `${extraLabel(
+            e,
+            (k) => bill.participants[k]?.display_name ?? '',
+            (k) => b.adjustments[k]?.label ?? 'Voucher',
+          )} ${formatMoney(e.cents, cur)}`,
+      )
+      .join(' · ');
+  };
   const itemsTotal = sum(bill.items.map((i) => Number(i.total_cents)));
   const savedOnItems = sum(bill.items.map((i) => Number(i.discount_cents ?? 0)));
   const whoHad = (itemId: string) =>
@@ -277,11 +296,15 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
     <section className="z-card owes" aria-label="People on this bill">
       <h2 className="card-title">{b.split_mode === 'even' ? 'Split evenly' : 'Who owes what'}</h2>
       <ul className="plain-list">
-        {bill.participants.map((p) => {
+        {bill.participants.map((p, index) => {
           const payer = p.id === b.payer_participant_id;
+          const cents = Number(p.share_cents);
+          const nothing = cents === 0 && !payer;
+          const treated = !!split[index] && isTreatedShare(split[index]);
+          const extra = extrasOf(index);
           const canToggle = !payer && (bill.isOwner || (p.isMe && p.invite_status === 'accepted'));
           return (
-            <li key={p.id} className="owe-row">
+            <li key={p.id} className={`owe-row${extra ? ' has-extra' : ''}`}>
               <Avatar
                 name={p.display_name}
                 colourIndex={p.colour_index}
@@ -295,7 +318,19 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                   {p.isMe ? ' (you)' : ''}
                 </strong>
                 <span className={payer || p.paid_at ? 'good-ink small' : 'z-muted small'}>
-                  {payer ? 'Paid the bill' : p.paid_at ? 'Paid' : 'To pay'}
+                  {payer
+                    ? 'Paid the bill'
+                    : treated
+                      ? 'Treated'
+                      : nothing
+                        ? 'Nothing to pay'
+                        : cents < 0
+                          ? p.paid_at
+                            ? 'Paid back'
+                            : 'To get back'
+                          : p.paid_at
+                            ? 'Paid'
+                            : 'To pay'}
                   {!payer && STATUS[p.invite_status] ? ` · ${STATUS[p.invite_status]!.toLowerCase()}` : ''}
                   {bill.isOwner && !p.isLinked && !payer && p.invite_status === 'none' && (
                     <>
@@ -327,6 +362,8 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
               )}
               {payer ? (
                 <PaidTick paid payer name={p.display_name} />
+              ) : nothing ? (
+                <span className="paid-tick-space" aria-hidden="true" />
               ) : (
                 <PaidTick
                   paid={!!p.paid_at}
@@ -338,6 +375,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                   }
                 />
               )}
+              {extra && <span className="z-muted small owe-extra">{extra}</span>}
             </li>
           );
         })}
@@ -783,14 +821,18 @@ export function LocalBillDetail() {
                 <span className="owe-text">
                   <strong className="owe-name">{s.person.name}</strong>
                   <span className={s.index === d.payerIndex ? 'good-ink small' : 'z-muted small'}>
-                    {s.index === d.payerIndex ? 'Paid the bill' : s.person.paid ? 'Paid' : 'To pay'}
+                    {s.index === d.payerIndex
+                      ? 'Paid the bill'
+                      : s.shareCents === 0
+                        ? 'Nothing to pay'
+                        : s.person.paid
+                          ? 'Paid'
+                          : s.shareCents < 0
+                            ? 'To get back'
+                            : 'To pay'}
                   </span>
                 </span>
-                <span className="owe-amt amt">
-                  {fx && s.convertedCents != null
-                    ? formatMoney(s.convertedCents, fx.to)
-                    : formatMoney(s.shareCents, cur)}
-                </span>
+                <span className="owe-amt amt">{owedOn({ fx, currency: cur }, s)}</span>
               </li>
             ))}
           </ul>

@@ -1,4 +1,4 @@
-import type { ArithmeticResult, ParsedReceipt, Platform } from '@zeno/core';
+import type { ArithmeticResult, Credit, ParsedReceipt, Platform, Treat } from '@zeno/core';
 import type { LegalPending } from './legal';
 
 export type Tier = 'guest' | 'free' | 'paid';
@@ -124,7 +124,11 @@ export interface BillDetail {
       amountCents: number;
       counted?: boolean;
       inPrices?: boolean;
+      afterCharges?: boolean;
+      credit?: Credit | null;
     }[];
+    /** Someone's treat (absent on bills saved before treats). */
+    treat?: Treat | null;
     category: string | null;
     split_mode: 'items' | 'even';
     status: 'open' | 'settled';

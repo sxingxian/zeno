@@ -2583,3 +2583,120 @@ describe('combining bills', () => {
     expect((await post('/v1/bills/combine', { ids: Array(21).fill(MINE) })).status).toBe(400);
   });
 });
+
+describe('whose discount, and treats', () => {
+  const people = [{ name: 'Alicia', isOwner: true, isPayer: true }, { name: 'Ben' }, { name: 'Chen' }];
+  const bill = (over: Record<string, unknown>, credit?: unknown) =>
+    BillInput.safeParse({
+      items: [
+        { name: 'A', totalCents: 2000 },
+        { name: 'B', totalCents: 2000 },
+        { name: 'C', totalCents: 1000 },
+      ],
+      adjustments: [
+        { kind: 'discount', label: 'Voucher', amountCents: -2000, ...(credit ? { credit } : {}) },
+      ],
+      totalCents: 3000,
+      participants: people,
+      allocations: [[0], [1], [2]],
+      ...over,
+    });
+  const shares = (r: ReturnType<typeof bill>) =>
+    buildBillPayload(r.data!).participants.map((p) => p.shareCents);
+
+  it('gives the saving to one person, and the rest back or to others, always to the cent', () => {
+    expect(shares(bill({}))).toEqual([1200, 1200, 600]);
+    expect(shares(bill({}, { to: 2 }))).toEqual([2000, 2000, -1000]);
+    expect(shares(bill({}, { to: 2, rest: [1] }))).toEqual([2000, 1000, 0]);
+    expect(shares(bill({ treat: { who: [1], by: [0] } }))).toEqual([2400, 0, 600]);
+  });
+
+  it("refuses people who aren't on the bill, and a treat nobody pays for", () => {
+    expect(bill({}, { to: 3 }).success).toBe(false);
+    expect(bill({}, { to: 2, rest: [2] }).success).toBe(false);
+    expect(bill({ treat: { who: [0, 1, 2] } }).success).toBe(false);
+    expect(bill({ treat: { who: [1], by: [1] } }).success).toBe(false);
+    expect(bill({ treat: { who: [9] } }).success).toBe(false);
+  });
+});
+
+describe('balances', () => {
+  const ME = '00000000-0000-0000-0000-00000000000a';
+  const MEI = '00000000-0000-0000-0000-00000000000b';
+  const OTHER_MEI = '00000000-0000-0000-0000-00000000000c';
+  const ref = (n: number) => `${n}1111111-2222-4333-8444-555555555555`;
+  const row = (n: number, friend_name: string, friend_user: string | null, cents: number) => ({
+    participant_id: ref(n),
+    bill_id: ref(n),
+    merchant: 'Cafe',
+    category: null,
+    day: '2026-12-31',
+    currency: 'SGD',
+    total_cents: 1000,
+    cents,
+    settled_at: null,
+    you_paid: cents > 0,
+    can_mark: true,
+    friend_ref: ref(n),
+    friend_user,
+    friend_name,
+    friend_colour: 0,
+  });
+  let open: unknown[] = [];
+  let settled: unknown[] = [];
+  let paid = false;
+  beforeEach(() => {
+    paid = false;
+    routes['POST /rest/v1/rpc/mfa_satisfied'] = () => true;
+    routes['GET /rest/v1/entitlements'] = () =>
+      paid ? { tier: 'paid', status: 'active', lifetime: true, current_period_end: null } : null;
+    routes['GET /rest/v1/profiles'] = () => [];
+    routes['POST /rest/v1/rpc/friend_lines'] = (_u, init) => {
+      const b = JSON.parse(String(init.body)) as { p_user: string; p_settled: boolean };
+      // Only ever the caller's own.
+      expect(b.p_user).toBe(ME);
+      return b.p_settled ? settled : open;
+    };
+  });
+  const get = async (path: string) => {
+    const r = await createApp().request(
+      path,
+      { headers: { Authorization: `Bearer ${await token()}` } },
+      env(),
+      ctx,
+    );
+    return { status: r.status, text: await r.text() };
+  };
+
+  it('joins a typed name to the account that goes by it, and never shows an account id', async () => {
+    open = [row(1, 'Mei', MEI, 4000), row(2, ' mei ', null, 300), row(3, 'Arif', null, 100)];
+    settled = [row(4, 'Priya', null, 500), row(5, 'Arif', null, 500)];
+    const r = await get('/v1/balances');
+    expect(r.status).toBe(200);
+    expect(r.text).not.toContain(MEI);
+    const b = JSON.parse(r.text) as { friends: { name: string; lines: unknown[] }[]; settled: unknown[] };
+    expect(b.friends.map((f) => [f.name, f.lines.length])).toEqual([
+      ['Mei', 2],
+      ['Arif', 1],
+    ]);
+    expect(b.settled).toMatchObject([{ name: 'Priya' }]);
+  });
+
+  it('keeps a typed name apart when two accounts go by it', async () => {
+    open = [row(1, 'Mei', MEI, 1), row(2, 'Mei', OTHER_MEI, 2), row(3, 'Mei', null, 3)];
+    settled = [];
+    const b = JSON.parse((await get('/v1/balances')).text) as { friends: unknown[] };
+    expect(b.friends).toHaveLength(3);
+  });
+
+  it('keeps what was settled for Plus, and only for friends on your own bills', async () => {
+    open = [];
+    settled = [row(4, 'Priya', null, 500)];
+    expect((await get(`/v1/balances/${ref(4)}/settled`)).status).toBe(403);
+    paid = true;
+    const r = await get(`/v1/balances/${ref(4)}/settled`);
+    expect([r.status, (JSON.parse(r.text) as { lines: unknown[] }).lines.length]).toEqual([200, 1]);
+    expect((await get(`/v1/balances/${ref(9)}/settled`)).status).toBe(404);
+    expect((await get('/v1/balances/nope/settled')).status).toBe(404);
+  });
+});

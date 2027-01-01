@@ -26,11 +26,21 @@ import { Link, Navigate, useNavigate } from 'react-router';
 import { Icon } from '../components/Icon';
 import { MoneyInput } from '../components/MoneyInput';
 import { FlowHeader, Sheet } from '../components/ui';
+import {
+  countedDiscounts,
+  creditText,
+  discountNoun,
+  ExtraRow,
+  needsAsking,
+  WhoseCard,
+  WhoseSheet,
+} from '../components/extras';
 import { PhotoViewer } from '../components/PhotoViewer';
 import { loadReceiptPhoto } from '../lib/receipt-photo';
 import { EarnScansSheet, useRewardOffer } from '../components/EarnScans';
 import { useInDesk } from '../components/desk';
-import { useDraft } from '../lib/draft';
+import { computeShares, setCredit, useDraft } from '../lib/draft';
+import { extraPeople, tryShares } from '../lib/extras';
 import { useSession } from '../lib/session';
 import { CATEGORIES, formatDate } from '../lib/format';
 import { categoryLabel, categoryStyle } from '../lib/categories';
@@ -85,6 +95,7 @@ export function Check() {
   const navigate = useNavigate();
   const [itemEdit, setItemEdit] = useState<number | null>(null);
   const [adjEdit, setAdjEdit] = useState<number | null>(null);
+  const [asking, setAsking] = useState<number | null>(null);
   const taxName = useReceiptTax(draft?.receipt.currency).label;
   const KIND_LABEL = kindLabels(taxName);
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -432,6 +443,45 @@ export function Check() {
           onAddOther={() => addAdjustment('other')}
         />
 
+        {countedDiscounts(r.adjustments, (a) => isCounted(r, a)).map(({ a, index }) => {
+          const answer = draft.whose?.[a.label];
+          const alone = draft.people.length < 2;
+          const noun = discountNoun(a.label);
+          const say = (v: 'everyone' | 'one') =>
+            update((d) => ({ ...d, whose: { ...d.whose, [a.label]: v } }));
+          // With nobody else on the bill yet, the person is picked on the next screen.
+          const one = () => (alone ? say('one') : setAsking(index));
+          if (needsAsking(a, answer) && answer !== 'one')
+            return (
+              <WhoseCard
+                key={index}
+                adj={a}
+                currency={cur}
+                onEveryone={() => update((d) => setCredit(d, index, null))}
+                onOne={one}
+              />
+            );
+          return (
+            <ExtraRow
+              key={index}
+              icon="tag"
+              title={
+                answer === 'one' && !a.credit
+                  ? `The ${noun} is one person’s`
+                  : creditText(a, extraPeople(draft))
+              }
+              sub={
+                answer === 'one' && !a.credit
+                  ? 'You’ll pick who on the next screen. Tap to share it instead.'
+                  : a.credit
+                    ? 'Tap to change'
+                    : 'Tap if it was one person’s'
+              }
+              onClick={() => (answer === 'one' && !a.credit ? say('everyone') : one())}
+            />
+          );
+        })}
+
         <section className="z-card totals-card" aria-label="Totals check">
           <dl className="totals">
             {promos > 0 && (
@@ -546,6 +596,20 @@ export function Check() {
         </button>
       </div>
 
+      <WhoseSheet
+        adj={asking != null ? (r.adjustments[asking] ?? null) : null}
+        onClose={() => setAsking(null)}
+        people={extraPeople(draft)}
+        currency={cur}
+        complete={computeShares(draft).unassigned.length === 0}
+        shares={(credit) => tryShares({ ...setCredit(draft, asking!, credit), treat: null })}
+        onSave={(credit) => {
+          const i = asking!;
+          update((d) => setCredit(d, i, credit));
+          setAsking(null);
+        }}
+      />
+
       <ItemSheet
         index={itemEdit}
         item={itemEdit != null ? r.items[itemEdit] : undefined}
@@ -593,7 +657,12 @@ export function Check() {
         onClose={() => setAdjEdit(null)}
         onSave={(a) => {
           const i = adjEdit!;
-          setReceipt((rc) => ({ ...rc, adjustments: rc.adjustments.map((x, j) => (j === i ? a : x)) }));
+          setReceipt((rc) => ({
+            ...rc,
+            adjustments: rc.adjustments.map((x, j) =>
+              j === i ? { ...(x.credit && a.kind === 'discount' ? { credit: x.credit } : {}), ...a } : x,
+            ),
+          }));
           setAdjEdit(null);
         }}
         onDelete={() => {
@@ -1015,6 +1084,15 @@ function FeesCard({
   const inPrices = (k: FeeKind) =>
     (r.notCounted ?? []).includes(k) && (r.inclusive ?? []).includes(k as 'service' | 'tax');
 
+  /** What's known about the charge besides its amount, kept when the amount is corrected. */
+  const keep = (i: number) => {
+    const a = i >= 0 ? r.adjustments[i] : undefined;
+    return {
+      ...(a?.credit ? { credit: a.credit } : {}),
+      ...(a?.afterCharges ? { afterCharges: true } : {}),
+    };
+  };
+
   function setRate(k: FeeKind, text: string) {
     const i = idx[k];
     const clean = text.replace(/[^\d.]/g, '').slice(0, 6);
@@ -1027,6 +1105,7 @@ function FeesCard({
     );
     const prev = i >= 0 ? stripRate(r.adjustments[i]!.label) : '';
     put(i, {
+      ...keep(i),
       kind: k === 'tip' ? 'other' : k,
       label: `${(k === 'tip' ? 'Tip' : prev) || name(k)} ${rate}%`,
       ratePercent: rate,
@@ -1039,6 +1118,7 @@ function FeesCard({
     if (c === 0) return put(i, null);
     const prev = i >= 0 ? stripRate(r.adjustments[i]!.label) : '';
     put(i, {
+      ...keep(i),
       kind: k === 'tip' ? 'other' : k,
       label: (k === 'tip' ? 'Tip' : prev) || name(k),
       ratePercent: null,
@@ -1075,7 +1155,7 @@ function FeesCard({
       return a?.amountCents ? `Not counted · ${amt} on the receipt` : 'Not counted';
     }
     if (!a || !a.amountCents) return hint[k];
-    if (k === 'discount') return `−${amt} off the items`;
+    if (k === 'discount') return a.afterCharges ? `−${amt} off the total` : `−${amt} off the items`;
     return `${amt} on ${formatMoney(feeBase(k, r, idx[k]), cur)}`;
   };
 

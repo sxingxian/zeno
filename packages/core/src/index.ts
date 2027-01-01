@@ -9,3 +9,4 @@ export * from './fx';
 export * from './fees';
 export * from './legal';
 export * from './combine';
+export * from './extras';

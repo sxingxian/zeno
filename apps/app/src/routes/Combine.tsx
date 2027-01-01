@@ -730,14 +730,17 @@ function ResultCard({
 
 // ---------------------------------------------------------------- 4. share
 
-function ShareTotals({
+export function ShareTotals({
   bills,
   groups,
   results,
+  doneTo,
 }: {
   bills: ChosenBill[];
   groups: PersonGroup[];
   results: Combined[];
+  /** Where Done goes; the list of bills when left out. */
+  doneTo?: string;
 }) {
   const navigate = useNavigate();
   const desk = useInDesk();
@@ -872,7 +875,7 @@ function ShareTotals({
         <button
           type="button"
           className="z-btn z-btn--block z-btn--lg"
-          onClick={() => navigate(desk ? '/receipts' : '/history')}
+          onClick={() => navigate(doneTo ?? (desk ? '/receipts' : '/history'))}
         >
           Done
         </button>

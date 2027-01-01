@@ -16,6 +16,7 @@ import { adminLegalRoutes, meLegalRoutes, publicLegalRoutes, resendWebhook } fro
 import { legalTick } from './lib/legal';
 import { billingRoutes, stripeWebhook } from './routes/billing';
 import { billRoutes, participantRoutes } from './routes/bills';
+import { balanceRoutes } from './routes/balances';
 import { joinRoutes, linkRoutes } from './routes/links';
 import { meRoutes } from './routes/me';
 import { meNikoRoutes, nikoRoutes } from './routes/niko';
@@ -304,6 +305,7 @@ export function createApp(
   app.route('/v1/niko', nikoRoutes());
   app.route('/v1/bills', billRoutes());
   app.route('/v1/links', linkRoutes());
+  app.route('/v1/balances', balanceRoutes());
   app.route('/v1/join', joinRoutes());
   app.route('/v1/fx', deps.fx ?? fxRoutes());
   app.route('/v1/ads', adRoutes());

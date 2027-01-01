@@ -158,6 +158,8 @@ export function billsTitle(bills: readonly CombineBill[]): string {
 }
 
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+/** "Two", "Three", then figures. */
+export const countWord = (n: number) => WORDS[n] ?? String(n);
 /** Why some amounts are smaller than people's shares. Null when nothing cancelled out. */
 export function nettingNote(
   r: Combined,
@@ -168,10 +170,9 @@ export function nettingNote(
     (p) => p.lines.some((l) => l.kind === 'owed') && p.lines.some((l) => l.kind === 'owes'),
   );
   if (offset.length === 0 && r.payments.length >= r.separatePayments) return null;
-  const count = (n: number) => WORDS[n] ?? String(n);
   const fewer =
     r.payments.length > 0 && r.payments.length < r.separatePayments
-      ? ` ${count(r.payments.length)} ${r.payments.length === 1 ? 'payment' : 'payments'} instead of ${count(r.separatePayments).toLowerCase()}.`
+      ? ` ${countWord(r.payments.length)} ${r.payments.length === 1 ? 'payment' : 'payments'} instead of ${countWord(r.separatePayments).toLowerCase()}.`
       : '';
   const debtors = offset.filter((p) => p.netCents > 0);
   const paidFor = [
@@ -179,7 +180,11 @@ export function nettingNote(
   ];
   const who = groups.find((g) => g.id === debtors[0]?.group);
   const why =
-    debtors.length === 1 && paidFor.length === 1 && who
+    debtors.length === 1 &&
+    paidFor.length === 1 &&
+    who &&
+    // Owed for paying the bill, not for what was left of a voucher.
+    bills.find((b) => b.id === paidFor[0])?.people.some((p) => p.isPayer && who.refs.includes(p.ref))
       ? `${who.isMe ? 'You' : who.name} paid for ${bills.find((b) => b.id === paidFor[0])?.label ?? 'one bill'}, so that is taken off.`
       : 'What people owe each other is taken off.';
   return why + fewer;

@@ -345,3 +345,8 @@ An account holder sends a link or shows a QR code; friends open it without an ac
 - **A whole table on one Wi-Fi** starts its guest sessions from one address. Supabase → Authentication → Rate Limits → **anonymous sign-ins** defaults to 30 an hour per address; raise it (for example to 150) so a busy restaurant doesn't run out. Turnstile still checks each one.
 - Links close after 30 days. The daily purge (03:10 Singapore time) then deletes the link with the names and picks on it: at once if the bill was locked, or after another 30 days if it never was, so the payer can still renew it. The saved bill stays.
 - Nothing needs switching on, and there are no new secrets.
+
+## Friends, treats and vouchers
+
+- **Deploy order:** **Deploy Supabase** first (migration `20270102000100_friends_treats_discounts.sql`, after `20270101000100_claim_links.sql`), then `zeno-api`, then `zeno-app`. The migration works with the API already running, and both the new API and the new app need it.
+- Nothing to configure. Bills saved before this keep their shares exactly as they were.

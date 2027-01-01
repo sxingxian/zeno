@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { Portion } from '@zeno/core';
+import { CreditSchema, TreatSchema, type Portion } from '@zeno/core';
 import type { AppEnv, AuthUser, Env } from '../env';
 import { assertMfa, requireUser } from '../lib/auth';
 import { randomToken, sha256Hex } from '../lib/crypto';
-import { ApiError, notFound, parseJson } from '../lib/http';
+import { ApiError, badRequest, notFound, parseJson } from '../lib/http';
 import { burst } from '../lib/limits';
 import { serviceClient } from '../lib/supabase';
 import { assertFxAllowed, BillInput, buildBillPayload } from './bills';
@@ -63,6 +63,7 @@ type LinkReceipt = Pick<
   | 'adjustments'
   | 'totalCents'
   | 'fx'
+  | 'treat'
 >;
 type Pick<T, K extends keyof T> = { [P in K]: T[P] };
 
@@ -100,6 +101,7 @@ const receiptOf = (b: BillInput): LinkReceipt => ({
   adjustments: b.adjustments,
   totalCents: b.totalCents,
   fx: b.fx,
+  treat: b.treat,
 });
 
 /** Things that changed under someone's finger are 409 with a code the app explains. */
@@ -167,6 +169,7 @@ async function loadBill(env: Env, billId: string) {
     })),
     subtotalCents: b.subtotal_cents == null ? null : Number(b.subtotal_cents),
     adjustments: b.adjustments ?? [],
+    treat: b.treat ?? null,
     totalCents: Number(b.total_cents),
     fx:
       b.fx_currency && b.fx_rate != null && b.fx_source
@@ -213,7 +216,16 @@ async function view(env: Env, link: LinkRow, user: AuthUser) {
     items: r.items.map((i) => ({ name: i.name, qty: i.qty, totalCents: i.totalCents })),
     adjustments: r.adjustments
       .filter((a) => a.counted !== false)
-      .map((a) => ({ label: a.label, amountCents: a.amountCents })),
+      // Enough to work out every share on the phone, exactly as the server does.
+      .map((a) => ({
+        kind: a.kind,
+        label: a.label,
+        amountCents: a.amountCents,
+        ratePercent: a.ratePercent ?? null,
+        ...(a.afterCharges ? { afterCharges: true } : {}),
+        ...(a.credit ? { credit: a.credit } : {}),
+      })),
+    treat: r.treat ?? null,
     fx: r.fx ? { currency: r.fx.currency, rate: r.fx.rate } : null,
   });
 
@@ -404,6 +416,42 @@ export function linkRoutes() {
       p_num: b.num ?? null,
       p_den: b.den ?? null,
     });
+    return c.json(await view(c.env, await ownLink(c.env, user, link.id), user));
+  });
+
+  /**
+   * While friends are tapping: who is being treated, or whose discount it was.
+   * `discount` counts the charges friends see, in the order they're shown.
+   */
+  app.post('/:id/extras', async (c) => {
+    const user = c.get('user');
+    const link = await ownLink(c.env, user, c.req.param('id'));
+    const b = await parseJson(
+      c,
+      z.union([
+        z.object({ treat: TreatSchema.nullable() }),
+        z.object({ discount: z.number().int().min(0).max(19), credit: CreditSchema.nullable() }),
+      ]),
+    );
+    if (link.state !== 'open') throw new ApiError(409, 'bill_locked');
+    const shown = link.receipt.adjustments.filter((a) => a.counted !== false);
+    const target = 'discount' in b ? shown[b.discount] : null;
+    const receipt: LinkReceipt =
+      'treat' in b
+        ? { ...link.receipt, treat: b.treat }
+        : {
+            ...link.receipt,
+            adjustments: link.receipt.adjustments.map((a) => (a === target ? { ...a, credit: b.credit } : a)),
+          };
+    // The same rules as a saved bill: real people, a real discount, nobody both treated and paying.
+    const { people } = await peopleAndPicks(c.env, link.id);
+    const ok = BillInput.safeParse({
+      ...receipt,
+      participants: people.map((p) => ({ name: p.name, isOwner: p.is_owner, isPayer: p.is_payer })),
+      allocations: receipt.items.map(() => []),
+    });
+    if (!ok.success || ('discount' in b && !target)) throw badRequest('invalid_extras');
+    await rpc(c.env, 'set_bill_link_receipt', { p_owner: user.id, p_link: link.id, p_receipt: receipt });
     return c.json(await view(c.env, await ownLink(c.env, user, link.id), user));
   });
 

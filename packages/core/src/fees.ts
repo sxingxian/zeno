@@ -42,7 +42,7 @@ export function feeBase(kind: FeeKind, r: Receipt, exclude = -1): number {
   const of = (k: FeeKind) =>
     sum(
       r.adjustments
-        .filter((a, i) => i !== exclude && feeKind(a) === k && isCounted(r, a))
+        .filter((a, i) => i !== exclude && !a.afterCharges && feeKind(a) === k && isCounted(r, a))
         .map((a) => a.amountCents),
     );
   if (kind === 'discount') return items;
@@ -79,6 +79,25 @@ export function countedTotal(r: Receipt): number {
 export function recalcReceipt<T extends Receipt & { totalCents: number }>(r: T): T {
   const out = applyRates(r);
   return { ...out, totalCents: countedTotal(out) };
+}
+
+/**
+ * Vouchers are often taken off after service charge and tax. When the printed
+ * total only adds up that way, mark the discount so the charges stay as printed.
+ */
+export function withDiscountTiming<T extends Receipt & { totalCents: number }>(r: T, printed: number): T {
+  const late = (on: (i: number) => boolean) => ({
+    ...r,
+    adjustments: r.adjustments.map((a, i) =>
+      a.kind === 'discount' && a.amountCents < 0 && a.ratePercent == null && on(i)
+        ? { ...a, afterCharges: true }
+        : a,
+    ),
+  });
+  const fits = (x: T) => countedTotal(applyRates(x)) === printed;
+  if (fits(r)) return r;
+  const each = r.adjustments.map((_, i) => late((k) => k === i));
+  return [...each, late(() => true)].find(fits) ?? r;
 }
 
 /** Kinds switched off that change the total (they have an amount). */

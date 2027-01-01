@@ -1,5 +1,13 @@
 import { deleteReceiptPhoto, keepReceiptPhotoFor } from './receipt-photo';
-import type { ArithmeticResult, Conversion, ParsedReceipt, Portion } from '@zeno/core';
+import type {
+  ArithmeticResult,
+  Conversion,
+  Credit,
+  ParsedReceipt,
+  Portion,
+  ShareExtra,
+  Treat,
+} from '@zeno/core';
 import {
   checkArithmetic,
   convertShares,
@@ -8,11 +16,12 @@ import {
   inclusiveFrom,
   notCountedFrom,
   recalcReceipt,
-  splitByItems,
+  splitBill,
   withCountedFlags,
-  splitEvenly,
+  withDiscountTiming,
   validPortion,
   validRate,
+  validTreat,
 } from '@zeno/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { BillDetail, Person } from './types';
@@ -34,6 +43,13 @@ export interface Draft {
    */
   portions?: (Record<number, Portion> | null)[];
   mode: 'items' | 'even';
+  /** Someone's treat. Whose discount it was is kept with the discount itself. */
+  treat?: Treat | null;
+  /**
+   * "Whose voucher was it?", by the discount's label: 'everyone' once answered
+   * that way, 'one' when it was one person's but not chosen yet.
+   */
+  whose?: Record<string, 'everyone' | 'one'>;
   payerIndex: number;
   category: string | null;
   /**
@@ -66,6 +82,8 @@ function savedAdjustments(list: BillDetail['bill']['adjustments']): ParsedReceip
     amountCents: Number(a.amountCents),
     ...(a.counted === false ? { counted: false } : {}),
     ...(a.inPrices !== undefined ? { inPrices: a.inPrices } : {}),
+    ...(a.afterCharges ? { afterCharges: true } : {}),
+    ...(a.credit ? { credit: a.credit } : {}),
   }));
 }
 
@@ -103,12 +121,17 @@ export function newDraft(receipt: ParsedReceipt, check?: ArithmeticResult, owner
   return {
     // The amount to split follows the charges that count (prices that include
     // GST or service charge start with those switched off).
-    receipt: recalcReceipt({
-      ...receipt,
-      // Typed in by hand (null): there's no printed total to check against.
-      printedTotalCents:
-        receipt.printedTotalCents === undefined ? receipt.totalCents : receipt.printedTotalCents,
-    }),
+    receipt: recalcReceipt(
+      withDiscountTiming(
+        {
+          ...receipt,
+          // Typed in by hand (null): there's no printed total to check against.
+          printedTotalCents:
+            receipt.printedTotalCents === undefined ? receipt.totalCents : receipt.printedTotalCents,
+        },
+        receipt.printedTotalCents ?? receipt.totalCents,
+      ),
+    ),
     flagged,
     flagNotes,
     scannedAt: new Date().toISOString(),
@@ -177,6 +200,7 @@ export function toBillInput(d: Draft) {
           )
         : [],
     splitMode: d.mode,
+    treat: validTreat(d.treat, d.people.length),
     platform: 'pwa' as const,
     fx: activeFx(d) ? { currency: d.fx!.to, rate: d.fx!.rate, date: d.fx!.date, source: d.fx!.source } : null,
   };
@@ -248,6 +272,8 @@ export function fromBillDetail(b: BillDetail): Draft {
         amountCents: Number(a.amountCents),
         ...(a.counted === false ? { counted: false } : {}),
         ...(a.inPrices !== undefined ? { inPrices: a.inPrices } : {}),
+        ...(a.afterCharges ? { afterCharges: true } : {}),
+        ...(a.credit ? { credit: a.credit } : {}),
       })),
       totalCents: Number(b.bill.total_cents),
       notCounted: notCountedFrom(savedAdjustments(b.bill.adjustments)),
@@ -266,6 +292,11 @@ export function fromBillDetail(b: BillDetail): Draft {
     allocations,
     portions,
     mode: b.bill.split_mode,
+    treat: b.bill.treat ?? null,
+    // Answered when it was saved: no credit means everyone's.
+    whose: Object.fromEntries(
+      b.bill.adjustments.filter((a) => a.kind === 'discount').map((a) => [a.label, 'everyone' as const]),
+    ),
     payerIndex: Math.max(0, payer),
     category: b.bill.category,
     fx:
@@ -344,7 +375,10 @@ export interface ComputedShare {
   /** Share in the settle currency when the bill is converted. */
   convertedCents: number | null;
   itemsCents: number;
+  /** Their part of the charges everyone shares. */
   adjustmentsCents: number;
+  /** A voucher of theirs, or a treat. Already in `shareCents`. */
+  extras: ShareExtra[];
   lines: { name: string; cents: number; sharedBy: number; portion?: Portion; qty?: number }[];
 }
 
@@ -376,32 +410,19 @@ export function computeShares(d: Draft): Computed {
 
 function splitShares(d: Draft): { shares: ComputedShare[]; unassigned: number[] } {
   const ids = d.people.map((_, i) => `p${i}`);
-  const payerId = ids[d.payerIndex] ?? ids[0];
-  if (d.mode === 'even') {
-    const even = splitEvenly(d.receipt.totalCents, ids, payerId);
-    return {
-      shares: d.people.map((person, index) => ({
-        index,
-        person,
-        shareCents: even.get(ids[index]!)!,
-        convertedCents: null,
-        itemsCents: 0,
-        adjustmentsCents: 0,
-        lines: [],
-      })),
-      unassigned: [],
-    };
-  }
-  const r = splitByItems({
+  const r = splitBill({
     items: d.receipt.items.map((it, i) => ({
       name: it.name,
       totalCents: it.totalCents,
       assignees: (d.allocations[i] ?? []).filter((p) => p < ids.length).map((p) => ids[p]!),
       portions: Object.fromEntries(Object.entries(portionsOf(d, i)).map(([p, v]) => [`p${p}`, v])),
     })),
+    adjustments: withCountedFlags(d.receipt),
     totalCents: d.receipt.totalCents,
+    even: d.mode === 'even',
     participants: ids,
-    payerId,
+    payerId: ids[d.payerIndex] ?? ids[0],
+    treat: d.treat,
   });
   return {
     shares: r.shares.map((s, index) => ({
@@ -410,7 +431,8 @@ function splitShares(d: Draft): { shares: ComputedShare[]; unassigned: number[] 
       shareCents: s.shareCents,
       convertedCents: null,
       itemsCents: s.itemsCents,
-      adjustmentsCents: s.adjustmentsCents,
+      adjustmentsCents: s.feesCents,
+      extras: s.extras,
       lines: s.lines.map((l) => ({
         name: l.name ?? '',
         cents: l.cents,
@@ -425,4 +447,18 @@ function splitShares(d: Draft): { shares: ComputedShare[]; unassigned: number[] 
 
 export function recheck(d: Draft): ArithmeticResult {
   return checkArithmetic(d.receipt);
+}
+
+/** Set (or clear) whose discount it was. */
+export function setCredit(d: Draft, index: number, credit: Credit | null): Draft {
+  const a = d.receipt.adjustments[index];
+  if (!a) return d;
+  return {
+    ...d,
+    whose: { ...d.whose, [a.label]: 'everyone' },
+    receipt: {
+      ...d.receipt,
+      adjustments: d.receipt.adjustments.map((x, i) => (i === index ? { ...x, credit } : x)),
+    },
+  };
 }

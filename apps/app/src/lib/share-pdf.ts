@@ -4,12 +4,12 @@ import {
   circle,
   dashed,
   drawZeno,
+  evenWithItems,
   ensureShareFonts,
   firstName,
   nameIn,
   fit,
   GOOD,
-  lineLabel,
   longDate,
   MONO,
   owed,
@@ -17,6 +17,7 @@ import {
   SANS,
   SERIF,
   setSpacing,
+  shareRows,
   type ShareImageInput,
 } from './share-image';
 
@@ -241,25 +242,11 @@ function layout(
     c.y += text.length * LINE_H;
   };
 
-  const evenItems = input.even && (input.bill?.items?.length ?? 0) > 0;
+  const evenItems = evenWithItems(input);
   // Every person, every item.
   for (const share of input.shares) {
     // An even split lists the items once, below; each person is just their share.
-    const rows: Row[] = input.even
-      ? evenItems
-        ? []
-        : [[`Equal share of ${formatAmount(input.totalCents, cur)}`, formatAmount(share.shareCents, cur)]]
-      : [
-          ...share.lines.map((l) => [lineLabel(l), formatAmount(l.cents, cur)] as Row),
-          ...(share.adjustmentsCents !== 0
-            ? [
-                [
-                  input.feesLabel ?? 'Discount, service & GST',
-                  formatAmount(share.adjustmentsCents, cur),
-                ] as Row,
-              ]
-            : []),
-        ];
+    const rows: Row[] = evenItems ? [] : shareRows(input, share);
     room(BAND_H + 6 + LINE_H * Math.min(rows.length, 2));
     band(share, false);
     for (const r of rows) {

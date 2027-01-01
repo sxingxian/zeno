@@ -4,7 +4,10 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import encodeQR from 'qr';
 import { Icon } from './Icon';
 import { Avatar, Sheet } from './ui';
+import { extraLabel } from '../lib/extras';
+import { discountNoun } from './extras';
 import {
+  isTreated,
   linkTotals,
   openChat,
   owedText,
@@ -350,9 +353,20 @@ function PortionSheet({
   );
 }
 
-/** One person's share as a small receipt: their items, each charge, the total. */
+/** One person's share as a small receipt: their items, each charge, a voucher or a treat, the total. */
 export function ShareReceipt({ view, share }: { view: LinkView; share: LinkShare }) {
   const cur = view.receipt.currency;
+  // Someone being treated sees what they had, not what it cost.
+  const treated = isTreated(share);
+  const extra = share.extras.reduce((n, e) => n + e.cents, 0);
+  const label = (e: LinkShare['extras'][number]) =>
+    e.kind === 'voucher'
+      ? `Your ${discountNoun(view.receipt.adjustments[e.adjustment ?? -1]?.label ?? '')}`
+      : extraLabel(
+          e,
+          (i) => view.people[i]?.name ?? '',
+          (i) => view.receipt.adjustments[i]?.label ?? 'Voucher',
+        );
   return (
     <article className="z-paper share-receipt" aria-label={`${share.person.name}’s share`}>
       <p className="share-receipt-head">
@@ -369,8 +383,10 @@ export function ShareReceipt({ view, share }: { view: LinkView; share: LinkShare
       <ul className="plain-list">
         {view.splitMode === 'even' ? (
           <li>
-            <span>Equal share of {formatMoney(view.receipt.totalCents, cur)}</span>
-            <span>{formatAmount(share.cents, cur)}</span>
+            <span>
+              {extra ? 'Equal share' : `Equal share of ${formatMoney(view.receipt.totalCents, cur)}`}
+            </span>
+            <span>{treated ? '' : formatAmount(share.cents - extra, cur)}</span>
           </li>
         ) : (
           share.lines.map((l, i) => (
@@ -383,12 +399,12 @@ export function ShareReceipt({ view, share }: { view: LinkView; share: LinkShare
                     ? `, 1 of ${l.sharedBy}`
                     : ''}
               </span>
-              <span>{formatAmount(l.cents, cur)}</span>
+              <span>{treated ? '' : formatAmount(l.cents, cur)}</span>
             </li>
           ))
         )}
       </ul>
-      {share.fees.length > 0 && (
+      {!treated && share.fees.length + share.extras.length > 0 && (
         <ul className="plain-list share-receipt-fees">
           {share.fees.map((f, i) => (
             <li key={i}>
@@ -396,13 +412,19 @@ export function ShareReceipt({ view, share }: { view: LinkView; share: LinkShare
               <span>{formatAmount(f.amountCents, cur)}</span>
             </li>
           ))}
+          {share.extras.map((e, i) => (
+            <li key={`x${i}`} className={e.cents < 0 ? 'good-ink' : undefined}>
+              <span>{label(e)}</span>
+              <span>{formatAmount(e.cents, cur)}</span>
+            </li>
+          ))}
         </ul>
       )}
       <p className="share-receipt-total">
-        <span>Share</span>
-        <span>{owedText(view, share)}</span>
+        <span>{treated ? 'To pay' : share.cents < 0 ? 'To get back' : 'Share'}</span>
+        <span>{treated ? 'Nothing' : owedText(view, share)}</span>
       </p>
-      {view.receipt.fx && share.fxCents != null && (
+      {view.receipt.fx && share.fxCents != null && !treated && (
         <p className="share-receipt-fx">{formatMoney(share.cents, cur)} on the receipt</p>
       )}
     </article>
@@ -439,6 +461,10 @@ export function PayLine({ value, onChange }: { value: string; onChange: (v: stri
 export interface Reminder {
   name: string;
   merchant: string | null;
+  /** Several bills in one message. */
+  bills?: string[];
+  /** Bills of theirs, where your share is taken off. */
+  less?: string[];
   amount: string;
   url?: string | null;
 }

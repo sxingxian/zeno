@@ -1,7 +1,8 @@
 import { formatMoney } from '@zeno/core';
 import { ApiRequestError, Monkey, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, Navigate } from 'react-router';
+import { Link, Navigate, useSearchParams } from 'react-router';
+import { FriendsPanel } from './Friends';
 import { Icon } from '../components/Icon';
 import { Avatar, ErrorNote, PageHeader, SkeletonList, TabBar } from '../components/ui';
 import { api } from '../lib/clients';
@@ -50,6 +51,8 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
   const [error, setError] = useState<string | null>(null);
 
   const [links, setLinks] = useState<OpenLink[]>([]);
+  const [params, setParams] = useSearchParams();
+  const friends = !sharedOnly && params.get('show') === 'friends';
 
   const load = useCallback(
     async (before?: string) => {
@@ -181,215 +184,243 @@ export function History({ sharedOnly = false }: { sharedOnly?: boolean }) {
       <PageHeader title={sharedOnly ? 'Shared with you' : 'History'}>
         <AccountMenu />
       </PageHeader>
-      <main className="screen-main history-main">
-        {!sharedOnly && <InstallHint />}
-        <label className="search-pill history-search">
-          <Icon name="search" size={18} />
-          <span className="z-sr">Search receipts</span>
-          <input
-            type="search"
-            placeholder="Search merchant or category"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-
-        {quota && (
-          <section className="plan-card" aria-label="Plan usage">
-            <div className="z-between">
-              <p className="strong">{isGuest ? 'Guest' : me?.tier === 'paid' ? 'Plus' : 'Free plan'}</p>
-              {isGuest ? (
-                <Link to="/signup" className="plan-link">
-                  Create account
-                </Link>
-              ) : me?.tier !== 'paid' ? (
-                <Link to="/settings/plan" className="plan-link">
-                  Upgrade
-                </Link>
-              ) : null}
-            </div>
-            <p className="z-muted small">{quotaText(quota, me?.tier)}</p>
-            {quota.max != null && (
-              <div
-                className="usage"
-                role="progressbar"
-                aria-label="Scans used"
-                aria-valuemin={0}
-                aria-valuemax={quota.max}
-                aria-valuenow={used}
-              >
-                <span style={{ width: `${usedPct}%` }} />
-              </div>
-            )}
-            <EarnScansRow
-              quota={quota}
-              onEarned={(q) => {
-                rememberQuota(q);
-                setQuota(q);
-              }}
-            />
-            {isGuest ? (
-              <p className="z-muted tiny">Guest bills stay on this phone only.</p>
-            ) : me?.tier !== 'paid' && plans?.historyDaysFree ? (
-              <p className="z-muted tiny">Free history is kept for {plans.historyDaysFree} days.</p>
-            ) : null}
-          </section>
-        )}
-        <ErrorNote message={error} />
-
-        {links.length > 0 && (
-          <section className="tapping" aria-label="Friends are tapping">
-            <h2 className="month">FRIENDS ARE TAPPING</h2>
-            <ul className="plain-list bill-list">
-              {links.map((l) => (
-                <li key={l.id}>
-                  <Link to={`/tap/${l.id}`} className="bill-row">
-                    <span
-                      className="bill-icon"
-                      style={{ background: 'var(--z-shared-tint)' }}
-                      aria-hidden="true"
-                    >
-                      <Icon name="people" size={20} />
-                    </span>
-                    <span className="bill-main">
-                      <strong>{l.merchant ?? 'Receipt'}</strong>
-                      <span>
-                        {l.friends === 0 ? 'No one has joined yet' : `${l.done} of ${l.friends} done`}
-                      </span>
-                    </span>
-                    <span className="bill-side">
-                      <span className="amt">{formatMoney(Number(l.totalCents), l.currency)}</span>
-                      <span className="z-chip">Not locked</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {pending.map((b) => (
-          <section key={b.bill_id} className="request-card" aria-labelledby={`req-${b.bill_id}`}>
-            <div className="z-row">
-              <Avatar name={b.owner_name ?? '?'} colourIndex={0} size={36} />
-              <h2 id={`req-${b.bill_id}`} className="request-title">
-                {b.owner_name ?? 'Someone'}
-                {b.owner_username && <span className="z-muted at-handle"> @{b.owner_username}</span>} added
-                you to a bill
-              </h2>
-            </div>
-            <div className="request-bill">
-              <span>
-                <strong>{b.merchant ?? 'Receipt'}</strong>
-                <span>
-                  {formatDate(b.receipt_date ?? b.created_at, {
-                    weekday: 'short',
-                    day: 'numeric',
-                    month: 'short',
-                  })}{' '}
-                  · {Number(b.people)} people ·{' '}
-                  {b.fx_currency && b.fx_total_cents != null
-                    ? formatMoney(Number(b.fx_total_cents), b.fx_currency)
-                    : formatMoney(Number(b.total_cents), b.currency)}
-                </span>
-              </span>
-              <span className="request-share">
-                <span>Your share</span>
-                <strong className="z-mono">
-                  {b.fx_currency && b.my_fx_share_cents != null
-                    ? formatMoney(Number(b.my_fx_share_cents), b.fx_currency)
-                    : formatMoney(Number(b.my_share_cents ?? 0), b.currency)}
-                </strong>
-              </span>
-            </div>
-            <p className="z-muted small">
-              Your items plus your part of the fees and {receiptTaxName(b.currency, country)}.{' '}
-              <Link to={`/bills/${b.bill_id}`}>See the bill</Link>. Accept to keep it in your history; only
-              your share counts toward your spending.
-            </p>
-            <div className="two-col">
-              <button
-                type="button"
-                className="z-btn z-btn--ghost"
-                onClick={() => respond(b.my_participant_id!, 'decline')}
-              >
-                Not me
-              </button>
-              <button type="button" className="z-btn" onClick={() => respond(b.my_participant_id!, 'accept')}>
-                Accept
-              </button>
-            </div>
-          </section>
-        ))}
-
-        <AdSlot placement="history" />
-        <ConsentBanner />
-
-        {loading ? (
-          <SkeletonList rows={6} label="Loading bills" />
-        ) : rows.length === 0 && links.length > 0 && !query ? null : rows.length === 0 ? (
-          <div className="empty">
-            <Monkey width={96} height={96} />
-            <p className="z-display empty-title">{query ? 'No match' : 'No bills yet'}</p>
-            {!query && <p className="z-muted">Scan your first receipt and split it in under a minute.</p>}
-            {!query && (
-              <Link to="/scan" className="z-btn">
-                <Icon name="frame" /> Scan a receipt
-              </Link>
-            )}
-          </div>
-        ) : (
-          groups.map(([k, list], i) => (
-            <section key={k} aria-label={monthLabel(k)}>
-              <div className="month-head">
-                <h2 className="month">{monthLabel(k)}</h2>
-                {i === 0 && canCombine && (
-                  <Link to="/combine" className="combine-link">
-                    <Icon name="divide" size={17} /> Combine bills
-                  </Link>
-                )}
-              </div>
-              <ul className="plain-list bill-list">
-                {list.map((r) => {
-                  const cat = (r.category && CATEGORY_ICON[r.category]) || OTHER;
-                  return (
-                    <li key={r.id}>
-                      <Link to={r.href} className={`bill-row${r.shared ? ' is-shared' : ''}`}>
-                        <span className="bill-icon" style={{ background: cat.tint }} aria-hidden="true">
-                          <Icon name={cat.icon} size={20} />
-                        </span>
-                        <span className="bill-main">
-                          <strong>{r.merchant}</strong>
-                          <span>{r.sub}</span>
-                        </span>
-                        <span className="bill-side">
-                          <span className="amt">{r.amount}</span>
-                          {r.chip && (
-                            <span
-                              className={`z-chip ${r.chip.tone === 'good' ? 'z-chip--good' : r.chip.tone === 'warn' ? 'z-chip--warn' : ''}`}
-                            >
-                              {r.chip.text}
-                            </span>
-                          )}
-                        </span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))
-        )}
-        {more && signedIn && bills && (
+      {!sharedOnly && (
+        <div className="z-seg history-seg" role="group" aria-label="Show">
           <button
             type="button"
-            className="z-btn z-btn--soft z-btn--block"
-            onClick={() => load(bills[bills.length - 1]?.created_at)}
+            aria-pressed={!friends}
+            onClick={() => setParams({}, { replace: true, preventScrollReset: true })}
           >
-            Load older bills
+            Bills
           </button>
-        )}
-      </main>
+          <button
+            type="button"
+            aria-pressed={friends}
+            onClick={() => setParams({ show: 'friends' }, { replace: true, preventScrollReset: true })}
+          >
+            Friends
+          </button>
+        </div>
+      )}
+      {friends ? (
+        <main className="screen-main history-main">
+          <FriendsPanel />
+        </main>
+      ) : (
+        <main className="screen-main history-main">
+          {!sharedOnly && <InstallHint />}
+          <label className="search-pill history-search">
+            <Icon name="search" size={18} />
+            <span className="z-sr">Search receipts</span>
+            <input
+              type="search"
+              placeholder="Search merchant or category"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+
+          {quota && (
+            <section className="plan-card" aria-label="Plan usage">
+              <div className="z-between">
+                <p className="strong">{isGuest ? 'Guest' : me?.tier === 'paid' ? 'Plus' : 'Free plan'}</p>
+                {isGuest ? (
+                  <Link to="/signup" className="plan-link">
+                    Create account
+                  </Link>
+                ) : me?.tier !== 'paid' ? (
+                  <Link to="/settings/plan" className="plan-link">
+                    Upgrade
+                  </Link>
+                ) : null}
+              </div>
+              <p className="z-muted small">{quotaText(quota, me?.tier)}</p>
+              {quota.max != null && (
+                <div
+                  className="usage"
+                  role="progressbar"
+                  aria-label="Scans used"
+                  aria-valuemin={0}
+                  aria-valuemax={quota.max}
+                  aria-valuenow={used}
+                >
+                  <span style={{ width: `${usedPct}%` }} />
+                </div>
+              )}
+              <EarnScansRow
+                quota={quota}
+                onEarned={(q) => {
+                  rememberQuota(q);
+                  setQuota(q);
+                }}
+              />
+              {isGuest ? (
+                <p className="z-muted tiny">Guest bills stay on this phone only.</p>
+              ) : me?.tier !== 'paid' && plans?.historyDaysFree ? (
+                <p className="z-muted tiny">Free history is kept for {plans.historyDaysFree} days.</p>
+              ) : null}
+            </section>
+          )}
+          <ErrorNote message={error} />
+
+          {links.length > 0 && (
+            <section className="tapping" aria-label="Friends are tapping">
+              <h2 className="month">FRIENDS ARE TAPPING</h2>
+              <ul className="plain-list bill-list">
+                {links.map((l) => (
+                  <li key={l.id}>
+                    <Link to={`/tap/${l.id}`} className="bill-row">
+                      <span
+                        className="bill-icon"
+                        style={{ background: 'var(--z-shared-tint)' }}
+                        aria-hidden="true"
+                      >
+                        <Icon name="people" size={20} />
+                      </span>
+                      <span className="bill-main">
+                        <strong>{l.merchant ?? 'Receipt'}</strong>
+                        <span>
+                          {l.friends === 0 ? 'No one has joined yet' : `${l.done} of ${l.friends} done`}
+                        </span>
+                      </span>
+                      <span className="bill-side">
+                        <span className="amt">{formatMoney(Number(l.totalCents), l.currency)}</span>
+                        <span className="z-chip">Not locked</span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {pending.map((b) => (
+            <section key={b.bill_id} className="request-card" aria-labelledby={`req-${b.bill_id}`}>
+              <div className="z-row">
+                <Avatar name={b.owner_name ?? '?'} colourIndex={0} size={36} />
+                <h2 id={`req-${b.bill_id}`} className="request-title">
+                  {b.owner_name ?? 'Someone'}
+                  {b.owner_username && <span className="z-muted at-handle"> @{b.owner_username}</span>} added
+                  you to a bill
+                </h2>
+              </div>
+              <div className="request-bill">
+                <span>
+                  <strong>{b.merchant ?? 'Receipt'}</strong>
+                  <span>
+                    {formatDate(b.receipt_date ?? b.created_at, {
+                      weekday: 'short',
+                      day: 'numeric',
+                      month: 'short',
+                    })}{' '}
+                    · {Number(b.people)} people ·{' '}
+                    {b.fx_currency && b.fx_total_cents != null
+                      ? formatMoney(Number(b.fx_total_cents), b.fx_currency)
+                      : formatMoney(Number(b.total_cents), b.currency)}
+                  </span>
+                </span>
+                <span className="request-share">
+                  <span>Your share</span>
+                  <strong className="z-mono">
+                    {b.fx_currency && b.my_fx_share_cents != null
+                      ? formatMoney(Number(b.my_fx_share_cents), b.fx_currency)
+                      : formatMoney(Number(b.my_share_cents ?? 0), b.currency)}
+                  </strong>
+                </span>
+              </div>
+              <p className="z-muted small">
+                Your items plus your part of the fees and {receiptTaxName(b.currency, country)}.{' '}
+                <Link to={`/bills/${b.bill_id}`}>See the bill</Link>. Accept to keep it in your history; only
+                your share counts toward your spending.
+              </p>
+              <div className="two-col">
+                <button
+                  type="button"
+                  className="z-btn z-btn--ghost"
+                  onClick={() => respond(b.my_participant_id!, 'decline')}
+                >
+                  Not me
+                </button>
+                <button
+                  type="button"
+                  className="z-btn"
+                  onClick={() => respond(b.my_participant_id!, 'accept')}
+                >
+                  Accept
+                </button>
+              </div>
+            </section>
+          ))}
+
+          <AdSlot placement="history" />
+          <ConsentBanner />
+
+          {loading ? (
+            <SkeletonList rows={6} label="Loading bills" />
+          ) : rows.length === 0 && links.length > 0 && !query ? null : rows.length === 0 ? (
+            <div className="empty">
+              <Monkey width={96} height={96} />
+              <p className="z-display empty-title">{query ? 'No match' : 'No bills yet'}</p>
+              {!query && <p className="z-muted">Scan your first receipt and split it in under a minute.</p>}
+              {!query && (
+                <Link to="/scan" className="z-btn">
+                  <Icon name="frame" /> Scan a receipt
+                </Link>
+              )}
+            </div>
+          ) : (
+            groups.map(([k, list], i) => (
+              <section key={k} aria-label={monthLabel(k)}>
+                <div className="month-head">
+                  <h2 className="month">{monthLabel(k)}</h2>
+                  {i === 0 && canCombine && (
+                    <Link to="/combine" className="combine-link">
+                      <Icon name="divide" size={17} /> Combine bills
+                    </Link>
+                  )}
+                </div>
+                <ul className="plain-list bill-list">
+                  {list.map((r) => {
+                    const cat = (r.category && CATEGORY_ICON[r.category]) || OTHER;
+                    return (
+                      <li key={r.id}>
+                        <Link to={r.href} className={`bill-row${r.shared ? ' is-shared' : ''}`}>
+                          <span className="bill-icon" style={{ background: cat.tint }} aria-hidden="true">
+                            <Icon name={cat.icon} size={20} />
+                          </span>
+                          <span className="bill-main">
+                            <strong>{r.merchant}</strong>
+                            <span>{r.sub}</span>
+                          </span>
+                          <span className="bill-side">
+                            <span className="amt">{r.amount}</span>
+                            {r.chip && (
+                              <span
+                                className={`z-chip ${r.chip.tone === 'good' ? 'z-chip--good' : r.chip.tone === 'warn' ? 'z-chip--warn' : ''}`}
+                              >
+                                {r.chip.text}
+                              </span>
+                            )}
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))
+          )}
+          {more && signedIn && bills && (
+            <button
+              type="button"
+              className="z-btn z-btn--soft z-btn--block"
+              onClick={() => load(bills[bills.length - 1]?.created_at)}
+            >
+              Load older bills
+            </button>
+          )}
+        </main>
+      )}
       <TabBar />
     </div>
   );

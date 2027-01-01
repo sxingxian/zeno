@@ -20,6 +20,8 @@ Shared packages: `packages/core` (money, receipt schema, arithmetic checks, fair
 - **Shared bills.** An owner can add people by name, by Zeno friend, or by email invite. Linked people get a request, choose to accept, and then see that bill only (row-level security), counting only their share in their own spending.
 - **Claim links.** The payer can send a link or QR code instead of splitting it themselves: friends tap what they had, whole items or parts, with no account. The payer locks it and it becomes an ordinary bill.
 - **Combined bills.** Several bills added up to one total each: people matched by account or name, what they owe each other taken off, in the fewest payments, one picture to share.
+- **Friends.** What each friend owes you (or you owe them) across every open bill, settled in one tap. What you've settled before, by year, is part of Plus.
+- **Treats and vouchers.** Someone can be treated, with the cost shared by the people you pick; a voucher or card discount can go to the person who brought it, and whatever is left of it is paid back or shared.
 - **Money.** Integer cents everywhere. Shares are computed with exact rational maths and largest-remainder rounding, on the server, so they always add up to the receipt total.
 - **Payments.** Plus prices are set in the admin portal and created in Stripe automatically. Live and test keys run side by side (as in Zyra) with a mode switch in the admin portal. Stripe Checkout and Billing Portal; entitlements also accept App Store and Google Play sources for the native apps.
 
