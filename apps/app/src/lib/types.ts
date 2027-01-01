@@ -59,6 +59,8 @@ export interface Quota {
   resetsOn: string;
   /** Extra scans from watching ads this period (included in `max`). */
   bonus?: number;
+  /** How many pictures one upload may hold (admin setting). */
+  uploadMax?: number;
 }
 
 export interface ScanResponse {

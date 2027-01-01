@@ -1,9 +1,11 @@
 import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { FlowHeader, Spinner } from '../components/ui';
+import { PeekPage } from '../components/Peek';
+import { Spinner } from '../components/ui';
 import { api } from '../lib/clients';
 import { useSession } from '../lib/session';
+import { JoinShell } from './Join';
 
 const KEY = 'zeno-invite';
 
@@ -58,31 +60,29 @@ export function Invite() {
   }, [ready, signedIn, navigate]);
 
   if (!ready) return <Spinner />;
+  if (signedIn && !error) return <Spinner label="Opening the bill" />;
   return (
-    <div className="screen">
-      <FlowHeader title="Bill invite" backTo="/" />
-      <main className="screen-main narrow z-stack">
+    <JoinShell>
+      <PeekPage awake={!error} size={210} />
+      <main className="screen-main">
         {error ? (
           <>
-            <p className="z-note z-note--warn">{error}</p>
-            <Link to="/history" className="z-btn z-btn--block">
-              Go to history
+            <h1>That didn’t work</h1>
+            <p>{error}</p>
+            <Link to="/home" className="z-btn z-btn--block">
+              Go to Home
             </Link>
           </>
-        ) : signedIn ? (
-          <Spinner label="Opening the bill" />
         ) : (
           <>
-            <h2 className="z-display big-title">Someone added you to a bill</h2>
-            <p className="z-muted">
-              Sign in or create a free account to see it. You choose whether to keep it in your history.
-            </p>
-            <Link to="/signin?next=/invite" className="z-btn z-btn--block z-btn--lg">
+            <h1>Someone added you to a bill</h1>
+            <p>Sign in or create a free account to see it. You choose whether to keep it.</p>
+            <Link to="/signin?next=/invite" className="z-btn z-btn--block">
               Continue with email
             </Link>
           </>
         )}
       </main>
-    </div>
+    </JoinShell>
   );
 }

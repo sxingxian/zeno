@@ -11,11 +11,11 @@ const FACE =
   'M100 82 C88 68 62 72 64 98 C66 126 82 150 100 152 C118 150 134 126 136 98 C138 72 112 68 100 82 Z';
 
 /** 1A · Welcome, light: Zeno soaking in an onsen, steam, ripples, a swaying leaf. */
-export function OnsenScene() {
+export function OnsenScene({ view = '60 60 560 460' }: { view?: string }) {
   return (
     <svg
       className="scene-svg"
-      viewBox="60 60 560 460"
+      viewBox={view}
       preserveAspectRatio="xMidYMid slice"
       aria-hidden="true"
       focusable="false"
@@ -206,4 +206,9 @@ export function MailScene() {
       </svg>
     </div>
   );
+}
+
+/** The onsen again, closer in: behind the sheet on the first visit Home. */
+export function HomeScene() {
+  return <OnsenScene view="90 190 500 400" />;
 }

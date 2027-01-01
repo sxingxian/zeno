@@ -190,7 +190,7 @@ export function Share() {
   }, [input, shown, asPdf, format]);
 
   // After Done or Back clears the draft, don't bounce to History while the router moves on.
-  if (!draft || !input) return leaving.current ? null : <Navigate to="/history" replace />;
+  if (!draft || !input) return leaving.current ? null : <Navigate to="/home" replace />;
   const d = draft;
   const owed = (sh: (typeof input.shares)[number]) => owedOn(input, sh);
   const title = d.receipt.merchant ?? 'Your bill';

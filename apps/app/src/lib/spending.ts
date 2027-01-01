@@ -198,7 +198,10 @@ export function currenciesIn(totals: readonly MonthTotal[], months: readonly str
 export function sumOf(totals: readonly MonthTotal[], months: readonly string[], currency: string) {
   return totals
     .filter((t) => t.currency === currency && months.includes(t.month))
-    .reduce((s, t) => ({ mine: s.mine + t.mineCents, bills: s.bills + t.billsCents }), { mine: 0, bills: 0 });
+    .reduce(
+      (s, t) => ({ mine: s.mine + t.mineCents, bills: s.bills + t.billsCents, count: s.count + t.bills }),
+      { mine: 0, bills: 0, count: 0 },
+    );
 }
 
 export interface KindSum {

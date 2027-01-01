@@ -21,7 +21,7 @@ function safeNext(next: string | null): string {
     ? next
     : nikoAsked()
       ? '/settings/data#superior-niko'
-      : '/history';
+      : '/home';
 }
 
 /** Where the "Confirm my email" link lands (Supabase confirms, then redirects here). */

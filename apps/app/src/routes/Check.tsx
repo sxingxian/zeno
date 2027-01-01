@@ -149,7 +149,7 @@ export function Check() {
   // Router navigations run as transitions, so after clearing the draft on the way
   // out this screen renders once more: stay blank instead of bouncing to History.
   if (!draft || !check)
-    return leaving.current ? null : <Navigate to={desk ? '/receipts' : '/history'} replace />;
+    return leaving.current ? null : <Navigate to={desk ? '/receipts' : '/home'} replace />;
 
   const r = draft.receipt;
   const cur = r.currency;
@@ -157,7 +157,7 @@ export function Check() {
   const editingBill = draft.editing?.entry === 'check' ? draft.editing : null;
   // Where Back goes: the bill being edited; on a computer Receipts; otherwise History, where a bill that
   // isn't saved yet waits to be carried on with. Never the scanner: that would cost another scan.
-  const leaveTo = editingBill?.returnTo ?? (desk ? '/receipts' : '/history');
+  const leaveTo = editingBill?.returnTo ?? (desk ? '/receipts' : '/home');
   function leave() {
     setConfirmLeave(false);
     leaving.current = true;

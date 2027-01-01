@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { Icon, type IconName } from '../components/Icon';
 import { CodeBoxes, rememberAuthenticator } from '@zeno/ui';
-import { Avatar, ErrorNote, PageHeader, Sheet, SubHeader, TabBar } from '../components/ui';
+import { Avatar, ErrorNote, PageHeader, Sheet, SubHeader } from '../components/ui';
 import {
   APP_ICONS,
   applyAppIcon,
@@ -288,7 +288,7 @@ export function SettingsHome() {
               >
                 {ending ? 'Deleting…' : 'Delete and end'}
               </button>
-              <Link to="/signup?next=/history" className="z-btn z-btn--block z-btn--lg">
+              <Link to="/signup?next=/home" className="z-btn z-btn--block z-btn--lg">
                 Create account
               </Link>
             </div>
@@ -296,7 +296,7 @@ export function SettingsHome() {
         </Sheet>
         <p className="z-muted tiny center">Zeno · made in Singapore</p>
       </main>
-      <TabBar />
+
     </div>
   );
 }

@@ -1,22 +1,21 @@
 import { formatAmount, formatMoney } from '@zeno/core';
 import { ApiRequestError, Monkey, errorMessage } from '@zeno/ui';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { RemindSheet, type Reminder } from '../components/claim';
-import { DeskPage, SectionError, SkeletonCard, toast } from '../components/desk';
+import { SectionError, SkeletonCard, toast } from '../components/desk';
 import { Icon } from '../components/Icon';
-import { Avatar, ErrorNote, FlowHeader, Sheet, SkeletonList } from '../components/ui';
+import { PeekPage } from '../components/Peek';
+import { colourVar, tintOf } from '../components/people';
+import { TabBar } from '../components/TabBar';
+import { ErrorNote, FlowHeader, PageHeader, SkeletonList, initialOf } from '../components/ui';
 import {
-  balanceNote,
-  balanceTitle,
   currencyOrder,
   headline,
-  lineWhose,
   loadBalances,
   loadSettled,
   moneyList,
   nets,
-  owner,
   pairTotals,
   reminderFor,
   settleLines,
@@ -24,9 +23,8 @@ import {
   type Friend,
   type FriendFace,
   type FriendLine,
-  type Net,
 } from '../lib/balances';
-import { categoryStyle } from '../lib/categories';
+import { useGoBack } from '../lib/back';
 import { billName } from '../lib/draft';
 import { shortDay } from '../lib/format';
 import { useSession } from '../lib/session';
@@ -57,163 +55,137 @@ const biggestFirst = (order: string[]) => (a: Friend, b: Friend) => {
   return top(b) - top(a);
 };
 
-/** "owes you S$32.10 and RM24.00", on the right of a friend's row. */
-function Owes({ list }: { list: Net[] }) {
-  if (list.length === 0) return <span className="friend-owes z-muted">even</span>;
+/** Their picture or initial, on their own colour. */
+function Face({ f }: { f: FriendFace }) {
+  const [broken, setBroken] = useState(false);
   return (
-    <span className="friend-owes">
-      {list.map((n, i) => {
-        const turn = i > 0 && Math.sign(n.cents) !== Math.sign(list[i - 1]!.cents);
-        return (
-          <span key={n.currency} className={i ? 'friend-also' : undefined}>
-            {(i === 0 || turn) && (
-              <span className={n.cents > 0 ? 'good-ink' : 'warn-ink'}>
-                {n.cents > 0 ? 'owes you' : 'you owe'}{' '}
-              </span>
-            )}
-            <strong className="amt">
-              {i > 0 && !turn && 'and '}
-              {formatMoney(Math.abs(n.cents), n.currency)}
-            </strong>
-          </span>
-        );
-      })}
+    <span className="pal-face" aria-hidden="true">
+      {f.avatarUrl && !broken ? (
+        <img src={f.avatarUrl} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+      ) : (
+        initialOf(f.name)
+      )}
     </span>
   );
 }
 
-function billCount(f: Friend, short = false): string {
+function PalRow({ f, order, current }: { f: Friend; order: string[]; current?: boolean }) {
+  const list = nets(f.lines, order);
   const n = f.lines.length;
-  const theirs = f.lines.filter((l) => !l.youPaid).length;
-  const bills = `${n} ${n === 1 ? 'bill' : 'bills'}`;
-  if (short || theirs === 0 || theirs === n) return bills;
-  return `${bills}, ${theirs === 1 ? 'one is' : `${theirs} are`} ${owner(f.name)}`;
-}
-
-function FriendRows({
-  friends,
-  order,
-  current,
-  short,
-}: {
-  friends: Friend[];
-  order: string[];
-  current?: Friend | null;
-  short?: boolean;
-}) {
   return (
-    <ul className="plain-list">
-      {friends.map((f) => (
-        <li key={f.ref}>
-          <Link
-            to={`/friends/${f.ref}`}
-            replace={!!short}
-            className={`pal-row${f === current ? ' is-on' : ''}`}
-            aria-current={f === current ? 'true' : undefined}
-          >
-            <Avatar
-              name={f.name}
-              colourIndex={f.colourIndex}
-              size={short ? 36 : 42}
-              src={f.avatarUrl}
-              onZeno={f.onZeno}
-            />
-            <span className="owe-text">
-              <strong className="owe-name">{f.name}</strong>
-              <span className="z-muted small">{billCount(f, short)}</span>
-            </span>
-            <Owes list={nets(f.lines, order)} />
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <Link
+      to={`/friends/${f.ref}`}
+      replace={current !== undefined}
+      className={`pal${current ? ' is-on' : ''}`}
+      aria-current={current ? 'true' : undefined}
+      style={{ background: colourVar(f.colourIndex) }}
+    >
+      <Face f={f} />
+      <span className="pal-text">
+        <strong>{f.name}</strong>
+        <span>{n === 1 ? '1 bill' : `${n} bills`}</span>
+      </span>
+      <span className="pal-amt">
+        {list.length === 0 && 'Even'}
+        {list.map((x, i) =>
+          i === 0 ? (
+            <span key={x.currency}>{formatMoney(Math.abs(x.cents), x.currency)}</span>
+          ) : (
+            <small key={x.currency}>
+              {Math.sign(x.cents) === Math.sign(list[0]!.cents) ? 'and ' : x.cents > 0 ? 'owes you ' : 'you owe '}
+              {formatMoney(Math.abs(x.cents), x.currency)}
+            </small>
+          ),
+        )}
+      </span>
+    </Link>
   );
 }
 
-/** Friends with nothing open, folded away. */
-function SettledFriends({ list, start = false }: { list: FriendFace[]; start?: boolean }) {
-  const [open, setOpen] = useState(start);
-  if (list.length === 0) return null;
-  return (
-    <section className={`settled-friends${open ? ' is-open' : ''}`}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <strong>All settled</strong>
-        <span className="z-muted">
-          {list.length} {list.length === 1 ? 'friend' : 'friends'}
-        </span>
-        <Icon name="back" size={16} stroke={2} />
-      </button>
-      {open && (
-        <ul className="plain-list">
-          {list.map((f) => (
-            <li key={f.ref}>
-              <Link to={`/friends/${f.ref}`} className="pal-row">
-                <Avatar name={f.name} colourIndex={f.colourIndex} size={32} onZeno={f.onZeno} />
-                <span className="owe-text">
-                  <strong className="owe-name">{f.name}</strong>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/** E1: what each friend owes you, across every bill. Lives under History, next to Bills. */
-export function FriendsPanel() {
-  const { data, error, load } = useBalances();
-  if (error)
-    return (
-      <>
-        <ErrorNote message={error} />
-        <button type="button" className="z-btn z-btn--soft" onClick={() => void load()}>
-          Try again
-        </button>
-      </>
-    );
-  if (!data) return <SkeletonList rows={4} label="Adding up what’s owed" />;
-  if (data.friends.length + data.settled.length === 0)
-    return (
-      <div className="empty">
-        <Monkey width={96} height={96} />
-        <p className="z-display empty-title">No one owes you yet</p>
-        <p className="z-muted">Split a bill with friends and what each of them owes adds up here.</p>
-      </div>
-    );
-  const order = currencyOrder(data.friends);
-  const { back, owe, backBills } = headline(data.friends);
-  const top = back[0] ?? owe[0];
-  const others = (back.length ? back : owe).slice(1);
-  const from =
-    others.length === 1 && back.length ? backBills.filter((l) => l.currency === others[0]!.currency) : [];
+/** Everyone with something open, in two groups, then everyone who's even. */
+function PalGroups({ data, order, current }: { data: Balances; order: string[]; current?: Friend | null }) {
+  const sorted = [...data.friends].sort(biggestFirst(order));
+  const way = (f: Friend) => Math.sign(nets(f.lines, order)[0]?.cents ?? 0);
+  const groups = [
+    { name: 'Owe you', list: sorted.filter((f) => way(f) > 0) },
+    { name: 'You owe', list: sorted.filter((f) => way(f) < 0).reverse() },
+    { name: 'Even, with open bills', list: sorted.filter((f) => way(f) === 0) },
+  ].filter((g) => g.list.length > 0);
+  const on = (f: Friend) => (current === undefined ? undefined : f === current);
   return (
     <>
-      <section className="z-card friends-sum" aria-label="In total">
-        {top ? (
-          <>
-            <span className="z-muted">{back.length ? 'Coming back to you' : 'You owe'}</span>
-            <strong className="friends-total">{formatMoney(top.cents, top.currency)}</strong>
-            {(others.length > 0 || (back.length > 0 && owe.length > 0)) && (
-              <span className="z-muted small">
-                {others.length > 0 &&
-                  `plus ${moneyList(others)}${from.length === 1 ? ' from one bill' : ''}. `}
-                {back.length > 0 && owe.length > 0 && `You owe ${moneyList(owe)}.`}
-              </span>
-            )}
-          </>
-        ) : (
-          <strong className="z-display friends-even">You’re all settled up</strong>
-        )}
-      </section>
-      {data.friends.length > 0 && (
-        <section className="z-card owes" aria-label="Friends">
-          <FriendRows friends={[...data.friends].sort(biggestFirst(order))} order={order} />
+      {groups.map((g) => (
+        <section key={g.name} className="pals" aria-label={g.name}>
+          <h2 className="h2">{g.name}</h2>
+          {g.list.map((f) => (
+            <PalRow key={f.ref} f={f} order={order} current={on(f)} />
+          ))}
+        </section>
+      ))}
+      {data.settled.length > 0 && (
+        <section>
+          <h2 className="h2">All settled</h2>
+          <ul className="plain-list">
+            {data.settled.map((f) => (
+              <li key={f.ref}>
+                <Link to={`/friends/${f.ref}`} className="even-row" replace={current !== undefined}>
+                  <span className="pal-face" style={{ width: 40, height: 40, fontSize: 22, background: tintOf(f.colourIndex) }} aria-hidden="true">
+                    {initialOf(f.name)}
+                  </span>
+                  <strong>{f.name}</strong>
+                </Link>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
-      <SettledFriends list={data.settled} start={data.friends.length === 0} />
     </>
+  );
+}
+
+/** "S$81.93 owed to you, you owe S$21.30." */
+function inAll(data: Balances): string {
+  const { back, owe } = headline(data.friends);
+  if (back.length + owe.length === 0) return 'Nothing owed either way.';
+  const parts = [
+    back.length && `${moneyList(back)} owed to you`,
+    owe.length && `${back.length ? 'you' : 'You'} owe ${moneyList(owe)}`,
+  ].filter(Boolean);
+  return `${parts.join(', ')}.`;
+}
+
+/** What each friend owes you, and what you owe them, across every bill. */
+export function Friends() {
+  const { ready, session } = useSession();
+  const { data, error, load } = useBalances();
+  const order = useMemo(() => currencyOrder(data?.friends ?? []), [data]);
+  if (ready && !session) return <Navigate to="/" replace />;
+  const still = error ? (
+    <>
+      <h2>That didn’t load</h2>
+      <p>{error}</p>
+      <button type="button" className="z-btn z-btn--block" onClick={() => void load()}>
+        Try again
+      </button>
+    </>
+  ) : data && data.friends.length + data.settled.length === 0 ? (
+    <>
+      <h2>No one owes you yet</h2>
+      <p>Split a bill and what each friend owes adds up here.</p>
+      <Link to="/scan" className="z-btn z-btn--block">
+        <Icon name="frame" size={21} /> Split a bill
+      </Link>
+    </>
+  ) : null;
+  return (
+    <div className="screen with-tabbar">
+      <PageHeader title="Friends" />
+      {still ? <PeekPage /> : <p className="page-sub">{data ? inAll(data) : 'Adding up what’s owed…'}</p>}
+      <main className="screen-main" style={still ? undefined : { gap: 26 }}>
+        {still ?? (data ? <PalGroups data={data} order={order} /> : <SkeletonList rows={4} label="Adding up what’s owed" />)}
+      </main>
+      <TabBar />
+    </div>
   );
 }
 
@@ -270,113 +242,114 @@ const direction = (lines: readonly FriendLine[]) =>
 const oneCurrency = (lines: readonly FriendLine[]) => new Set(lines.map((l) => l.currency)).size <= 1;
 const paidBy = (l: FriendLine, name: string) => (l.youPaid ? 'you paid' : `${name} paid`);
 
-function FriendLines({ lines, name, done = false }: { lines: FriendLine[]; name: string; done?: boolean }) {
-  const one = !done && oneCurrency(lines);
-  const sign = done ? 1 : direction(lines);
-  return (
-    <ul className="plain-list">
-      {lines.map((l) => {
-        const st = categoryStyle(l.category);
-        return (
-          <li key={l.id}>
-            <Link to={l.local ? `/local/${l.billId}` : `/bills/${l.billId}`} className="friend-line">
-              <span className="bill-icon" style={{ background: st.tint }} aria-hidden="true">
-                <Icon name={st.icon} size={19} />
-              </span>
-              <span className="owe-text">
-                <strong className="owe-name">{l.merchant ?? 'Receipt'}</strong>
-                <span className="z-muted small">
-                  {shortDay(l.date)}, {paidBy(l, name)}
-                </span>
-              </span>
-              <span className="friend-owes">
-                <strong className={`amt${done ? ' z-muted' : l.cents * sign < 0 ? ' good-ink' : ''}`}>
-                  {lineAmount(l, one, sign)}
-                </strong>
-                <span className="z-muted">{lineWhose(l, name)}</span>
-              </span>
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
-  );
+
+/** Who owes whom, and how much, as the top of their page. */
+function lead(f: Friend, total: readonly { currency: string; cents: number }[]) {
+  const n = total[0];
+  if (!n) return { words: f.lines.length ? `You and ${f.name} are` : `You and ${f.name} are all`, amount: f.lines.length ? 'Even' : 'Settled' };
+  return {
+    words: n.cents > 0 ? `${f.name} owes you` : `You owe ${f.name}`,
+    amount: formatMoney(Math.abs(n.cents), n.currency),
+  };
 }
 
-/** E3: which bills this payment covers. */
-function SettleSheet({
+function alsoText(name: string, total: readonly { currency: string; cents: number }[]): string | null {
+  const more = total.slice(1);
+  if (more.length === 0) return null;
+  const a = moneyList(more.filter((n) => n.cents > 0));
+  const b = moneyList(more.filter((n) => n.cents < 0));
+  return [a && `${name} also owes you ${a}.`, b && `You also owe ${name} ${b}.`].filter(Boolean).join(' ');
+}
+
+/** The open bills between you, each ticked to be part of this payment, and the one button that settles them. */
+function SettleBills({
   friend,
-  open,
   order,
-  onClose,
   onDone,
+  pinned = false,
 }: {
   friend: Friend;
-  open: boolean;
   order: string[];
-  onClose: () => void;
   onDone: (n: number) => Promise<void>;
+  /** The button stays at the foot of the phone's screen. */
+  pinned?: boolean;
 }) {
   const [left, setLeft] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (open) {
-      setLeft([]);
-      setError(null);
-    }
-  }, [open]);
   const { name, lines } = friend;
   const ticked = lines.filter((l) => l.canMark && !left.includes(l.id));
   const list = nets(ticked, order);
   const theyPay = list.filter((n) => n.cents > 0);
   const iPay = list.filter((n) => n.cents < 0);
-  const title =
-    theyPay.length && iPay.length
-      ? `${name} paid you ${moneyList(theyPay)}, and you paid ${moneyList(iPay)}?`
-      : theyPay.length
-        ? `${name} paid you ${moneyList(theyPay)}?`
-        : iPay.length
-          ? `You paid ${name} ${moneyList(iPay)}?`
-          : ticked.length
-            ? `You and ${name} are even?`
-            : 'Which bills?';
+  const label = busy
+    ? 'Saving…'
+    : ticked.length === 0
+      ? 'Choose a bill'
+      : theyPay.length && iPay.length
+        ? 'Mark both as paid'
+        : theyPay.length
+          ? `${name} paid me ${moneyList(theyPay)}`
+          : iPay.length
+            ? `I paid ${name} ${moneyList(iPay)}`
+            : 'Mark as settled';
   const one = oneCurrency(lines);
   const sign = direction(lines);
-  const locked = lines.some((l) => !l.canMark);
+  const button = (
+    <button
+      type="button"
+      className="z-btn z-btn--block"
+      disabled={busy || ticked.length === 0}
+      aria-busy={busy}
+      onClick={() => {
+        setBusy(true);
+        setError(null);
+        settleLines(ticked)
+          .then(() => onDone(ticked.length))
+          .catch((e) => setError(failed(e)))
+          .finally(() => setBusy(false));
+      }}
+    >
+      {label}
+    </button>
+  );
   return (
-    <Sheet open={open} onClose={onClose} title={title}>
-      {lines.length > 1 && (
-        <p className="sheet-text z-muted">Untick a bill if it isn’t part of this payment.</p>
-      )}
-      <ul className="plain-list settle-list">
+    <section aria-label="Open bills">
+      <h2 className="h2">{lines.length === 1 ? 'One bill' : 'Which bills?'}</h2>
+      <p className="hint-line">
+        {lines.length === 1 ? 'Tick it off once it’s paid.' : 'Untick any that this payment doesn’t cover.'}
+      </p>
+      <ul className="plain-list">
         {lines.map((l) => {
           const on = ticked.includes(l);
+          const to = l.local ? `/local/${l.billId}` : `/bills/${l.billId}`;
           return (
             <li key={l.id}>
-              <label className={`pick-row settle-row${on ? ' is-on' : ''}`}>
+              <label className="tick-row">
                 <input
                   type="checkbox"
                   className="z-sr"
+                  aria-label={`${l.merchant ?? 'Receipt'}, ${formatMoney(Math.abs(l.cents), l.currency)}`}
                   checked={on}
                   disabled={busy || !l.canMark}
                   onChange={() => setLeft(on ? [...left, l.id] : left.filter((x) => x !== l.id))}
                 />
-                <span className="pick-box" aria-hidden="true">
-                  {on && <Icon name="check" size={17} stroke={2.6} />}
+                <span className="tick" aria-hidden="true">
+                  <Icon name="check" size={17} stroke={2.8} />
                 </span>
-                <span className="bill-main">
-                  <strong>{l.merchant ?? 'Receipt'}</strong>
+                <span className="tick-text">
+                  <Link to={to}>{l.merchant ?? 'Receipt'}</Link>
                   <span>
+                    {shortDay(l.date)}, {paidBy(l, name)}
                     {!l.canMark
-                      ? 'Ticked by whoever added this bill'
+                      ? '. Only whoever added it can tick it off'
                       : l.youPaid
                         ? l.cents > 0
-                          ? `${owner(name)} share`
-                          : `Back to ${name}`
+                          ? ''
+                          : `. Back to ${name}`
                         : l.cents < 0
-                          ? `Your share of ${owner(name)} bill`
-                          : 'Back to you'}
+                          ? '. This is your share'
+                          : '. Back to you'}
                   </span>
                 </span>
                 <span className="amt">{lineAmount(l, one, sign)}</span>
@@ -385,43 +358,65 @@ function SettleSheet({
           );
         })}
       </ul>
-      {locked && (
-        <p className="z-note small">
-          You paid a bill that someone else added to Zeno, so only they can tick it off.
-        </p>
-      )}
       <ErrorNote message={error} />
-      <button
-        type="button"
-        className="z-btn z-btn--block z-btn--lg"
-        disabled={busy || ticked.length === 0}
-        aria-busy={busy}
-        onClick={() => {
-          setBusy(true);
-          setError(null);
-          settleLines(ticked)
-            .then(() => onDone(ticked.length))
-            .catch((e) => setError(failed(e)))
-            .finally(() => setBusy(false));
-        }}
-      >
-        {busy
-          ? 'Saving…'
-          : theyPay.length
-            ? 'Yes, it arrived'
-            : iPay.length
-              ? 'Yes, I’ve paid'
-              : 'Yes, settle them'}
-      </button>
-      <p className="z-muted small center">
-        {theyPay.length > 0 && 'Check your bank first. '}Zeno ticks off these shares; it doesn’t move money.
-        You can undo it on each bill.
+      {pinned ? <div className="footer-cta">{button}</div> : button}
+      <p className="hint-line center" style={{ marginTop: 14 }}>
+        {theyPay.length > 0 && 'Check your bank first. '}Zeno doesn’t move money. You can undo this on each bill.
       </p>
-    </Sheet>
+    </section>
   );
 }
 
-/** E2: you and one friend. */
+/** What you've settled before, by year. Part of Plus. */
+function SettledBefore({ friend, plus }: { friend: Friend; plus: boolean }) {
+  const past = useSettled(friend, plus);
+  if (!plus)
+    return (
+      <div className="tile">
+        <span className="tile-text">
+          <strong>Settled before</strong>
+          <span>Every past bill with {friend.name}</span>
+        </span>
+        <Link to="/settings/plan" className="pill-btn">
+          See Plus
+        </Link>
+      </div>
+    );
+  return (
+    <section>
+      <h2 className="h2">Settled before</h2>
+      {past.loading && <SkeletonCard lines={3} />}
+      <ErrorNote message={past.error} />
+      {!past.loading && !past.error && past.years.length === 0 && (
+        <p className="hint-line">Nothing settled with {friend.name} yet.</p>
+      )}
+      {past.years.map(([year, lines]) => (
+        <div key={year}>
+          <p className="section-label" style={{ marginTop: 12 }}>
+            {year}
+          </p>
+          <ul className="plain-list">
+            {lines.map((l) => (
+              <li key={l.id}>
+                <Link to={l.local ? `/local/${l.billId}` : `/bills/${l.billId}`} className="tick-row" style={{ textDecoration: 'none', minHeight: 60 }}>
+                  <span className="tick-text">
+                    <strong>{l.merchant ?? 'Receipt'}</strong>
+                    <span>
+                      {shortDay(l.date)}, {paidBy(l, friend.name)}
+                    </span>
+                  </span>
+                  <span className="amt z-muted">{lineAmount(l, false)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** You and one friend: what's owed, which bills, one button to settle. */
 export function FriendPage() {
   const { ready, session, me } = useSession();
   const { ref } = useParams();
@@ -429,25 +424,20 @@ export function FriendPage() {
   const navigate = useNavigate();
   const { data, error, load } = useBalances();
   const [remind, setRemind] = useState<Reminder | null>(null);
-  const [settling, setSettling] = useState(false);
   const plus = me?.tier === 'paid';
   const friend = useMemo(() => (data ? findFriend(data, ref) : null), [data, ref]);
   const order = useMemo(() => (data ? currencyOrder(data.friends) : []), [data]);
-  const history = useSettled(friend, plus);
   const myName = billName(me?.profile?.display_name ?? '');
   const pair = useMemo(() => (friend ? pairTotals(friend, myName) : null), [friend, myName]);
 
   if (ready && !session) return <Navigate to="/" replace />;
-  const list = '/history?show=friends';
   if (!data || !friend || !pair)
     return (
       <div className="screen">
-        <FlowHeader title="Friend" backTo={list} />
+        <FlowHeader title="Friend" backTo="/friends" />
         <main className="screen-main">
-          {error ? (
-            <ErrorNote message={error} />
-          ) : data ? (
-            <ErrorNote message="That friend isn’t on any of your bills now." />
+          {error || data ? (
+            <ErrorNote message={error ?? 'That friend isn’t on any of your bills now.'} />
           ) : (
             <SkeletonList rows={4} label="Loading" />
           )}
@@ -459,159 +449,97 @@ export function FriendPage() {
     return <ShareTotals {...pair} doneTo={`/friends/${friend.ref}`} />;
   const total = nets(friend.lines, order);
   return (
-    <div className="screen">
-      <FlowHeader title={`You and ${friend.name}`} backTo={list} />
-      <main className={`screen-main${open ? ' with-footer' : ''}`}>
-        <div className="friend-head">
-          <Avatar
-            name={friend.name}
-            colourIndex={friend.colourIndex}
-            size={72}
-            src={friend.avatarUrl}
-            onZeno={friend.onZeno}
-          />
-          <h2 className="z-display page-lead">{balanceTitle(friend.name, total, open)}</h2>
-          <p className="z-muted">
-            {open ? balanceNote(friend.name, friend.lines, total) : 'Nothing is waiting between you.'}
-          </p>
-        </div>
-        <ErrorNote message={error} />
-        {open && (
-          <>
-            <section className="z-card owes" aria-label="Open bills">
-              <FriendLines lines={friend.lines} name={friend.name} />
-            </section>
-            <div className={total.some((n) => n.cents > 0) ? 'two-col' : undefined}>
-              {total.some((n) => n.cents > 0) && (
-                <button
-                  type="button"
-                  className="z-btn z-btn--ghost"
-                  onClick={() => setRemind(reminderFor(friend, total))}
-                >
-                  <Icon name="chat" size={18} /> Remind
-                </button>
-              )}
-              <button
-                type="button"
-                className="z-btn z-btn--ghost z-btn--block"
-                onClick={() => navigate(`/friends/${friend.ref}?step=share`)}
-              >
-                <Icon name="share" size={18} /> Share
-              </button>
-            </div>
-          </>
-        )}
-        {plus ? (
-          <>
-            {history.loading && <SkeletonList rows={2} label="Loading what you’ve settled" />}
-            <ErrorNote message={history.error} />
-            {history.years.map(([year, lines]) => (
-              <section key={year} className="settled-year" aria-label={`Settled in ${year}`}>
-                <h3 className="section-label">Settled in {year}</h3>
-                <div className="z-card owes">
-                  <FriendLines lines={lines} name={friend.name} done />
-                </div>
-              </section>
-            ))}
-          </>
-        ) : (
-          <section className="one-currency">
-            <span>
-              <strong>What you’ve settled before</strong>
-              <span className="z-muted small">Every bill with {friend.name}, by year. Part of Plus.</span>
-            </span>
-            <Link to="/settings/plan" className="z-btn z-btn--sm">
-              See Plus
-            </Link>
-          </section>
-        )}
-      </main>
-      {open && (
-        <div className="footer-cta">
-          <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={() => setSettling(true)}>
-            Settle up
+    <div className="screen is-friend">
+      <FriendTop friend={friend} total={total} onBack="/friends">
+        {total.some((n) => n.cents > 0) && (
+          <button type="button" className="pill-btn" onClick={() => setRemind(reminderFor(friend, total))}>
+            <Icon name="chat" size={18} /> Remind
           </button>
-        </div>
-      )}
-      <SettleSheet
-        friend={friend}
-        open={settling}
-        order={order}
-        onClose={() => setSettling(false)}
-        onDone={async () => {
-          await load();
-          setSettling(false);
-        }}
-      />
+        )}
+        {open && (
+          <button
+            type="button"
+            className="z-icon-btn"
+            aria-label="Share what’s owed"
+            onClick={() => navigate(`/friends/${friend.ref}?step=share`)}
+          >
+            <Icon name="share" size={19} />
+          </button>
+        )}
+      </FriendTop>
+      <main className={`screen-main${open ? ' with-footer' : ''}`}>
+        <ErrorNote message={error} />
+        {open ? (
+          <SettleBills key={friend.ref} friend={friend} order={order} pinned onDone={load} />
+        ) : (
+          <p className="z-muted">Nothing is waiting between you.</p>
+        )}
+        <SettledBefore friend={friend} plus={plus} />
+      </main>
       <RemindSheet to={remind} onClose={() => setRemind(null)} />
     </div>
   );
 }
 
-// ---------------------------------------------------------------- desktop
-
-function LineTable({ lines, name, done = false }: { lines: FriendLine[]; name: string; done?: boolean }) {
-  const navigate = useNavigate();
-  const one = oneCurrency(lines);
-  const sign = done ? 1 : direction(lines);
+function FriendTop({
+  friend,
+  total,
+  onBack,
+  children,
+}: {
+  friend: Friend;
+  total: readonly { currency: string; cents: number }[];
+  onBack?: string;
+  children?: ReactNode;
+}) {
+  const t = lead(friend, total);
+  const also = alsoText(friend.name, total);
+  const even = total.length === 0;
   return (
-    <div className="z-scroll-x">
-      <table className={`z-table desk-table friend-table${done ? ' is-done' : ''}`}>
-        <thead>
-          <tr>
-            <th scope="col">Date</th>
-            <th scope="col">Bill</th>
-            <th scope="col">Who paid</th>
-            <th scope="col" className="num">
-              Share{one && lines[0] ? ` (${lines[0].currency})` : ''}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {lines.map((l) => {
-            const to = l.local ? null : `/receipts/${l.billId}`;
-            return (
-              <tr
-                key={l.id}
-                className={to ? 'is-link' : undefined}
-                onClick={to ? () => navigate(to) : undefined}
-              >
-                <td className="nowrap">{shortDay(l.date)}</td>
-                <td>
-                  {to ? (
-                    <Link to={to} onClick={(e) => e.stopPropagation()}>
-                      {l.merchant ?? 'Receipt'}
-                    </Link>
-                  ) : (
-                    (l.merchant ?? 'Receipt')
-                  )}
-                </td>
-                <td>{l.youPaid ? 'You' : name}</td>
-                <td className="num amt">{lineAmount(l, one, sign)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    <div
+      className="friend-top"
+      style={{
+        background: even ? tintOf(friend.colourIndex) : colourVar(friend.colourIndex),
+        ...(even ? { color: 'var(--z-ink)' } : {}),
+      }}
+    >
+      <div className="head-row">
+        {onBack ? <BackTo to={onBack} /> : <span />}
+        <span className="head-side">{children}</span>
+      </div>
+      <p className="friend-lead">{t.words}</p>
+      <h1 className={`big-money${t.amount.length > 9 ? ' is-long' : ''}`} style={{ margin: 0 }}>
+        {t.amount}
+      </h1>
+      {also && <p className="friend-also">{also}</p>}
     </div>
   );
 }
 
-/** E5: friends on the computer (Plus), list and details side by side. */
+function BackTo({ to }: { to: string }) {
+  const back = useGoBack();
+  return (
+    <button type="button" className="z-icon-btn" aria-label="Back to friends" onClick={() => back(to)}>
+      <Icon name="back" size={21} />
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------- desktop
+
+/** Friends on the computer (Plus): the list, with the chosen friend beside it. */
 export function FriendsDesk() {
   const { me } = useSession();
   const { ref } = useParams();
   const location = useLocation();
   const { data, error, load } = useBalances();
   const [remind, setRemind] = useState<Reminder | null>(null);
-  const [settling, setSettling] = useState(false);
   const order = useMemo(() => (data ? currencyOrder(data.friends) : []), [data]);
   const friends = useMemo(() => [...(data?.friends ?? [])].sort(biggestFirst(order)), [data, order]);
   const friend = useMemo(
     () => (data ? (findFriend(data, ref) ?? (ref ? null : (friends[0] ?? null))) : null),
     [data, ref, friends],
   );
-  const history = useSettled(friend, true);
   const myName = billName(me?.profile?.display_name ?? '');
   const sharing = new URLSearchParams(location.search).get('step') === 'share';
   const pair = useMemo(
@@ -619,118 +547,63 @@ export function FriendsDesk() {
     [friend, sharing, myName],
   );
   if (friend?.lines.length && pair) return <ShareTotals {...pair} doneTo={`/friends/${friend.ref}`} />;
-
-  const { back, owe } = headline(data?.friends ?? []);
-  const sub = !data
-    ? undefined
-    : back.length + owe.length === 0
-      ? 'You’re all settled up.'
-      : [back.length && `${moneyList(back)} coming back to you.`, owe.length && `You owe ${moneyList(owe)}.`]
-          .filter(Boolean)
-          .join(' ');
   const total = friend ? nets(friend.lines, order) : [];
+  const none = !!data && data.friends.length + data.settled.length === 0;
   return (
-    <DeskPage crumbs={[{ label: 'Friends' }]} title="Friends" sub={sub}>
-      {error ? (
-        <section className="z-card">
+    <div className="desk-two">
+      <div className="desk-list">
+        <h1 className="desk-h1">Friends</h1>
+        <p className="z-muted">{data ? inAll(data) : ' '}</p>
+        {error ? (
           <SectionError message={error} onRetry={() => void load()} />
-        </section>
-      ) : !data ? (
-        <div className="friends-desk">
-          <section className="z-card">
-            <SkeletonCard />
-          </section>
-          <section className="z-card">
-            <SkeletonCard lines={6} />
-          </section>
-        </div>
-      ) : data.friends.length + data.settled.length === 0 ? (
-        <section className="z-card">
-          <p className="desk-empty">Split a bill with friends and what each of them owes adds up here.</p>
-        </section>
-      ) : (
-        <div className="friends-desk">
-          <div className="friends-side">
-            {friends.length > 0 && (
-              <section className="z-card friends-list" aria-label="Friends">
-                <FriendRows friends={friends} order={order} current={friend} short />
-              </section>
-            )}
-            <SettledFriends list={data.settled} start={friends.length === 0} />
-          </div>
-          {friend ? (
-            <section className="z-card friend-panel" aria-label={friend.name}>
-              <header className="friend-panel-head">
-                <Avatar
-                  name={friend.name}
-                  colourIndex={friend.colourIndex}
-                  size={54}
-                  src={friend.avatarUrl}
-                  onZeno={friend.onZeno}
-                />
-                <div>
-                  <h2 className="z-display">{balanceTitle(friend.name, total, friend.lines.length > 0)}</h2>
-                  {total.length > 1 && (
-                    <p className="z-muted small">{balanceNote(friend.name, friend.lines, total)}</p>
-                  )}
-                </div>
-                {friend.lines.length > 0 && (
-                  <span className="friend-actions">
-                    {total.some((n) => n.cents > 0) && (
-                      <button
-                        type="button"
-                        className="z-btn z-btn--ghost"
-                        onClick={() => setRemind(reminderFor(friend, total))}
-                      >
-                        Remind
-                      </button>
-                    )}
-                    <button type="button" className="z-btn" onClick={() => setSettling(true)}>
-                      Settle up
-                    </button>
-                  </span>
-                )}
-              </header>
+        ) : !data ? (
+          <SkeletonCard lines={5} />
+        ) : none ? (
+          <p className="z-muted">Split a bill and what each friend owes adds up here.</p>
+        ) : (
+          <PalGroups data={data} order={order} current={friend} />
+        )}
+      </div>
+      <section className="desk-pane" aria-label={friend?.name ?? 'Friend'}>
+        {friend ? (
+          <>
+            <FriendTop friend={friend} total={total}>
               {friend.lines.length > 0 && (
-                <>
-                  <h3 className="z-display">Open</h3>
-                  <LineTable lines={friend.lines} name={friend.name} />
-                </>
+                <Link to={`/friends/${friend.ref}?step=share`} className="pill-btn">
+                  <Icon name="share" size={18} /> Share
+                </Link>
               )}
-              {history.loading && <SkeletonCard lines={3} />}
-              {history.error && <SectionError message={history.error} />}
-              {history.years.map(([year, lines]) => (
-                <div key={year}>
-                  <h3 className="z-display">Settled in {year}</h3>
-                  <LineTable lines={lines} name={friend.name} done />
-                </div>
-              ))}
-            </section>
-          ) : (
-            <section className="z-card">
-              <p className="desk-empty">
-                {ref
-                  ? 'That friend isn’t on any of your bills now.'
-                  : 'Pick a friend to see your bills together.'}
-              </p>
-            </section>
-          )}
-          {friend && (
-            <SettleSheet
-              friend={friend}
-              open={settling}
-              order={order}
-              onClose={() => setSettling(false)}
-              onDone={async (n) => {
-                await load();
-                setSettling(false);
-                toast(`${n} ${n === 1 ? 'share' : 'shares'} ticked off`);
-              }}
-            />
-          )}
-        </div>
-      )}
+              {total.some((n) => n.cents > 0) && (
+                <button type="button" className="pill-btn" onClick={() => setRemind(reminderFor(friend, total))}>
+                  <Icon name="chat" size={18} /> Remind
+                </button>
+              )}
+            </FriendTop>
+            <div className="desk-pane-body desk-cols">
+              {friend.lines.length > 0 ? (
+                <SettleBills
+                  key={friend.ref}
+                  friend={friend}
+                  order={order}
+                  onDone={async (n) => {
+                    await load();
+                    toast(`${n} ${n === 1 ? 'share' : 'shares'} ticked off`);
+                  }}
+                />
+              ) : (
+                <p className="z-muted">Nothing is waiting between you.</p>
+              )}
+              <SettledBefore friend={friend} plus />
+            </div>
+          </>
+        ) : data && !none ? (
+          <div className="none">
+            <Monkey width={90} height={90} />
+            <p>{ref ? 'That friend isn’t on any of your bills now' : 'Choose a friend to see your bills together'}</p>
+          </div>
+        ) : null}
+      </section>
       <RemindSheet to={remind} onClose={() => setRemind(null)} />
-    </DeskPage>
+    </div>
   );
 }

@@ -53,7 +53,7 @@ export function Send() {
   if (!view)
     return error ? (
       <div className="screen">
-        <FlowHeader title="Send the bill" backTo="/history" />
+        <FlowHeader title="Send the bill" backTo="/home" />
         <main className="screen-main">
           <ErrorNote message={error} />
         </main>

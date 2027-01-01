@@ -529,7 +529,7 @@ export function Scan() {
 
   function cancelCrop() {
     endCrop()?.bitmap.close();
-    if (handed && !long) goBack('/history');
+    if (handed && !long) goBack('/home');
     else void startCamera();
   }
 
@@ -593,7 +593,7 @@ export function Scan() {
           className="z-btn z-btn--block z-btn--soft z-btn--lg"
           onClick={() => {
             stopCamera();
-            goBack('/history');
+            goBack('/home');
           }}
         >
           Leave
@@ -731,7 +731,7 @@ export function Scan() {
               aria-label="Close"
               onClick={() => {
                 stopCamera();
-                goBack('/history');
+                goBack('/home');
               }}
             >
               <Icon name="close" />

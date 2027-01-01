@@ -64,7 +64,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
     load();
   }, [load]);
 
-  const back = desktop ? '/receipts' : '/history';
+  const back = desktop ? '/receipts' : '/home';
   if (missing && desktop)
     return (
       <DeskPage
@@ -171,7 +171,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
           className="z-btn z-btn--ghost"
           onClick={() =>
             act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'decline' })).then(() =>
-              navigate('/history'),
+              navigate('/home'),
             )
           }
         >
@@ -554,7 +554,7 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
                 className="z-btn z-btn--block z-btn--ghost"
                 onClick={() =>
                   act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'leave' })).then(() =>
-                    navigate('/history'),
+                    navigate('/home'),
                   )
                 }
               >
@@ -694,7 +694,7 @@ export function LocalBillDetail() {
   if (bill === null)
     return (
       <div className="screen">
-        <FlowHeader title="Bill" backTo="/history" />
+        <FlowHeader title="Bill" backTo="/home" />
         <main className="screen-main">
           <p className="z-note">This bill isn’t on this phone any more.</p>
         </main>
@@ -717,7 +717,7 @@ export function LocalBillDetail() {
     <div className="screen">
       <FlowHeader
         title={d.receipt.merchant ?? 'Receipt'}
-        backTo="/history"
+        backTo="/home"
         action={
           <button
             type="button"
@@ -846,7 +846,7 @@ export function LocalBillDetail() {
             className="z-btn z-btn--block z-btn--ghost"
             onClick={async () => {
               await deleteLocalBill(bill.id);
-              navigate('/history', { replace: true });
+              navigate('/home', { replace: true });
             }}
           >
             Delete from phone

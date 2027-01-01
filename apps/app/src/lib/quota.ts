@@ -7,7 +7,7 @@ import { useSession } from './session';
 import type { Quota } from './types';
 
 /**
- * The last known scan allowance, shared by History, the Scan button and the
+ * The last known scan allowance, shared by Home, the Add button and the
  * Scan screen, so an empty allowance goes straight to typing the items in
  * without ever opening the camera.
  */
@@ -19,7 +19,11 @@ export function rememberQuota(q: Quota | null) {
   // Scan responses leave the ad bonus out: keep the one we know for the same period.
   const prev = last?.quota;
   const bonus = q.bonus ?? (prev && prev.resetsOn === q.resetsOn ? prev.bonus : undefined);
-  last = { quota: { ...q, ...(bonus === undefined ? {} : { bonus }) }, at: Date.now() };
+  const uploadMax = q.uploadMax ?? prev?.uploadMax;
+  last = {
+    quota: { ...q, ...(bonus === undefined ? {} : { bonus }), ...(uploadMax ? { uploadMax } : {}) },
+    at: Date.now(),
+  };
   try {
     sessionStorage.setItem(KEY, JSON.stringify(last));
   } catch {

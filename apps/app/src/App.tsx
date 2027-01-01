@@ -10,8 +10,9 @@ import { SessionProvider, useSession } from './lib/session';
 import { nikoAsked } from './lib/superior-niko';
 import { BillDetail, LocalBillDetail } from './routes/BillDetail';
 import { Check } from './routes/Check';
-import { FriendPage, FriendsDesk } from './routes/Friends';
-import { History } from './routes/History';
+import { Bills } from './routes/Bills';
+import { FriendPage, Friends, FriendsDesk } from './routes/Friends';
+import { Home } from './routes/Home';
 import { Invite } from './routes/Invite';
 import { Join, takeToken } from './routes/Join';
 import { Scan } from './routes/Scan';
@@ -24,7 +25,7 @@ import {
   SettingsHome,
 } from './routes/Settings';
 import { Share } from './routes/Share';
-import { KindPage, SpendingDesk } from './routes/Spending';
+import { KindPage, Spending, SpendingDesk } from './routes/Spending';
 import { EmailConfirmed, SignIn } from './routes/SignIn';
 import { Combine } from './routes/Combine';
 import { ChooseUsername } from './routes/ChooseUsername';
@@ -79,6 +80,23 @@ function flowRoutes() {
       <Route path="/send/:id" element={<Send />} />
       <Route path="/tap/:id" element={<Tap />} />
       <Route path="/combine" element={<Combine />} />
+    </>
+  );
+}
+
+/** Where the pages people may have bookmarked are now. */
+function OldHistory() {
+  const show = new URLSearchParams(useLocation().search).get('show');
+  return <Navigate to={show === 'friends' || show === 'spending' ? `/${show}` : '/bills'} replace />;
+}
+function oldRoutes() {
+  return (
+    <>
+      <Route path="/history" element={<OldHistory />} />
+      <Route path="/overview" element={<Navigate to="/home" replace />} />
+      <Route path="/receipts" element={<Navigate to="/bills" replace />} />
+      <Route path="/splits" element={<Navigate to="/bills" replace />} />
+      <Route path="/shared" element={<Navigate to="/bills" replace />} />
     </>
   );
 }
@@ -189,17 +207,17 @@ function AppRoutes() {
       <Route path="/invite" element={<Invite />} />
       <Route path="/join" element={<Join />} />
       {flowRoutes()}
-      <Route path="/history" element={<History />} />
-      <Route path="/friends" element={<Navigate to="/history?show=friends" replace />} />
+      <Route path="/home" element={<Home />} />
+      <Route path="/bills" element={<Bills />} />
+      <Route path="/friends" element={<Friends />} />
       <Route path="/friends/:ref" element={<FriendPage />} />
-      <Route path="/spending" element={<Navigate to="/history?show=spending" replace />} />
+      <Route path="/spending" element={<Spending />} />
       <Route path="/spending/:kind" element={<KindPage />} />
-      <Route path="/shared" element={<History sharedOnly />} />
       <Route path="/bills/:id" element={<BillDetail />} />
       <Route path="/receipts/:id" element={<BillDetail />} />
       <Route path="/local/:id" element={<LocalBillDetail />} />
       {settingsRoutes()}
-      <Route path="/overview" element={<Navigate to="/history" replace />} />
+      {oldRoutes()}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

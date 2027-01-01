@@ -294,7 +294,7 @@ function Choose({
         <FlowHeader title="Choose bills" backTo="/receipts" />
       ) : (
         <PageHeader title="Choose bills">
-          <Link to="/history" className="z-btn z-btn--soft combine-cancel">
+          <Link to="/home" className="z-btn z-btn--soft combine-cancel">
             Cancel
           </Link>
         </PageHeader>
@@ -876,7 +876,7 @@ export function ShareTotals({
         <button
           type="button"
           className="z-btn z-btn--block z-btn--lg"
-          onClick={() => goBack(doneTo ?? (desk ? '/receipts' : '/history'))}
+          onClick={() => goBack(doneTo ?? (desk ? '/receipts' : '/home'))}
         >
           Done
         </button>

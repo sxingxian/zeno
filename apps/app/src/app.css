@@ -3651,7 +3651,8 @@ button.settings-row {
 }
 /* Screens settle in: each block rises a moment after the one before. */
 .screen-main > * {
-  animation: rise-in 0.42s var(--z-ease) both;
+  /* Not held once it's done: a held transform would carry the pinned bars with it. */
+  animation: rise-in 0.42s var(--z-ease) backwards;
 }
 /* Pinned bars stay put (a moving parent would carry them along). */
 .screen-main > .footer-cta,

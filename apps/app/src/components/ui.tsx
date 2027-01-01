@@ -1,14 +1,12 @@
 import { Monkey } from '@zeno/ui';
 import { personColour, personColourVar } from '@zeno/tokens';
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router';
-import { Icon, type IconName } from './Icon';
-import { useDeskTop, useInDesk } from './desk';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { Icon } from './Icon';
+import { useInDesk } from './desk';
+import { tintOf } from './people';
 import { useGoBack } from '../lib/back';
-import { knownQuota } from '../lib/quota';
-import { handOverPhoto } from '../lib/receipt-detect';
-import type { Quota } from '../lib/types';
-import { OutOfScansSheet } from './EarnScans';
+import { useSession } from '../lib/session';
 
 export function initialOf(name: string): string {
   return (name.trim()[0] ?? '?').toUpperCase();
@@ -171,63 +169,79 @@ export function isOnZeno(p: {
 }
 
 export function tintVar(colourIndex: number): string {
-  return personColourVar(colourIndex, true);
+  return tintOf(colourIndex);
 }
 
 export { personColour };
 
 const STEPS = ['Scan', 'Check', 'Split', 'Share'] as const;
 
-/** Top bar for the scan → check → split → share flow. */
+/** The top of every page below the main ones: Back, where you are in making a bill, one action, then the title. */
 export function FlowHeader({
   title,
+  sub,
   step,
   backTo,
   onBack,
   action,
+  children,
 }: {
-  title: string;
+  title?: string;
+  sub?: ReactNode;
   step?: number;
   backTo?: string;
   /** Custom Back (e.g. return to the bill being edited). */
   onBack?: () => void;
   action?: ReactNode;
+  /** More of the top, under the title. */
+  children?: ReactNode;
 }) {
   const navigate = useNavigate();
   const backToScreen = useGoBack();
   const goBack = () => (onBack ? onBack() : backTo ? backToScreen(backTo) : navigate(-1));
   const desk = useInDesk();
-  if (desk) return <DeskFlowHead title={title} step={step} action={action} onBack={goBack} />;
+  if (desk)
+    return (
+      <DeskFlowHead title={title ?? ''} sub={sub} step={step} action={action} onBack={goBack}>
+        {children}
+      </DeskFlowHead>
+    );
   return (
     <header className="flow-header">
-      <div className="z-between">
-        <button type="button" className="z-icon-btn glass" aria-label="Back" onClick={goBack}>
-          <Icon name="back" />
+      <div className="head-row">
+        <button type="button" className="z-icon-btn" aria-label="Back" onClick={goBack}>
+          <Icon name="back" size={21} />
         </button>
-        <h1 className="flow-title">{title}</h1>
+        {step != null && <Steps step={step} />}
         {action ?? <span style={{ width: 44 }} />}
       </div>
-      {step != null && <Steps step={step} />}
+      {title && (
+        <div className="head-title">
+          <h1>{title}</h1>
+          {sub && <p>{sub}</p>}
+          {children}
+        </div>
+      )}
     </header>
   );
 }
 
-/** Desktop form of the flow header: breadcrumb and steps in the top bar, the standard page header below. */
+/** The same on a computer: inside the page, beside the sidebar. */
 function DeskFlowHead({
   title,
+  sub,
   step,
   action,
   onBack,
+  children,
 }: {
   title: string;
+  sub?: ReactNode;
   step?: number;
   action?: ReactNode;
   onBack: () => void;
+  children?: ReactNode;
 }) {
-  useDeskTop(
-    [{ label: 'Receipts', to: '/receipts' }, { label: title }],
-    step != null ? <Steps step={step} skipScan /> : undefined,
-  );
   return (
     <header className="desk-head desk-flow-head">
       <div className="desk-head-text">
@@ -235,32 +249,23 @@ function DeskFlowHead({
           <Icon name="back" size={16} /> Back
         </button>
         <h1 className="z-display desk-title">{title}</h1>
+        {sub && <p className="desk-sub">{sub}</p>}
+        {children}
       </div>
-      {action && <div className="desk-actions">{action}</div>}
+      <div className="desk-actions">
+        {step != null && <Steps step={step} />}
+        {action}
+      </div>
     </header>
   );
 }
 
-/** The 4-step bar (Scan · Check · Split · Share), the same on every step screen. */
-export function Steps({
-  step,
-  onDark = false,
-  skipScan = false,
-}: {
-  step: number;
-  onDark?: boolean;
-  /** Desktop: there is no camera, so the steps are Check · Split · Share. */
-  skipScan?: boolean;
-}) {
-  const list = skipScan ? STEPS.slice(1) : STEPS;
-  const at = skipScan ? step - 1 : step;
+/** How far along a bill is (Scan, Check, Split, Share), as four marks. */
+export function Steps({ step, onDark = false }: { step: number; onDark?: boolean }) {
   return (
-    <ol
-      className={`steps${onDark ? ' steps--dark' : ''}${skipScan ? ' steps--3' : ''}`}
-      aria-label="Progress"
-    >
-      {list.map((s, i) => (
-        <li key={s} aria-current={i === at ? 'step' : undefined} data-done={i <= at}>
+    <ol className={`steps${onDark ? ' steps--dark' : ''}`} aria-label="Progress">
+      {STEPS.map((s, i) => (
+        <li key={s} aria-current={i === step ? 'step' : undefined} data-done={i <= step}>
           <span />
           {s}
         </li>
@@ -269,36 +274,63 @@ export function Steps({
   );
 }
 
-/** Settings sub-pages: "‹ Settings" and a large serif title, as in the Appearance mockup. */
+/** Account pages: Back and a large title. */
 export function SubHeader({
   title,
+  sub,
   back = '/settings',
-  backLabel = 'Settings',
+  children,
 }: {
   title: string;
+  sub?: ReactNode;
   back?: string;
-  backLabel?: string;
+  children?: ReactNode;
 }) {
   const desk = useInDesk();
-  // On desktop the account section list and breadcrumb replace "‹ Settings".
+  // On a computer the list of sections replaces Back.
   if (desk) return <h2 className="acc-title">{title}</h2>;
   return (
-    <header className="sub-header">
-      <Link to={back} className="sub-back">
-        <Icon name="back" size={18} />
-        {backLabel}
-      </Link>
-      <h1 className="z-display sub-title">{title}</h1>
+    <header className="flow-header">
+      <div className="head-row">
+        <Link to={back} className="z-icon-btn" aria-label="Back">
+          <Icon name="back" size={21} />
+        </Link>
+      </div>
+      <div className="head-title">
+        <h1>{title}</h1>
+        {sub && <p>{sub}</p>}
+        {children}
+      </div>
     </header>
   );
 }
 
+/** The top of Bills and Friends: a large title and the way to your account. */
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <header className="page-header z-between">
       <h1 className="z-display page-title">{title}</h1>
-      {children}
+      {children ?? <MeLink />}
     </header>
+  );
+}
+
+/** Your picture, in the corner of every main page: opens Account. */
+export function MeLink() {
+  const { me, signedIn } = useSession();
+  const name = me?.profile?.display_name ?? me?.email ?? 'You';
+  return (
+    <Link
+      to="/settings"
+      className={`me-link${signedIn ? '' : ' is-guest'}`}
+      aria-label={signedIn ? 'Your account' : 'Guest account'}
+    >
+      {signedIn ? (
+        <Avatar name={name} colourIndex={0} size={40} src={me?.profile?.avatar_url} />
+      ) : (
+        <Icon name="user" size={21} />
+      )}
+    </Link>
   );
 }
 
@@ -358,82 +390,6 @@ export function Sheet({
         </div>
       )}
     </dialog>
-  );
-}
-
-export function TabBar() {
-  const { pathname } = useLocation();
-  const desk = useInDesk();
-  const [outOfScans, setOutOfScans] = useState<Quota | null>(null);
-  const navigate = useNavigate();
-  const photos = useRef<HTMLInputElement>(null);
-  // The glass lens under the current tab (iOS only; hidden elsewhere by CSS).
-  const at = pathname.startsWith('/history') ? 0 : -1;
-  if (desk) return null; // the desktop sidebar is the navigation
-  return (
-    <nav className="tabbar" aria-label="Main">
-      <span
-        className="tab-lens"
-        aria-hidden="true"
-        data-hidden={at < 0 ? '' : undefined}
-        style={{ '--i': Math.max(0, at) } as CSSProperties}
-      />
-      <TabLink to="/history" icon="bill" label="History" />
-      <Link
-        to="/scan"
-        className="tab-scan"
-        aria-label="Scan a receipt"
-        onClick={(e) => {
-          // No scans left: offer the choices (an ad for more, Plus, type it in), never the camera.
-          const q = knownQuota();
-          if (q?.remaining === 0) {
-            e.preventDefault();
-            setOutOfScans(q);
-          }
-        }}
-      >
-        <Icon name="frame" size={26} stroke={1.9} />
-      </Link>
-      {/* Photos: pick a receipt from the phone and read it straight away. */}
-      <button
-        type="button"
-        className="tab tab-btn"
-        aria-label="Scan a receipt from your photos"
-        onClick={() => {
-          const q = knownQuota();
-          if (q?.remaining === 0) setOutOfScans(q);
-          else photos.current?.click();
-        }}
-      >
-        <Icon name="gallery" size={22} />
-        <span>Photos</span>
-      </button>
-      <input
-        ref={photos}
-        type="file"
-        accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-        className="z-sr"
-        tabIndex={-1}
-        aria-hidden="true"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = '';
-          if (!file) return;
-          handOverPhoto(file);
-          navigate('/scan');
-        }}
-      />
-      <OutOfScansSheet open={!!outOfScans} onClose={() => setOutOfScans(null)} quota={outOfScans} />
-    </nav>
-  );
-}
-
-function TabLink({ to, icon, label }: { to: string; icon: IconName; label: string }) {
-  return (
-    <NavLink to={to} className="tab">
-      <Icon name={icon} size={22} />
-      <span>{label}</span>
-    </NavLink>
   );
 }
 

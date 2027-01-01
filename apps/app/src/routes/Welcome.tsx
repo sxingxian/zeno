@@ -24,7 +24,7 @@ export function Welcome() {
   const [error, setError] = useState<{ text: string; code: string } | null>(null);
   const [full, setFull] = useState(false);
 
-  if (ready && session) return <Navigate to="/history" replace />;
+  if (ready && session) return <Navigate to="/home" replace />;
 
   const guestLimit = plans?.pwa?.guest;
   const allowance =
@@ -64,65 +64,40 @@ export function Welcome() {
     <div className="welcome">
       <div className="welcome-scene welcome-scene--day" aria-hidden="true">
         <OnsenScene />
-        <div className="welcome-chips">
-          <span className="float-chip">
-            <span className="p1" />
-            S$55.93
-          </span>
-          <span className="float-chip float-chip--late">
-            <span className="p2" />
-            S$36.51
-          </span>
-        </div>
       </div>
       <div className="welcome-scene welcome-scene--night" aria-hidden="true">
         <MidnightScene />
       </div>
 
       <div className="welcome-brand">
-        <Monkey width={28} height={28} className="only-day" />
-        <Monkey width={28} height={28} night className="only-night" />
+        <Monkey width={34} height={34} className="only-day" />
+        <Monkey width={34} height={34} night className="only-night" />
         <span className="z-logo-word">zeno</span>
       </div>
 
-      <h1 className="z-display welcome-title only-day">
-        Split the bill.
-        <br />
-        Keep the <em>calm.</em>
-      </h1>
-      <h1 className="z-display welcome-title only-night">
-        Settle up,
-        <br />
-        <em>softly.</em>
-      </h1>
-
-      <div className="welcome-sheet">
-        <button
-          type="button"
-          className="z-btn z-btn--block z-btn--lg"
-          onClick={guest}
-          disabled={busy}
-          aria-busy={busy}
-        >
-          {busy ? 'Starting…' : 'Start as a guest'}
+      <main className="welcome-sheet">
+        <h1>
+          Split the bill.
+          <br />
+          Keep the calm.
+        </h1>
+        <p className="welcome-sub">Scan a receipt, tap who had what, and send everyone their share.</p>
+        <button type="button" className="z-btn z-btn--block" onClick={guest} disabled={busy} aria-busy={busy}>
+          {busy ? 'Starting…' : 'Start without an account'}
         </button>
-        <p className="welcome-sub">{allowance} · bills stay on this phone</p>
         {element}
         <ErrorNote message={error?.text ?? null} />
-        {error && <p className="welcome-sub">Error code: {error.code}</p>}
-        <div className="divider">
-          <span>OR KEEP YOUR HISTORY</span>
-        </div>
-        <div className="welcome-options">
-          <Link to="/signup" className="z-btn z-btn--block z-btn--soft welcome-option">
-            Create a free account
+        {error && <p className="welcome-legal">Error code: {error.code}</p>}
+        <div className="pill-pair">
+          <Link to="/signup" className="pill-btn">
+            Create an account
           </Link>
-          <Link to="/signin" className="z-btn z-btn--block z-btn--soft welcome-option">
-            Sign in with email
+          <Link to="/signin" className="pill-btn">
+            Sign in
           </Link>
         </div>
         <p className="welcome-legal">
-          By continuing you agree to the{' '}
+          {allowance} to start with. By continuing you agree to the{' '}
           <a href={`${config.siteUrl}/terms`} rel="noopener">
             Terms
           </a>{' '}
@@ -132,7 +107,7 @@ export function Welcome() {
           </a>
           .
         </p>
-      </div>
+      </main>
     </div>
   );
 }

@@ -177,7 +177,7 @@ function HouseAd() {
         </span>
       </span>
       <Link
-        to={signedIn ? '/settings/plan' : '/signup?next=/history'}
+        to={signedIn ? '/settings/plan' : '/signup?next=/home'}
         className="z-btn z-btn--sm house-ad-cta"
       >
         {signedIn ? 'See plans' : 'Sign up'}

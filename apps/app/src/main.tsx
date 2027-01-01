@@ -1,5 +1,6 @@
 import '@zeno/ui/base.css';
 import './app.css';
+import './ink.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';

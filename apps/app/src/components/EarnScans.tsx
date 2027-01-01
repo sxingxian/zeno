@@ -247,40 +247,49 @@ export function EarnScansSheet({
 }
 
 /** The row under the allowance on History: "Need more scans? Watch a short ad". */
-export function EarnScansRow({ quota, onEarned }: { quota: Quota | null; onEarned: (q: Quota) => void }) {
+export function EarnScansRow({
+  quota,
+  onEarned,
+  title,
+}: {
+  quota: Quota | null;
+  onEarned: (q: Quota) => void;
+  /** What the row says, when it stands on its own. Without it, only the button shows. */
+  title?: string;
+}) {
   const [offer] = useRewardOffer();
   const [open, setOpen] = useState(false);
-  if (!offer || !quota || quota.max == null) return null;
-  if (!offer.available && offer.reason !== 'day') return null;
+  const can = !!offer && !!quota && quota.max != null && offer.available;
+  const sheet = offer && (
+    <EarnScansSheet open={open} onClose={() => setOpen(false)} offer={offer} onEarned={(q) => onEarned(q)} />
+  );
+  if (title == null)
+    return can ? (
+      <>
+        <button type="button" className="pill-btn" onClick={() => setOpen(true)}>
+          <Icon name="play" size={18} /> Watch an ad
+        </button>
+        {sheet}
+      </>
+    ) : null;
   return (
-    <div className="earn-row">
-      <span className="earn-icon" aria-hidden="true">
-        <Icon name="play" size={20} />
+    <div className="tile">
+      <span className="tile-text">
+        <strong>{title}</strong>
+        <span>
+          {can
+            ? `Watch a short ad for ${offer.scans} more`
+            : offer && !offer.available && offer.reason === 'day'
+              ? unavailableText(offer.reason)
+              : 'You can always type a bill in'}
+        </span>
       </span>
-      <span className="earn-text">
-        {offer.available ? (
-          <>
-            <strong>Need more scans?</strong>
-            <span>
-              Watch a short ad for {plural(offer.scans, 'more scan', 'more')}.{' '}
-              {plural(offer.leftThisMonth, 'ad')} left this month.
-            </span>
-          </>
-        ) : (
-          <span>{unavailableText(offer.reason)}</span>
-        )}
-      </span>
-      {offer.available && (
-        <button type="button" className="z-btn z-btn--sm" onClick={() => setOpen(true)}>
-          Watch
+      {can && (
+        <button type="button" className="pill-btn" onClick={() => setOpen(true)}>
+          <Icon name="play" size={18} /> Watch
         </button>
       )}
-      <EarnScansSheet
-        open={open}
-        onClose={() => setOpen(false)}
-        offer={offer}
-        onEarned={(q) => onEarned(q)}
-      />
+      {sheet}
     </div>
   );
 }

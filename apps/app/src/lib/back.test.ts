@@ -6,31 +6,31 @@ import { emptyReceipt, newDraft, unfinished } from './draft';
 
 describe('where Back lands', () => {
   it('goes to the screen already behind, the nearest one', () => {
-    expect(landing(['/history', '/check', '/split'], 2, '/check')).toEqual({ at: 1, been: true });
-    expect(landing(['/history', '/bills/a', '/history', '/scan'], 3, '/history')).toEqual({
+    expect(landing(['/home', '/check', '/split'], 2, '/check')).toEqual({ at: 1, been: true });
+    expect(landing(['/home', '/bills/a', '/home', '/scan'], 3, '/home')).toEqual({
       at: 2,
       been: true,
     });
   });
   it('a finished bill takes the place of every step it took', () => {
-    expect(landing(['/history', '/check', '/split', '/share'], 3, '/bills/a')).toEqual({
+    expect(landing(['/home', '/check', '/split', '/share'], 3, '/bills/a')).toEqual({
       at: 1,
       been: false,
     });
   });
   it('an edited bill goes back to that bill', () => {
-    expect(landing(['/history', '/bills/a', '/check', '/split', '/share'], 4, '/bills/a')).toEqual({
+    expect(landing(['/home', '/bills/a', '/check', '/split', '/share'], 4, '/bills/a')).toEqual({
       at: 1,
       been: true,
     });
   });
   it('takes only this screen’s place when nothing is known behind it', () => {
-    expect(landing([], 0, '/history')).toEqual({ at: 0, been: false });
-    expect(landing([], 2, '/history')).toEqual({ at: 2, been: false });
+    expect(landing([], 0, '/home')).toEqual({ at: 0, been: false });
+    expect(landing([], 2, '/home')).toEqual({ at: 2, been: false });
     expect(landing(['/bills/a', '/send/a'], 1, '/tap/a')).toEqual({ at: 1, been: false });
   });
   it('ignores screens left over in front of this one', () => {
-    expect(landing(['/history', '/scan', '/bills/a'], 1, '/bills/a')).toEqual({ at: 1, been: false });
+    expect(landing(['/home', '/scan', '/bills/a'], 1, '/bills/a')).toEqual({ at: 1, been: false });
   });
 });
 

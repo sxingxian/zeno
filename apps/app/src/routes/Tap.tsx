@@ -65,7 +65,7 @@ export function Tap() {
   if (closed)
     return (
       <div className="screen">
-        <FlowHeader title="Bill" backTo="/history" />
+        <FlowHeader title="Bill" backTo="/home" />
         <main className="screen-main">
           <p className="z-note">This bill isn’t available. It may have been deleted.</p>
         </main>
@@ -200,7 +200,7 @@ export function Tap() {
     );
     return (
       <div className="screen">
-        <FlowHeader title={title} backTo="/history" />
+        <FlowHeader title={title} backTo="/home" />
         <main className="screen-main with-footer with-two">
           <div className="lead-block">
             <h2 className="z-display page-lead">
@@ -352,7 +352,7 @@ export function Tap() {
 
   return (
     <div className="screen">
-      <FlowHeader title={title} backTo="/history" />
+      <FlowHeader title={title} backTo="/home" />
       <main className="screen-main with-footer with-two">
         <h2 className="z-display page-lead">{lead}</h2>
         <div className="taken">
@@ -707,7 +707,7 @@ export function Tap() {
                 setConfirmDelete(false);
                 try {
                   await api.del(path);
-                  navigate('/history', { replace: true });
+                  navigate('/home', { replace: true });
                 } catch (e) {
                   setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
                 }

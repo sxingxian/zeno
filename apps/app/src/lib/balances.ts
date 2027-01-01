@@ -22,6 +22,8 @@ export interface FriendLine {
   /** You may tick it off. */
   canMark: boolean;
   settledAt?: string | null;
+  /** They tapped "I’ve paid" on the link; you haven’t confirmed it yet. */
+  saidPaid?: boolean;
 }
 export interface FriendFace {
   ref: string;

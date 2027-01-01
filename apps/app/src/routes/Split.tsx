@@ -71,7 +71,7 @@ export function Split() {
   const tax = useReceiptTax(draft?.receipt.currency).name;
   const desk = useInDesk();
   if (!draft || !result)
-    return leaving.current ? null : <Navigate to={desk ? '/receipts' : '/history'} replace />;
+    return leaving.current ? null : <Navigate to={desk ? '/receipts' : '/home'} replace />;
 
   const cur = draft.receipt.currency;
   const { shares, unassigned, fx } = result;

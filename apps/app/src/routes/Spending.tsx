@@ -12,10 +12,11 @@ import {
 import { ApiRequestError, Monkey, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router';
-import { DeskPage, SectionError, SkeletonCard } from '../components/desk';
+import { colourVar, tintOf } from '../components/people';
+import { SectionError, SkeletonCard } from '../components/desk';
 import { Icon } from '../components/Icon';
 import { ErrorNote, FlowHeader, Sheet, SkeletonList } from '../components/ui';
-import { monthKey, monthLabel, todaySg } from '../lib/format';
+import { monthKey, todaySg } from '../lib/format';
 import { useSession } from '../lib/session';
 import {
   KIND_STYLE,
@@ -112,29 +113,27 @@ function useSpending(months: number) {
 
 function MonthPicker({ month, now, onPick }: { month: string; now: string; onPick: (m: string) => void }) {
   return (
-    <div className="month-pick" role="group" aria-label="Month">
+    <span className="month-pick" role="group" aria-label="Month">
       <button
         type="button"
         className="z-icon-btn"
-        aria-label="The month before"
+        aria-label={monthName(addMonth(month, -1), now)}
         onClick={() => onPick(addMonth(month, -1))}
       >
-        <Icon name="back" />
+        <Icon name="back" size={19} />
       </button>
-      <strong aria-live="polite">{titled(monthLabel(month))}</strong>
       <button
         type="button"
         className="z-icon-btn is-next"
-        aria-label="The month after"
+        aria-label={month >= now ? 'No later month yet' : monthName(addMonth(month, 1), now)}
         disabled={month >= now}
         onClick={() => onPick(addMonth(month, 1))}
       >
-        <Icon name="back" />
+        <Icon name="back" size={19} />
       </button>
-    </div>
+    </span>
   );
 }
-const titled = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
 /** One currency at a time: amounts in different ones are never added together. */
 function Currencies({
@@ -161,7 +160,7 @@ function Currencies({
 function KindTile({ kind }: { kind: SpendKind }) {
   const s = KIND_STYLE[kind];
   return (
-    <span className="bill-icon" style={{ background: `var(--z-${s.colour}-tint)` }} aria-hidden="true">
+    <span className="bill-icon" style={{ background: tintOf(Number(s.colour.slice(1)) - 1) }} aria-hidden="true">
       <Icon name={s.icon} />
     </span>
   );
@@ -169,72 +168,92 @@ function KindTile({ kind }: { kind: SpendKind }) {
 
 // ------------------------------------------------------------- phone
 
-/** History › Spending. */
-export function SpendingPanel() {
-  const { isGuest } = useSession();
-  const { now, month, data, error, load, set, inView } = useSpending(6);
+/** What was really yours, month by month. Opens from Home. */
+export function Spending() {
+  const { ready, session, isGuest } = useSession();
+  const { now, month, range, data, error, load, set, inView } = useSpending(6);
   const { currencies, currency } = inView([month]);
-  const pick = (m: string) => set({ month: m });
-  if (error)
-    return (
-      <>
-        <ErrorNote message={error} />
-        <button type="button" className="z-btn z-btn--soft z-btn--block" onClick={() => void load()}>
-          Try again
-        </button>
-      </>
-    );
-  if (!data)
-    return (
-      <>
-        <MonthPicker month={month} now={now} onPick={pick} />
-        <SkeletonList rows={6} label="Adding up your month" />
-      </>
-    );
-  const { mine, bills } = sumOf(data.totals, [month], currency);
+  if (ready && !session) return <Navigate to="/" replace />;
+  const name = monthName(month, now);
   const before = addMonth(month, -1);
-  const compare = against(
-    mine,
-    sumOf(data.totals, [before], currency).mine,
-    currency,
-    monthName(before, now),
-  );
-  const kinds = byKind(data.lines.filter((l) => l.currency === currency && monthKey(l.date) === month));
+  const { mine, bills, count } = data ? sumOf(data.totals, [month], currency) : { mine: 0, bills: 0, count: 0 };
+  const compare =
+    data && against(mine, sumOf(data.totals, [before], currency).mine, currency, monthName(before, now));
+  const kinds = data
+    ? byKind(data.lines.filter((l) => l.currency === currency && monthKey(l.date) === month))
+    : [];
+  const byMonth = data ? range.map((m) => sumOf(data.totals, [m], currency).mine) : [];
+  const nothing = !!data && currencies.length === 0;
   return (
-    <>
-      <MonthPicker month={month} now={now} onPick={pick} />
-      <Currencies list={currencies} current={currency} onPick={(c) => set({ cur: c })} />
-      {currencies.length === 0 ? (
-        <div className="empty">
-          <Monkey width={96} height={96} />
-          <p className="z-display empty-title">Nothing in {monthName(month, now)}</p>
-          <p className="z-muted">Your part of every bill you’re on adds up here.</p>
+    <div className="screen">
+      <FlowHeader title="Spending" backTo="/home" />
+      <section className="spend-top" aria-label={name}>
+        <div className="spend-row">
+          <p aria-live="polite">
+            <span>Yours in {name}</span>
+            {data ? (
+              <strong>{formatMoney(mine, currency)}</strong>
+            ) : (
+              <span className="skel" style={{ width: 190, height: 50, marginTop: 8, borderRadius: 14 }} />
+            )}
+          </p>
+          <MonthPicker month={month} now={now} onPick={(m) => set({ month: m })} />
         </div>
-      ) : (
-        <>
-          <section className="z-card yours-card" aria-label="Total">
-            <p className="z-muted">What was really yours</p>
-            <p className="yours-amt">{formatMoney(mine, currency)}</p>
-            <p className="z-muted">
-              Out of {formatMoney(bills, currency)} on the bills you were on.{compare && ` ${compare}`}
+        {data && !nothing && (
+          <p className="spend-note">
+            Out of {formatMoney(bills, currency)} on {count === 1 ? '1 bill' : `${count} bills`}.
+            {compare && ` ${compare}`}
+          </p>
+        )}
+        {data?.plus && !nothing && (
+          <Bars months={range} on={[month]} cents={byMonth} currency={currency} label="Last six months" />
+        )}
+      </section>
+      <main className="screen-main">
+        <Currencies list={currencies} current={currency} onPick={(c) => set({ cur: c })} />
+        {error ? (
+          <>
+            <ErrorNote message={error} />
+            <button type="button" className="z-btn z-btn--soft z-btn--block" onClick={() => void load()}>
+              Try again
+            </button>
+          </>
+        ) : !data ? (
+          <SkeletonList rows={6} label="Adding up your month" />
+        ) : nothing ? (
+          <>
+            <h2 className="h2" style={{ fontSize: 30 }}>
+              {month === now ? 'Nothing yet this month' : `Nothing in ${name}`}
+            </h2>
+            <p className="z-muted" style={{ margin: '-8px 0 0' }}>
+              Your share of each bill is counted once you save it.
             </p>
-          </section>
-          {data.plus ? (
-            kinds.length > 0 && (
-              <section className="z-card kinds-card" aria-label="What it went on">
-                <KindRows
-                  kinds={kinds}
-                  currency={currency}
-                  to={(k) => `/spending/${k}?month=${month}&cur=${currency}`}
-                />
-              </section>
-            )
-          ) : (
-            <WithoutPlus guest={isGuest} />
-          )}
-        </>
-      )}
-    </>
+            <button
+              type="button"
+              className="z-btn z-btn--soft z-btn--block"
+              onClick={() => set({ month: before })}
+            >
+              See {monthName(before, now)}
+            </button>
+          </>
+        ) : data.plus ? (
+          kinds.length > 0 && (
+            <section aria-labelledby="went-on">
+              <h2 id="went-on" className="h2">
+                What it went on
+              </h2>
+              <KindRows
+                kinds={kinds}
+                currency={currency}
+                to={(k) => `/spending/${k}?month=${month}&cur=${currency}`}
+              />
+            </section>
+          )
+        ) : (
+          <WithoutPlus guest={isGuest} />
+        )}
+      </main>
+    </div>
   );
 }
 
@@ -291,44 +310,38 @@ function KindRows({
 }
 
 function WithoutPlus({ guest }: { guest: boolean }) {
+  const points = [
+    { icon: 'cup', tint: tintOf(3), text: 'A total for coffee, meals, groceries and more' },
+    { icon: 'trend', tint: tintOf(2), text: 'Price rises at the places you go to' },
+    { icon: 'chart', tint: tintOf(1), text: 'Six months side by side' },
+  ] as const;
   return (
-    <>
-      <section className="z-card what-card" aria-labelledby="what-it-went-on">
-        <h2 id="what-it-went-on" className="z-display">
+    <section aria-labelledby="what-it-went-on" className="z-stack">
+      <div>
+        <h2 id="what-it-went-on" className="h2" style={{ fontSize: 30 }}>
           See what it went on
         </h2>
-        <p className="z-muted">Zeno knows which dishes were yours, so it can count them.</p>
-        <ul className="plain-list">
-          <li>
-            <KindTile kind="coffee" /> Coffee, meals, groceries: each with its own total
-          </li>
-          <li>
-            <span className="bill-icon" style={{ background: 'var(--z-p3-tint)' }} aria-hidden="true">
-              <Icon name="trend" />
+        <p className="z-muted" style={{ margin: '6px 0 4px' }}>
+          Zeno knows which dishes were yours, so it can count them.
+        </p>
+      </div>
+      <ul className="plain-list point-list">
+        {points.map((p) => (
+          <li key={p.icon}>
+            <span className="bill-icon" style={{ background: p.tint }} aria-hidden="true">
+              <Icon name={p.icon} />
             </span>
-            Prices going up at the places you go to
+            {p.text}
           </li>
-          <li>
-            <span className="bill-icon" style={{ background: 'var(--z-p2-tint)' }} aria-hidden="true">
-              <Icon name="chart" />
-            </span>
-            Any month in your history, next to the ones before
-          </li>
-        </ul>
-        {guest ? (
-          <Link to="/signup" className="z-btn z-btn--block z-btn--lg">
-            Create an account
-          </Link>
-        ) : (
-          <Link to="/settings/plan" className="z-btn z-btn--block z-btn--lg">
-            See Plus
-          </Link>
-        )}
-      </section>
+        ))}
+      </ul>
+      <Link to={guest ? '/signup?next=/spending' : '/settings/plan'} className="z-btn z-btn--block">
+        {guest ? 'Create an account' : 'See Plus'}
+      </Link>
       <p className="z-muted small center">
-        {guest ? 'The breakdown is part of Plus. Your total stays free.' : 'Your total stays free.'}
+        {guest ? 'The breakdown is part of Plus. ' : ''}Your monthly total stays free.
       </p>
-    </>
+    </section>
   );
 }
 
@@ -344,32 +357,41 @@ function Bars({
   cents,
   currency,
   colour,
+  label,
 }: {
   months: string[];
   /** The months being looked at, in full colour. */
   on: readonly string[];
   cents: number[];
   currency: string;
-  colour: string;
+  /** A kind's own colour; ink without one. */
+  colour?: string;
+  label: string;
 }) {
   const most = Math.max(1, ...cents);
+  const n = colour ? Number(colour.slice(1)) - 1 : null;
   return (
-    <ol className={`spend-bars${months.length > 6 ? ' is-many' : ''}`}>
-      {months.map((m, i) => (
-        <li key={m} className={on.includes(m) ? 'is-on' : undefined}>
-          <span className="sb-col">
-            <span className="sb-value">{whole(cents[i]!, currency)}</span>
-            <span
-              className="sb-bar"
-              style={{
-                height: `calc((100% - 24px) * ${cents[i]! / most})`,
-                background: `var(--z-${colour})`,
-              }}
-            />
-          </span>
-          <span className="sb-month">{monthShort(m)}</span>
-        </li>
-      ))}
+    <ol className={`spend-bars${months.length > 6 ? ' is-many' : ''}`} aria-label={`${label}, in ${currencySymbol(currency)}`}>
+      {months.map((m, i) => {
+        const now = on.includes(m);
+        return (
+          <li key={m} className={now ? 'is-on' : undefined}>
+            <span className="sb-col">
+              <span className="sb-value">{whole(cents[i]!, currency)}</span>
+              <span
+                className="sb-bar"
+                style={{
+                  height: `calc((100% - 24px) * ${cents[i]! / most})`,
+                  background:
+                    n == null ? (now ? 'var(--z-primary)' : 'var(--z-line-strong)') : now ? colourVar(n) : tintOf(n),
+                  ...(n != null && !now ? { boxShadow: `inset 0 0 0 1.5px ${colourVar(n)}` } : {}),
+                }}
+              />
+            </span>
+            <span className="sb-month">{monthShort(m)}</span>
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -395,12 +417,43 @@ export function KindPage() {
   const { currency } = inView(range);
   const [moving, setMoving] = useState<ItemSum | null>(null);
   if (ready && !session) return <Navigate to="/" replace />;
-  if (!isKind(kind) || (data && !data.plus)) return <Navigate to="/history?show=spending" replace />;
-  const back = `/history?show=spending&month=${month}&cur=${currency}`;
+  if (!isKind(kind) || (data && !data.plus)) return <Navigate to="/spending" replace />;
+  const back = `/spending?month=${month}&cur=${currency}`;
   const view = data && kindView(data, kind, currency, range, [month]);
   return (
     <div className="screen">
-      <FlowHeader title={KIND_LABEL[kind]} backTo={back} />
+      <FlowHeader backTo={back} />
+      <section className="spend-top" style={{ paddingTop: 10 }}>
+        <div className="spend-row">
+          <p>
+            <span>
+              {KIND_LABEL[kind]} in {monthName(month, now)}
+            </span>
+            {view ? (
+              <strong>{formatMoney(view.cents, currency)}</strong>
+            ) : (
+              <span className="skel" style={{ width: 190, height: 50, marginTop: 8, borderRadius: 14 }} />
+            )}
+          </p>
+        </div>
+        {view && (
+          <>
+            <p className="spend-note">
+              {kind === 'treats'
+                ? `What you paid for friends, on ${counted(kind, view.times)}.`
+                : 'With your part of service charge and tax.'}
+            </p>
+            <Bars
+              months={range}
+              on={[month]}
+              cents={view.byMonth}
+              currency={currency}
+              colour={KIND_STYLE[kind].colour}
+              label="Last six months"
+            />
+          </>
+        )}
+      </section>
       <main className="screen-main">
         {error ? (
           <>
@@ -413,39 +466,21 @@ export function KindPage() {
           <SkeletonList rows={6} label="Loading" />
         ) : (
           <>
-            <div className="lead-block">
-              <h2 className="z-display page-lead">
-                {formatMoney(view.cents, currency)} in {monthName(month, now)}
-              </h2>
-              <p className="z-muted">
-                {kind === 'treats'
-                  ? `What you paid for friends, on ${counted(kind, view.times)}.`
-                  : `${counted(kind, view.times)}. Your part of service charge and tax is in these figures.`}
-              </p>
-            </div>
-            <section className="z-card bars-card" aria-labelledby="bars-head">
-              <h3 id="bars-head">Last six months, in {currencySymbol(currency)}</h3>
-              <Bars
-                months={range}
-                on={[month]}
-                cents={view.byMonth}
-                currency={currency}
-                colour={KIND_STYLE[kind].colour}
-              />
-            </section>
             {view.rise && (
-              <section className="one-currency" aria-label="Price change">
+              <section className="tile" aria-label="Price change">
                 <Icon name="trend" size={22} />
-                <span>
+                <span className="tile-text">
                   <strong>{view.rise.name} costs more now</strong>
-                  <span className="z-muted small">{riseText(view.rise, now)}</span>
+                  <span>{riseText(view.rise, now)}</span>
                 </span>
               </section>
             )}
             {view.items.length > 0 && (
-              <section aria-labelledby="had-head" className="had">
-                <h3 id="had-head">{kind === 'treats' ? 'Bills you treated on' : 'What you had'}</h3>
-                <ul className="z-card plain-list">
+              <section aria-labelledby="had-head">
+                <h2 id="had-head" className="h2">
+                  {kind === 'treats' ? 'Bills you treated on' : 'What you had'}
+                </h2>
+                <ul className="plain-list had-list">
                   {view.items.map((i) => (
                     <li key={i.key}>
                       <button
@@ -460,13 +495,13 @@ export function KindPage() {
                           <span className="z-muted small">{where(i)}</span>
                         </span>
                         <span className="amt">{formatAmount(i.cents, currency)}</span>
-                        {kind !== 'treats' && <Icon name="back" size={18} />}
+                        {kind !== 'treats' && <Icon name="back" size={16} stroke={2} />}
                       </button>
                     </li>
                   ))}
                 </ul>
                 {kind !== 'treats' && (
-                  <p className="z-muted small center">Something in the wrong place? Tap it to move it.</p>
+                  <p className="hint-line">Something in the wrong place? Tap it to move it.</p>
                 )}
               </section>
             )}
@@ -620,69 +655,64 @@ export function SpendingDesk() {
   const span =
     period === 1 ? monthName(month, now) : `${monthName(looking[0]!, now)} to ${monthName(month, now)}`;
   const total = data ? sumOf(data.totals, looking, currency) : null;
-  const sub = !data
-    ? undefined
-    : currencies.length === 0
-      ? `Nothing in ${span} yet.`
-      : period === 1
-        ? `${formatMoney(total!.mine, currency)} was yours in ${span}, out of ${formatMoney(total!.bills, currency)} on the bills.`
-        : `${formatMoney(total!.mine, currency)} was yours from ${span}, out of ${formatMoney(total!.bills, currency)} on the bills.`;
   const query = params.toString();
   return (
-    <DeskPage
-      crumbs={[{ label: 'Spending' }]}
-      title="Spending"
-      sub={sub}
-      actions={
-        <>
-          <MonthPicker month={month} now={now} onPick={(m) => set({ month: m })} />
-          <div className="z-seg" role="group" aria-label="How long">
-            {PERIODS.map((p) => (
-              <button
-                key={p.months}
-                type="button"
-                aria-pressed={p.months === period}
-                onClick={() => set({ for: p.months === 1 ? null : String(p.months) })}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </>
-      }
-    >
-      <Currencies list={currencies} current={currency} onPick={(c) => set({ cur: c })} />
-      {error ? (
-        <section className="z-card">
-          <SectionError message={error} onRetry={() => void load()} />
-        </section>
-      ) : !data ? (
-        <div className="friends-desk">
-          <section className="z-card">
-            <SkeletonCard lines={6} />
-          </section>
-          <section className="z-card">
-            <SkeletonCard lines={6} />
-          </section>
+    <div className="desk-two">
+      <div className="desk-list">
+        <h1 className="desk-h1">Spending</h1>
+        <div className="z-seg" role="group" aria-label="How long">
+          {PERIODS.map((p) => (
+            <button
+              key={p.months}
+              type="button"
+              aria-pressed={p.months === period}
+              onClick={() => set({ for: p.months === 1 ? null : String(p.months) })}
+            >
+              {p.label}
+            </button>
+          ))}
         </div>
-      ) : !view || !kind ? (
-        <section className="z-card">
-          <p className="desk-empty">Your part of every bill you’re on adds up here, by what it went on.</p>
-        </section>
-      ) : (
-        <div className="friends-desk">
-          <section className="z-card kinds-card friends-list" aria-label="What it went on">
-            <KindRows
-              kinds={kinds}
-              currency={currency}
-              current={kind}
-              bars={false}
-              to={(k) => `/spending/${k}${query ? `?${query}` : ''}`}
-            />
-          </section>
-          <section className="z-card friend-panel" aria-label={KIND_LABEL[kind]}>
+        <div>
+          <div className="spend-row">
+            <p>
+              <span>{period === 1 ? `Yours in ${span}` : `Yours, ${span}`}</span>
+              {total ? (
+                <strong className="desk-sum">{formatMoney(total.mine, currency)}</strong>
+              ) : (
+                <span className="skel" style={{ width: 170, height: 40, marginTop: 8 }} />
+              )}
+            </p>
+            <MonthPicker month={month} now={now} onPick={(m) => set({ month: m })} />
+          </div>
+          {total && currencies.length > 0 && (
+            <p className="spend-note">
+              Out of {formatMoney(total.bills, currency)} on{' '}
+              {total.count === 1 ? '1 bill' : `${total.count} bills`}.
+            </p>
+          )}
+        </div>
+        <Currencies list={currencies} current={currency} onPick={(c) => set({ cur: c })} />
+        {error ? (
+          <SectionError message={error} onRetry={() => void load()} />
+        ) : !data ? (
+          <SkeletonCard lines={6} />
+        ) : kind && view ? (
+          <KindRows
+            kinds={kinds}
+            currency={currency}
+            current={kind}
+            bars={false}
+            to={(k) => `/spending/${k}${query ? `?${query}` : ''}`}
+          />
+        ) : (
+          <p className="z-muted">Nothing in {span} yet.</p>
+        )}
+      </div>
+      <section className="desk-pane" aria-label={kind ? KIND_LABEL[kind] : 'Spending'}>
+        {view && kind ? (
+          <div className="desk-pane-body">
             <div>
-              <h2 className="z-display spend-title">
+              <h2 className="desk-h2">
                 {KIND_LABEL[kind]}, {formatMoney(view.cents, currency)}
               </h2>
               <p className="z-muted">
@@ -697,10 +727,11 @@ export function SpendingDesk() {
               cents={view.byMonth}
               currency={currency}
               colour={KIND_STYLE[kind].colour}
+              label={`Last ${range.length} months`}
             />
             {view.items.length > 0 && (
-              <>
-                <h3 className="z-display">{kind === 'treats' ? 'Bills you treated on' : 'What you had'}</h3>
+              <div>
+                <h3 className="h2">{kind === 'treats' ? 'Bills you treated on' : 'What you had'}</h3>
                 <table className="z-table desk-table spend-table">
                   <thead>
                     <tr>
@@ -730,7 +761,7 @@ export function SpendingDesk() {
                           <td className="num">
                             <button
                               type="button"
-                              className="z-link"
+                              className="link-btn"
                               aria-label={`Move ${i.name}`}
                               onClick={() => setMoving(i)}
                             >
@@ -742,11 +773,16 @@ export function SpendingDesk() {
                     ))}
                   </tbody>
                 </table>
-              </>
+              </div>
             )}
-          </section>
-        </div>
-      )}
+          </div>
+        ) : data && !error ? (
+          <div className="none">
+            <Monkey width={90} height={90} />
+            <p>Your part of every bill adds up here</p>
+          </div>
+        ) : null}
+      </section>
       {moving && data && view && kind && kind !== 'treats' && (
         <MoveSheet
           item={moving}
@@ -762,6 +798,6 @@ export function SpendingDesk() {
           }}
         />
       )}
-    </DeskPage>
+    </div>
   );
 }

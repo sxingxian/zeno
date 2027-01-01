@@ -82,15 +82,15 @@ export function useGoBack() {
 
 /**
  * Check takes the scanner's place, so Back never reopens the camera. Opened
- * straight into the scanner (the app icon's shortcut), History goes underneath.
+ * straight into the scanner (the app icon's shortcut), Home goes underneath.
  */
 export function useOpenCheck() {
   const navigate = useNavigate();
   return useCallback(() => {
     const first = place() === 0;
     if (first) {
-      navigate('/history', { replace: true });
-      note(0, '/history');
+      navigate('/home', { replace: true });
+      note(0, '/home');
     }
     navigate('/check', { replace: !first });
   }, [navigate]);
