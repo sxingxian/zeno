@@ -54,7 +54,7 @@ export const api: ApiClient = {
   download: (p) => watchTerms(base.download(p)),
 };
 
-export type ScanPhase = 'reading' | 'backup' | 'second_pass';
+export type ScanPhase = 'reading' | 'backup' | 'second_pass' | 'recheck';
 
 /**
  * Send a receipt photo and wait for it to be read. The API streams one JSON

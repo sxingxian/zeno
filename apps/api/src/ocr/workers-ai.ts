@@ -1,5 +1,6 @@
 import {
   checkArithmetic,
+  formatMoney,
   parseModelReceipt,
   RECEIPT_JSON_SCHEMA,
   type ArithmeticResult,
@@ -43,7 +44,7 @@ export function classifyAiError(e: unknown): AiFailure {
 }
 
 /** What the reader is doing, for progress shown while a scan streams. */
-export type OcrPhase = 'reading' | 'backup' | 'second_pass';
+export type OcrPhase = 'reading' | 'backup' | 'second_pass' | 'recheck';
 
 export interface OcrHooks {
   onPhase?: (phase: OcrPhase) => void;
@@ -97,6 +98,16 @@ const RULES = `Rules:
 - A price may print a line below or above its item's name, beside a modifier line or the next item's name. Match
   each item to its own price: every item gets one price, and the prices add up to the printed subtotal. If the
   receipt prints an item count ("Item Qty: 5"), list that many by quantity.
+- Many supermarket receipts print a barcode or product code on the line under an item's name, with that item's
+  amount at the right of the barcode line (e.g. "4. CAM HUANG JING BAI 400G" then "8885014425887   2.45"). That
+  amount belongs to the item above it. An item with no barcode line has its amount on its own line. Never move an
+  amount up or down to a neighbouring item, and never give two items the same amount unless it is printed twice.
+- The columns of numbers (price, quantity, amount) can sit half a line or a whole line above or below the names
+  (the first row of numbers can even be level with the "品名" or "Description" heading). Pair them by order: the
+  first row of numbers with the first name, the second with the second. There are exactly as many items as names
+  printed: never repeat a name or leave one out to make the rows fit.
+- A quantity can be a weight or a decimal ("0.65" kg of coriander at 1.00): the line total is the amount column,
+  never the price column. A total quantity printed under the items ("项:(9.650)", "Qty 9.65") must match.
 - An item's promo is listed once, with the item: never repeat it in the adjustments. "Total Savings", "You saved",
   "共节省" only add up promos already listed, and payment lines (card, cash, NETS, PayNow, "Non-DBS/POSB Credit",
   信用卡, change) say how the bill was paid: leave both out.
@@ -114,6 +125,10 @@ const RULES = `Rules:
 - If the receipt says its prices already include tax or service charge (e.g. "GST 9% incl.", "Total INCL. GST",
   "Prices are inclusive of GST and service charge", "nett prices"), still list any such line with its amount, and name
   what is included: tax, service, or both.
+- A table under the total like "GST % · Exclude GST · GST Amt · Amount" shows the tax already inside the total:
+  give its tax amount as a tax line and list "tax" as included. The amount before tax ("Exclude GST") is never the
+  subtotal. When the amount before tax is the same as the total ("总额 $30.35", "税额 $2.51", "应收 $30.35"),
+  the tax is inside the prices too: list it as included.
 - The subtotal is the printed subtotal before adjustments, or null if none is printed.
 - The total is the final amount paid.
 - The date exactly as printed (e.g. "08/11/2026", "8 Nov 26", "2026-11-08"): never reorder or convert it. If it prints
@@ -276,9 +291,16 @@ export interface OcrTiming {
   hedgeAfterMs: number;
   /** Only try the slower transcribe-then-structure pass with at least this much time left. */
   secondPassMinMs: number;
+  /** Least time left to read a receipt that doesn't add up again. */
+  recheckMinMs: number;
 }
 
-const DEFAULT_TIMING: OcrTiming = { budgetMs: 50_000, hedgeAfterMs: 8_000, secondPassMinMs: 15_000 };
+const DEFAULT_TIMING: OcrTiming = {
+  budgetMs: 50_000,
+  hedgeAfterMs: 8_000,
+  secondPassMinMs: 15_000,
+  recheckMinMs: 10_000,
+};
 
 /**
  * Reads a receipt within a fixed time budget:
@@ -376,6 +398,122 @@ export class WorkersAiOcr implements OcrProvider {
     });
   }
 
+  /** Transcribe the photo line by line, then structure the text with the text model. */
+  private async transcribeAndStructure(
+    model: string,
+    photo: ChatMessage,
+    deadline: number,
+  ): Promise<Parsed | null> {
+    const transcript = responseText(
+      await this.run(
+        model,
+        inputFor(model, [
+          {
+            role: 'system',
+            content: 'Transcribe the receipt text line by line, exactly as printed. No commentary.',
+          },
+          photo,
+        ]),
+        deadline - Date.now(),
+      ),
+    );
+    if (transcript.trim().length === 0) return null;
+    return parseModelReceipt(
+      extractJson(
+        await this.run(
+          this.env.OCR_STRUCTURE_MODEL,
+          {
+            messages: [
+              { role: 'system', content: SYSTEM_FULL },
+              { role: 'user', content: `Receipt text:\n${transcript.slice(0, 8000)}` },
+            ],
+            response_format: { type: 'json_schema', json_schema: RECEIPT_JSON_SCHEMA },
+            max_tokens: 2048,
+            temperature: 0,
+          },
+          deadline - Date.now(),
+        ),
+      ),
+    );
+  }
+
+  /**
+   * A read that doesn't add up (the items and charges don't come to the printed total) is read again
+   * before anyone sees it: the same model told what doesn't add up, then the other model, then the text
+   * line by line. The first read that adds up wins; if none does, the one closest to adding up. Reads
+   * that add up first time take no extra time. (A misread is usually one price moved to the next item
+   * on a long receipt; reading again, with the sums in hand, fixes it.)
+   */
+  private async recheck(
+    first: { model: string; parsed: Extract<Parsed, { ok: true }> },
+    messages: ChatMessage[],
+    photo: ChatMessage,
+    deadline: number,
+    onPhase?: (p: OcrPhase) => void,
+  ): Promise<{ model: string; parsed: Extract<Parsed, { ok: true }> }> {
+    const reads = [first];
+    const score = (p: Extract<Parsed, { ok: true }>) => {
+      const c = checkArithmetic(p.receipt);
+      return {
+        ok: c.ok,
+        issues: c.issues.length,
+        off: c.issues.reduce((n, i) => n + Math.abs(i.expectedCents - i.actualCents), 0),
+      };
+    };
+    const left = () => deadline - Date.now();
+    const keep = (model: string, parsed: Parsed | null) => {
+      if (!parsed?.ok) return false;
+      reads.push({ model, parsed });
+      return score(parsed).ok;
+    };
+    const primary = this.env.OCR_MODEL;
+    const backup = (this.env.OCR_FALLBACK_MODEL ?? '').trim();
+    const other = first.model === primary ? backup : primary;
+    try {
+      // 1. The same model, shown its answer and what doesn't add up.
+      if (left() >= this.timing.recheckMinMs && !isQueryModel(first.model)) {
+        onPhase?.('recheck');
+        const c = checkArithmetic(first.parsed.receipt);
+        const cur = first.parsed.receipt.currency;
+        const feedback = [
+          'That reading does not add up:',
+          ...c.issues.slice(0, 4).map((i) => `- ${i.message}`),
+          `The receipt's total is ${formatMoney(first.parsed.receipt.totalCents, cur)}.`,
+          'Read every item again from the photo, one numbered line at a time: an amount printed on the barcode line under a name belongs to that item, and no amount moves to the next item.',
+          'Item promos stay with their items; a "Total Saving" line only repeats them. Return the whole JSON again.',
+        ].join('\n');
+        const again = await this.read(
+          first.model,
+          [
+            ...messages,
+            { role: 'assistant', content: JSON.stringify(first.parsed.receipt) },
+            { role: 'user', content: feedback },
+          ],
+          deadline,
+        );
+        if (keep(first.model, again.parsed)) return reads[reads.length - 1]!;
+      }
+      // 2. The other model, fresh.
+      if (other && other !== first.model && left() >= this.timing.recheckMinMs) {
+        onPhase?.('recheck');
+        const a = await this.read(other, messages, deadline);
+        if (keep(other, a.parsed)) return reads[reads.length - 1]!;
+      }
+      // 3. Line by line, then structured.
+      if (left() >= this.timing.secondPassMinMs) {
+        onPhase?.('second_pass');
+        const p = await this.transcribeAndStructure(first.model, photo, deadline);
+        if (keep(first.model, p)) return reads[reads.length - 1]!;
+      }
+    } catch (e) {
+      console.error('ocr_recheck_failed', String((e as Error)?.message ?? e).slice(0, 200));
+    }
+    // None adds up: the one closest to it (fewest issues, then the smallest gap), the first on a tie.
+    return reads
+      .map((r, i) => ({ r, i, s: score(r.parsed) }))
+      .sort((a, b) => a.s.issues - b.s.issues || a.s.off - b.s.off || a.i - b.i)[0]!.r;
+  }
+
   async extract(image: Uint8Array, mime: SupportedMime, hooks: OcrHooks = {}): Promise<OcrOutcome> {
     const started = Date.now();
     const deadline = started + (hooks.budgetMs ?? this.timing.budgetMs);
@@ -398,38 +536,19 @@ export class WorkersAiOcr implements OcrProvider {
       if (!parsed?.ok && first.error == null && deadline - Date.now() >= this.timing.secondPassMinMs) {
         // A model answered but not with a usable receipt: transcribe, then structure with a text model.
         hooks.onPhase?.('second_pass');
-        const transcript = responseText(
-          await this.run(
-            model,
-            inputFor(model, [
-              {
-                role: 'system',
-                content: 'Transcribe the receipt text line by line, exactly as printed. No commentary.',
-              },
-              photo as ChatMessage,
-            ]),
-            deadline - Date.now(),
-          ),
+        parsed = (await this.transcribeAndStructure(model, photo as ChatMessage, deadline)) ?? parsed;
+      }
+      // A usable read that doesn't add up: read again before showing it.
+      if (parsed?.ok && !checkArithmetic(parsed.receipt).ok) {
+        const best = await this.recheck(
+          { model, parsed },
+          messages as ChatMessage[],
+          photo as ChatMessage,
+          deadline,
+          hooks.onPhase,
         );
-        if (transcript.trim().length > 0) {
-          parsed = parseModelReceipt(
-            extractJson(
-              await this.run(
-                this.env.OCR_STRUCTURE_MODEL,
-                {
-                  messages: [
-                    { role: 'system', content: SYSTEM_FULL },
-                    { role: 'user', content: `Receipt text:\n${transcript.slice(0, 8000)}` },
-                  ],
-                  response_format: { type: 'json_schema', json_schema: RECEIPT_JSON_SCHEMA },
-                  max_tokens: 2048,
-                  temperature: 0,
-                },
-                deadline - Date.now(),
-              ),
-            ),
-          );
-        }
+        model = best.model;
+        parsed = best.parsed;
       }
       const latencyMs = Date.now() - started;
       if (parsed?.ok) {

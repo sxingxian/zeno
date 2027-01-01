@@ -43,7 +43,8 @@ export function checkArithmetic(r: ParsedReceipt): ArithmeticResult {
 
   r.items.forEach((item, idx) => {
     if (item.unitPriceCents != null && item.qty > 1) {
-      const expected = item.unitPriceCents * item.qty;
+      // The price each is before any promo under the line; the line total is after it.
+      const expected = item.unitPriceCents * item.qty - (item.discountCents ?? 0);
       if (Math.abs(expected - item.totalCents) > 1) {
         issues.push({
           code: 'line_vs_unit',

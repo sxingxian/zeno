@@ -352,6 +352,15 @@ export function normaliseCharges(
     const fitsWith =
       totalCents != null && amount(keptItems) + amount(others) + (c.amountCents ?? 0) === totalCents;
     if ((INCLUDED.test(c.label) && !fitsWith) || (fitsWithout && !fitsWith)) inclusive.add(kind);
+    else if (!fitsWith && !fitsWithout && totalCents != null && (c.amountCents ?? 0) > 0) {
+      // Neither adds up (an item misread): a printed subtotal equal to the total ("总额 30.35 ·
+      // 应收 30.35") means nothing was added on top; else whichever way comes closer to the total.
+      // Never added on top just because it's the default.
+      const base = amount(keptItems) + amount(others);
+      const gapWithout = Math.abs(base - totalCents);
+      const gapWith = Math.abs(base + (c.amountCents ?? 0) - totalCents);
+      if (subtotalCents === totalCents || gapWithout < gapWith) inclusive.add(kind);
+    }
   }
   return { items: keptItems, adjustments: charges, inclusive: [...inclusive] };
 }
@@ -371,6 +380,18 @@ const PAYMENT_LABEL =
  */
 export function dropPhantomDiscounts(items: Line[], charges: Charge[], totalCents: number | null): Charge[] {
   if (totalCents == null) return charges;
+  // A savings summary that is exactly the item promos ("Total Saving 16.86" under promos of 1.70, 1.21
+  // and 13.95) only repeats them: dropped even when a misread item stops the bill adding up.
+  const promoTotal = items.reduce((n, it) => n + Math.max(0, it.discountCents ?? 0), 0);
+  if (promoTotal > 0)
+    charges = charges.filter(
+      (c) =>
+        !(
+          c.kind === 'discount' &&
+          SAVINGS_SUMMARY.test(c.label) &&
+          Math.abs(c.amountCents ?? 0) === promoTotal
+        ),
+    );
   const discounts = charges.filter((c) => c.kind === 'discount' && (c.amountCents ?? 0) !== 0);
   if (!discounts.length || discounts.length > MAX_SUSPECTS) return charges;
   const itemsSum = sumItems(items);
@@ -817,6 +838,17 @@ export function parseModelReceipt(raw: unknown, opts: ParseOptions = {}): ParseO
   const included = Array.isArray(m.included) ? m.included.map((x) => String(x).toLowerCase()) : [];
   const subtotalCents = m.subtotal != null ? toCents(m.subtotal, cur) : null;
   const fixed = normaliseCharges(items, adjustments, totalCents, included, subtotalCents);
+  // A tax-included receipt that prints the amount before tax ("Exclude GST 78.44") as its subtotal:
+  // that isn't the items' subtotal, so it's left out rather than flagged.
+  let keptSubtotal = subtotalCents;
+  if (keptSubtotal != null && fixed.inclusive.length) {
+    const itemsTotal = fixed.items.reduce((n, it) => n + (it.totalCents ?? 0), 0);
+    const inPrices = fixed.adjustments
+      .filter((a) => (a.kind === 'tax' || a.kind === 'service') && fixed.inclusive.includes(a.kind))
+      .reduce((n, a) => n + (a.amountCents ?? 0), 0);
+    if (itemsTotal !== keptSubtotal && Math.abs(keptSubtotal + inPrices - itemsTotal) <= 1)
+      keptSubtotal = null;
+  }
 
   const candidate = {
     merchant: m.merchant ? String(m.merchant).trim().slice(0, 120) : null,
@@ -830,7 +862,7 @@ export function parseModelReceipt(raw: unknown, opts: ParseOptions = {}): ParseO
       delete (it as { promo?: number }).promo;
       return discountCents ? { ...it, discountCents } : it;
     }),
-    subtotalCents,
+    subtotalCents: keptSubtotal,
     adjustments: fixed.adjustments,
     totalCents,
     printedTotalCents: totalCents,

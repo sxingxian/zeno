@@ -62,7 +62,9 @@ export function Scan() {
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [still, setStill] = useState<{ url: string; fromCamera: boolean } | null>(null);
-  const [stage, setStage] = useState<'sending' | 'reading' | 'long' | 'backup' | 'second_pass'>('sending');
+  const [stage, setStage] = useState<'sending' | 'reading' | 'long' | 'backup' | 'second_pass' | 'recheck'>(
+    'sending',
+  );
   const frameRef = useRef<HTMLDivElement>(null);
   // Where a picked photo sits (cropping, then reading), so it doesn't move between the two.
   const areaRef = useRef<HTMLDivElement>(null);
@@ -289,7 +291,7 @@ export function Scan() {
       form.append('image', image, 'receipt.jpg');
       // Progress comes from the API while it reads: a second reader, then a closer look.
       const res = await scanReceipt<ScanResponse>(form, (p) => {
-        if (p === 'backup' || p === 'second_pass') setStage(p);
+        if (p === 'backup' || p === 'second_pass' || p === 'recheck') setStage(p);
         else setStage((s) => (s === 'sending' ? 'reading' : s));
       });
       // Remember the new allowance for next time, but don't feed it back into this
@@ -428,9 +430,11 @@ export function Scan() {
             ? 'Zeno is reading the receipt…'
             : stage === 'backup'
               ? 'Taking a little longer than usual…'
-              : stage === 'second_pass'
-                ? 'Almost there · taking a closer look'
-                : 'Still reading · long receipts take a little longer'
+              : stage === 'recheck'
+                ? 'Checking the sums · reading it again'
+                : stage === 'second_pass'
+                  ? 'Almost there · taking a closer look'
+                  : 'Still reading · long receipts take a little longer'
       : cam === 'live'
         ? found
           ? 'Receipt found · hold steady and tap'

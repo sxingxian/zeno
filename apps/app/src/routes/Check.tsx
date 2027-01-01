@@ -398,7 +398,8 @@ export function Check() {
                     {it.name || <em className="z-muted">Unnamed item</em>}
                     {!!it.discountCents && (
                       <span className="promo-note">
-                        {formatMoney(itemPriceBeforePromo(it), cur)} − {formatMoney(it.discountCents, cur)} promo
+                        {formatMoney(itemPriceBeforePromo(it), cur)} − {formatMoney(it.discountCents, cur)}{' '}
+                        promo
                       </span>
                     )}
                     {draft.flagged.includes(i) && (
@@ -485,6 +486,14 @@ export function Check() {
                 <strong>{formatMoney(expectedPrinted.expectedCents, cur)}</strong>, but its total says{' '}
                 <strong>{formatMoney(printed, cur)}</strong>. Check the lines above, or fix the total.
               </p>
+              {!editingBill && !draft.outOfScans && !desk && (
+                <p className="small">
+                  Read twice and still off? Retake with just the receipt in the frame.{' '}
+                  <button type="button" className="z-link" onClick={() => navigate('/scan')}>
+                    Retake
+                  </button>
+                </p>
+              )}
               <label className="z-field total-fix" htmlFor="total">
                 Total printed on the receipt
                 <MoneyInput
