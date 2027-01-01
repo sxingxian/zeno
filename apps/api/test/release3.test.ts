@@ -326,6 +326,14 @@ describe('translating item names', () => {
     expect(asked).toHaveLength(0);
   });
 
+  it('keeps the printed shop name when Chinese was asked for and pinyin came back', async () => {
+    reply = { merchant: 'Fàng Pó Hóng Diàn', names: ['泰式炒河粉'] };
+    const ask = { to: 'zh', merchant: 'ร้านป้าแดง', names: ['ผัดไทย'] };
+    expect((await post(ask)).body).toMatchObject({ merchant: null, names: ['泰式炒河粉'] });
+    reply = { merchant: '红姨小馆', names: ['泰式炒河粉'] };
+    expect((await post(ask)).body.merchant).toBe('红姨小馆');
+  });
+
   it('refuses an answer that does not line up, rather than put names on the wrong items', async () => {
     reply = { merchant: null, names: ['Edamame'] };
     expect(await post({ to: 'en', names: ['枝豆', '生ビール'] })).toMatchObject({

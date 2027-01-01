@@ -131,7 +131,9 @@ export function translateRoutes() {
     }
     if (!got) throw new ApiError(502, 'translate_failed');
     const by = new Map(unique.map((n, i) => [n, got.names[i] ?? n]));
-    return c.json({ to: body.to, merchant: got.merchant, names: body.names.map((n) => by.get(n)!) });
+    // Asked for a shop's name in Chinese, the model sometimes spells it in pinyin. The printed name is better.
+    const shop = body.to === 'zh' && !/\p{Script=Han}/u.test(got.merchant ?? '') ? null : got.merchant;
+    return c.json({ to: body.to, merchant: shop, names: body.names.map((n) => by.get(n)!) });
   });
 
   return app;
