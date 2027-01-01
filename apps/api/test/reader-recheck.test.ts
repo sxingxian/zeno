@@ -67,7 +67,7 @@ const WRONG = leeHe([
   ['水饺', '0.65'],
   ['泰国香菜', '1.00'],
 ]);
-const FAST = { hedgeAfterMs: 60_000, recheckMinMs: 0, secondPassMinMs: 0 };
+const FAST = { hedgeAfterMs: 60_000, recheckMinMs: 0, secondPassMinMs: 0, columnsWaitMs: 0 };
 
 describe('a scan that does not add up is read again before anyone sees it', () => {
   it('the same model, told what does not add up, reads it right', async () => {
@@ -186,5 +186,102 @@ describe('a scan that adds up but not to the count printed under the items is re
     expect(out.check.ok).toBe(false);
     expect(out.check.issues.map((i) => i.code)).toEqual(['count_vs_items']);
     expect(out.count).toEqual({ printed: 9.65, read: 10, lines: 10 });
+  });
+});
+
+// The owner's scan of 1 Jan, 17:37: 金针菇 written four times for three, 泰国香菜 left out, and every name in
+// between one row down. Total right, count right (9.650): nothing else shows it. The columns are what the
+// live main reader answered for the same photo.
+const REPEATED = leeHeQ([
+  ...HEAD,
+  ['金针菇', 1, '0.40'],
+  ['金针菇', 1, '0.60'],
+  ['白玉菇', 1, '1.30'],
+  ['平菇', 1, '15.00'],
+  ['美国肥牛羊卷', 1, '3.90'],
+  ['水饺', 0.65, '0.65'],
+]);
+const LIVE_NAMES = [
+  '上等茉莉茶',
+  '小磨芝麻香油',
+  '金针菇',
+  '金针菇',
+  '金针菇',
+  '白玉菇',
+  '平菇',
+  '美国肥牛羊卷',
+  '水饺',
+  '泰国香菜',
+];
+const LIVE_AMOUNTS = ['4.20', '3.50', '0.40', '0.40', '0.40', '0.60', '1.30', '15.00', '3.90', '0.65'];
+const PRINTED = [
+  ['上等酱青', 420],
+  ['小磨芝麻香油', 350],
+  ['金针菇', 40],
+  ['金针菇', 40],
+  ['金针菇', 40],
+  ['白玉菇', 60],
+  ['平菇', 130],
+  ['美国肥牛羊卷', 1500],
+  ['水饺', 390],
+  ['泰国香菜', 65],
+];
+
+/** Answers by what is asked: the whole receipt, the names or the amounts. */
+function withColumns(rows: unknown, names: unknown, amounts: unknown) {
+  const calls: string[] = [];
+  const answer = async (v: unknown) => {
+    if (v instanceof Error) throw v;
+    return v instanceof Promise ? v : { response: v };
+  };
+  const env = {
+    OCR_MODEL: 'main',
+    OCR_FALLBACK_MODEL: '',
+    OCR_STRUCTURE_MODEL: 'text',
+    AI: {
+      run: async (model: string, input: { messages: { content: unknown }[] }) => {
+        const system = String(input.messages[0]!.content);
+        const what = system.includes('copy the item names')
+          ? 'names'
+          : system.includes('copy the line amounts')
+            ? 'amounts'
+            : model === 'text'
+              ? 'text'
+              : 'rows';
+        calls.push(what);
+        return answer(what === 'names' ? names : what === 'amounts' ? amounts : rows);
+      },
+    },
+  } as unknown as Env;
+  return { env, calls };
+}
+const pairs = (out: Awaited<ReturnType<WorkersAiOcr['extract']>>) =>
+  out.ok === true ? out.receipt.items.map((i) => [i.name, i.totalCents]) : out;
+
+describe('names and amounts are read on their own and paired in code', () => {
+  const T = { hedgeAfterMs: 60_000, recheckMinMs: 0, secondPassMinMs: 0, columnsWaitMs: 50 };
+
+  it('puts the 17:37 scan right, with no second read', async () => {
+    const { env, calls } = withColumns(REPEATED, LIVE_NAMES, JSON.stringify(LIVE_AMOUNTS));
+    const out = await new WorkersAiOcr(env, T).extract(JPEG, 'image/jpeg');
+    expect(pairs(out)).toEqual(PRINTED);
+    expect(out.ok === true && out.check.ok).toBe(true);
+    expect(calls.sort()).toEqual(['amounts', 'names', 'rows']);
+  });
+
+  it('puts the 16:25 scan right too (an amount moved, not a name)', async () => {
+    const { env } = withColumns(MOVED, LIVE_NAMES, LIVE_AMOUNTS);
+    expect(pairs(await new WorkersAiOcr(env, T).extract(JPEG, 'image/jpeg'))).toEqual(
+      PRINTED.map(([n, a]) => [n === '水饺' ? '水芹' : n, a]),
+    );
+  });
+
+  it('leaves the read as it is when the columns fail, are late, or make no sense', async () => {
+    const late = new Promise((r) => setTimeout(() => r({ response: LIVE_NAMES }), 500));
+    for (const names of [new Error('3040'), late, 'sorry', { a: 1 }]) {
+      const { env } = withColumns(COUNTED, names, new Error('3040'));
+      const out = await new WorkersAiOcr(env, T).extract(JPEG, 'image/jpeg');
+      expect(pairs(out)).toEqual(PRINTED);
+    }
   });
 });

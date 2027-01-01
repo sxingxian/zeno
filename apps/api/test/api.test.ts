@@ -388,7 +388,7 @@ describe('ocr speed', () => {
           },
         } as unknown as Ai,
       },
-      { hedgeAfterMs: 20, budgetMs: 2000 },
+      { columnsWaitMs: 0, hedgeAfterMs: 20, budgetMs: 2000 },
     );
     const t0 = Date.now();
     const out = await ocr.extract(jpeg, 'image/jpeg');
@@ -470,7 +470,7 @@ describe('ocr speed', () => {
           run: async (m: string) => (m === 'slow' ? new Promise(() => {}) : { response: good }),
         } as unknown as Ai,
       },
-      { hedgeAfterMs: 10, budgetMs: 1000 },
+      { columnsWaitMs: 0, hedgeAfterMs: 10, budgetMs: 1000 },
     );
     const out = await ocr.extract(jpeg, 'image/jpeg', { onPhase: (p) => phases.push(p) });
     expect(out).toMatchObject({ ok: true, model: 'backup' });
@@ -493,7 +493,7 @@ describe('ocr speed', () => {
           },
         } as unknown as Ai,
       },
-      { hedgeAfterMs: 10, budgetMs: 1000 },
+      { columnsWaitMs: 0, hedgeAfterMs: 10, budgetMs: 1000 },
     );
     const out = await ocr.extract(jpeg, 'image/jpeg');
     expect(out).toMatchObject({ ok: true, model: '@cf/moondream/moondream3.1-9B-A2B' });
@@ -513,7 +513,7 @@ describe('ocr speed', () => {
         OCR_STRUCTURE_MODEL: 't',
         AI: { run: async (m: string) => (seen.push(m), { response: good }) } as unknown as Ai,
       },
-      { hedgeAfterMs: 200 },
+      { columnsWaitMs: 0, hedgeAfterMs: 200 },
     );
     expect(await quick.extract(jpeg, 'image/jpeg')).toMatchObject({ ok: true, model: 'main' });
     expect(seen).toEqual(['main']);
@@ -527,7 +527,7 @@ describe('ocr speed', () => {
         OCR_STRUCTURE_MODEL: 't',
         AI: { run: () => new Promise(() => {}) } as unknown as Ai,
       },
-      { hedgeAfterMs: 10, budgetMs: 80 },
+      { columnsWaitMs: 0, hedgeAfterMs: 10, budgetMs: 80 },
     );
     const t0 = Date.now();
     expect(await stuck.extract(jpeg, 'image/jpeg')).toMatchObject({ ok: false, reason: 'timeout' });

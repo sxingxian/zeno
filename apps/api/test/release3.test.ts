@@ -112,7 +112,7 @@ describe('reading a receipt too long for one photo', () => {
           },
         } as unknown as Ai,
       }),
-      { hedgeAfterMs: 60_000, recheckMinMs: 0, secondPassMinMs: 0 },
+      { columnsWaitMs: 0, hedgeAfterMs: 60_000, recheckMinMs: 0, secondPassMinMs: 0 },
     );
     return { ocr, asked, sent };
   }

@@ -2,13 +2,17 @@ import {
   checkArithmetic,
   checkCount,
   formatMoney,
+  pairColumns,
   parseModelReceipt,
+  readColumn,
   readPart,
   RECEIPT_JSON_SCHEMA,
   type ArithmeticResult,
   type ItemCount,
+  type ModelReceipt,
   type ParseOutcome,
   type ParsedReceipt,
+  type ReceiptColumns,
   type ReceiptPart,
 } from '@zeno/core';
 import type { Env } from '../env';
@@ -188,6 +192,13 @@ Never add the prices up yourself. Leave out a line that is cut through so its pr
 const ASK_PART = `This photo is one part of a long receipt, continued from another photo. Return the JSON for what this photo shows,
 every line from top to bottom. It may have no shop name, date or total: give null for what isn't there, and never guess it.`;
 
+/**
+ * One column at a time (see core columns.ts): readers that mix up rows on a tilted photo read a single
+ * column right, because there is nothing to line up. Short answers, so they finish before the whole read.
+ */
+const NAMES_COLUMN = `You copy the item names from a receipt photo. Look only at the names, from the first item down to the line that ends the items, and ignore every price. Give one entry per item bought, exactly as printed, top to bottom. A name printed several times is listed exactly that many times. Leave out column headings (品名, Description), line numbers, barcodes, promo lines and options under an item, and everything from the totals down. Answer with one minified JSON array of strings and nothing else.`;
+const AMOUNTS_COLUMN = `You copy the line amounts from a receipt photo. Look only at the amount column (Amount, 金额, 금액: usually the rightmost), from the first row of numbers down to the line that ends the items, and ignore the names. Give one entry per row, exactly as printed, top to bottom. An amount printed several times in a row is listed exactly that many times. Leave out the price and quantity columns, amounts with a minus, and everything from the totals down. Answer with one minified JSON array of strings and nothing else.`;
+
 /** The named-field shape, for the text model's JSON mode (second pass). */
 const SYSTEM_FULL = `You read receipt text and return its contents as JSON.
 ${RULES}
@@ -346,6 +357,8 @@ export interface OcrTiming {
   secondPassMinMs: number;
   /** Least time left to read a receipt that doesn't add up again. */
   recheckMinMs: number;
+  /** How long a finished read waits for the columns read next to it (usually done first). 0 turns them off. */
+  columnsWaitMs: number;
 }
 
 const DEFAULT_TIMING: OcrTiming = {
@@ -353,6 +366,7 @@ const DEFAULT_TIMING: OcrTiming = {
   hedgeAfterMs: 8_000,
   secondPassMinMs: 15_000,
   recheckMinMs: 10_000,
+  columnsWaitMs: 4_000,
 };
 
 /**
@@ -388,12 +402,12 @@ export class WorkersAiOcr implements OcrProvider {
 
   private read(model: string, messages: unknown[], deadline: number): Promise<Attempt> {
     return this.run(model, inputFor(model, messages as ChatMessage[]), deadline - Date.now()).then(
-      (r) => {
+      async (r) => {
         const raw = expandCompact(extractJson(r));
         const part = readPart(raw);
         return {
           model,
-          parsed: parseModelReceipt(raw),
+          parsed: await this.paired(raw),
           part,
           cut: !!part && part.total == null && !!(raw as { cut?: boolean }).cut,
           error: null,
@@ -401,6 +415,59 @@ export class WorkersAiOcr implements OcrProvider {
       },
       (error: unknown) => ({ model, parsed: null, part: null, cut: false, error }),
     );
+  }
+
+  /** The names and the amounts of this photo, each read on its own, started with the first read. */
+  private columns: Promise<ReceiptColumns> | null = null;
+
+  private readColumns(url: string, ms: number): Promise<ReceiptColumns> {
+    const one = (system: string) =>
+      this.run(
+        this.env.OCR_MODEL,
+        {
+          messages: [
+            { role: 'system', content: system },
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'Read this receipt.' },
+                { type: 'image_url', image_url: { url } },
+              ],
+            },
+          ],
+          max_tokens: 1024,
+          temperature: 0,
+        },
+        ms,
+      ).then(
+        (r) => readColumn(typeof r === 'object' && r !== null && 'response' in r ? r.response : r),
+        // Only a second look: without it the read stands as it is.
+        () => null,
+      );
+    return Promise.all([one(NAMES_COLUMN), one(AMOUNTS_COLUMN)]).then(([names, amounts]) => ({
+      names,
+      amounts,
+    }));
+  }
+
+  /**
+   * A reader's answer as a receipt, each name on its own row of numbers. Readers asked for whole rows mix
+   * them up when the photo is tilted or the columns are printed a line apart, and the sums still fit; the
+   * columns read on their own say which name goes with which amount. Kept only when the result adds
+   * up, and never with more or fewer items than a read that had nothing wrong either.
+   */
+  private async paired(raw: unknown): Promise<Parsed> {
+    const parsed = parseModelReceipt(raw);
+    if (!parsed.ok || !this.columns) return parsed;
+    const columns = await withTimeout(this.columns, this.timing.columnsWaitMs).catch(() => null);
+    const better = columns && pairColumns(raw as ModelReceipt, columns);
+    if (!better) return parsed;
+    const redone = parseModelReceipt(better);
+    if (!redone.ok || !checkArithmetic(redone.receipt).ok) return parsed;
+    if (readIssues(redone).length > readIssues(parsed).length) return parsed;
+    if (!readIssues(parsed).length && redone.receipt.items.length !== parsed.receipt.items.length)
+      return parsed;
+    return redone;
   }
 
   /** Main model, hedged by the fallback model; resolves with the first valid read, else the most useful failure. */
@@ -597,6 +664,11 @@ export class WorkersAiOcr implements OcrProvider {
     const long = !!(hooks.long || hooks.part);
     if (hooks.part) photo.content[0]!.text = ASK_PART;
     const messages = [{ role: 'system', content: long ? SYSTEM_LONG : SYSTEM }, photo];
+    // Not for a later part of a long receipt: it has no total to check the pairing against.
+    this.columns =
+      this.timing.columnsWaitMs > 0 && !hooks.part && !isQueryModel(this.env.OCR_MODEL)
+        ? this.readColumns(dataUrl, deadline - Date.now())
+        : null;
 
     let model = this.env.OCR_MODEL;
     try {

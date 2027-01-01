@@ -4,6 +4,7 @@ export * from './validate';
 export * from './split';
 export * from './limits';
 export * from './parse';
+export * from './columns';
 export * from './tax';
 export * from './fx';
 export * from './fees';
