@@ -142,18 +142,77 @@ export function LinesLoading({ rows, label = 'Loading bills' }: { rows: number; 
 
 const MOST = 3;
 
+/** Both sides of what's owed: the total, who it's with, and the other way round. */
+export function owedSides(friends: readonly Friend[]) {
+  const order = currencyOrder(friends);
+  const { back, owe } = headline(friends);
+  const top = back[0] ?? owe[0];
+  if (!top) return null;
+  const incoming = back.length > 0;
+  const inBar = friends
+    .map((f) => ({ f, cents: nets(f.lines, order).find((n) => n.currency === top.currency)?.cents ?? 0 }))
+    .filter((x) => (incoming ? x.cents > 0 : x.cents < 0))
+    .map((x) => ({ ...x, cents: Math.abs(x.cents) }))
+    .sort((a, b) => b.cents - a.cents);
+  return {
+    top,
+    incoming,
+    inBar,
+    owe,
+    also: (incoming ? back : owe).slice(1),
+    oweTo: friends.filter((f) => nets(f.lines, order).some((n) => n.cents < 0)),
+  };
+}
+
+/** Everyone who owes, side by side, each as wide as what they owe. */
+export function OwedBar({
+  inBar,
+  currency,
+  most = MOST,
+}: {
+  inBar: readonly { f: Friend; cents: number }[];
+  currency: string;
+  most?: number;
+}) {
+  const shown = inBar.length > most ? inBar.slice(0, most - 1) : inBar;
+  const rest = inBar.slice(shown.length).reduce((n, x) => n + x.cents, 0);
+  return (
+    <div className="home-segs">
+      {shown.map(({ f, cents }) => (
+        <Link
+          key={f.ref}
+          to={`/friends/${f.ref}`}
+          className="seg"
+          style={{ flex: `${cents} 1 0`, background: colourVar(f.colourIndex) }}
+        >
+          <span>{f.name}</span>
+          <strong>{formatMoney(cents, currency)}</strong>
+        </Link>
+      ))}
+      {rest > 0 && (
+        <Link
+          to="/friends"
+          className="seg"
+          style={{ flex: `${rest} 1 0`, background: 'var(--z-surface-2)', color: 'var(--z-ink)' }}
+        >
+          <span>{inBar.length - shown.length} more</span>
+          <strong>{formatMoney(rest, currency)}</strong>
+        </Link>
+      )}
+    </div>
+  );
+}
+
 /** What's coming back to you, as one bar with a stretch for each friend. */
 function Owed({ friends, failed }: { friends: readonly Friend[]; failed: boolean }) {
-  const order = useMemo(() => currencyOrder(friends), [friends]);
-  const { back, owe } = useMemo(() => headline(friends), [friends]);
-  const top = back[0] ?? owe[0];
+  const sides = useMemo(() => owedSides(friends), [friends]);
   if (failed)
     return (
       <section className="home-top">
         <p className="z-muted">We couldn’t add up what’s owed. Check your connection.</p>
       </section>
     );
-  if (!top)
+  if (!sides)
     return (
       <section className="home-even">
         <h1>You’re all settled</h1>
@@ -163,17 +222,8 @@ function Owed({ friends, failed }: { friends: readonly Friend[]; failed: boolean
         </span>
       </section>
     );
-  const incoming = back.length > 0;
-  const inBar = friends
-    .map((f) => ({ f, cents: nets(f.lines, order).find((n) => n.currency === top.currency)?.cents ?? 0 }))
-    .filter((x) => (incoming ? x.cents > 0 : x.cents < 0))
-    .map((x) => ({ ...x, cents: Math.abs(x.cents) }))
-    .sort((a, b) => b.cents - a.cents);
-  const shown = inBar.length > MOST ? inBar.slice(0, MOST - 1) : inBar;
-  const rest = inBar.slice(shown.length);
+  const { top, incoming, inBar, owe, also, oweTo } = sides;
   const amount = formatMoney(top.cents, top.currency);
-  const also = (incoming ? back : owe).slice(1);
-  const oweTo = friends.filter((f) => nets(f.lines, order).some((n) => n.cents < 0));
   return (
     <section className="home-top" aria-label="What is owed">
       <div className="home-sum">
@@ -189,33 +239,7 @@ function Owed({ friends, failed }: { friends: readonly Friend[]; failed: boolean
         </span>
       </div>
       <div className="home-bar">
-        <div className="home-segs">
-          {shown.map(({ f, cents }) => (
-            <Link
-              key={f.ref}
-              to={`/friends/${f.ref}`}
-              className="seg"
-              style={{ flex: `${cents} 1 0`, background: colourVar(f.colourIndex) }}
-            >
-              <span>{f.name}</span>
-              <strong>{formatMoney(cents, top.currency)}</strong>
-            </Link>
-          ))}
-          {rest.length > 0 && (
-            <Link
-              to="/friends"
-              className="seg"
-              style={{
-                flex: `${rest.reduce((n, x) => n + x.cents, 0)} 1 0`,
-                background: 'var(--z-surface-2)',
-                color: 'var(--z-ink)',
-              }}
-            >
-              <span>{rest.length} more</span>
-              <strong>{formatMoney(rest.reduce((n, x) => n + x.cents, 0), top.currency)}</strong>
-            </Link>
-          )}
-        </div>
+        <OwedBar inBar={inBar} currency={top.currency} />
         <span className="home-hand" style={{ right: 81 }} aria-hidden="true" />
         <span className="home-hand" style={{ right: 31 }} aria-hidden="true" />
       </div>
@@ -237,7 +261,7 @@ function Owed({ friends, failed }: { friends: readonly Friend[]; failed: boolean
 type Said = { friend: Friend; line: FriendLine };
 
 /** Things waiting for an answer: a payment to confirm, a bill to accept, friends still choosing, a bill not saved. */
-function NeedsYou({ book }: { book: Book }) {
+export function NeedsYou({ book, none = null }: { book: Book; none?: ReactNode }) {
   const { draft, clear } = useDraft();
   const navigate = useNavigate();
   const [said, setSaid] = useState<Said | null>(null);
@@ -250,7 +274,7 @@ function NeedsYou({ book }: { book: Book }) {
   const left = unfinished(draft) ? draft : null;
   const { list: waiting, open } = useWaiting();
   const toRead = useJobs().filter((j) => j.state === 'waiting' || j.state === 'reading').length;
-  if (paid.length + book.asked.length + book.links.length + waiting.length + toRead === 0 && !left) return null;
+  if (paid.length + book.asked.length + book.links.length + waiting.length + toRead === 0 && !left) return none;
   const count = left?.receipt.items.length ?? 0;
   return (
     <section aria-labelledby="needs-you">
@@ -433,12 +457,9 @@ function AskedRow({ bill, respond }: { bill: MyBill; respond: Book['respond'] })
     <div className="need">
       <Avatar name={bill.owner_name ?? '?'} colourIndex={4} size={42} />
       <Link to={`/bills/${bill.bill_id}`} className="need-text">
-        <strong>
-          {bill.owner_name ?? 'Someone'} added you to a bill
-        </strong>
+        <strong>{bill.owner_name ?? 'Someone'} added you to a bill</strong>
         <span>
           {share}, {bill.merchant ?? 'Receipt'}
-          {bill.owner_username ? `, from @${bill.owner_username}` : ''}
         </span>
       </Link>
       <button

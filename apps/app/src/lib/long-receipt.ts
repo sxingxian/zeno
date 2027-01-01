@@ -100,6 +100,8 @@ let handed: LongReceipt | null = null;
 export function handOverLong(l: LongReceipt) {
   handed = l;
 }
+/** Is there one waiting to be taken? */
+export const longWaiting = () => handed !== null;
 export function takeHandedLong(): LongReceipt | null {
   const l = handed;
   handed = null;

@@ -288,8 +288,9 @@ function BillPage({
   );
 }
 
-export function BillDetail({ desktop = false }: { desktop?: boolean }) {
-  const { id = '' } = useParams();
+export function BillDetail({ desktop = false, billId }: { desktop?: boolean; billId?: string }) {
+  const { id: inUrl = '' } = useParams();
+  const id = billId ?? inUrl;
   const myAvatar = useMyAvatar();
   const navigate = useNavigate();
   const location = useLocation();

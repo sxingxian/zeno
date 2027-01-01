@@ -7,9 +7,10 @@ import {
   type ShareExtra,
   type Treat,
 } from '@zeno/core';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { listNames } from '../lib/extras';
 import { Icon } from './Icon';
+import { colourVar } from './people';
 import { Avatar, Sheet } from './ui';
 
 /** Someone on the bill, by their place on it. */
@@ -36,8 +37,14 @@ export const discountNoun = (label: string) =>
 
 function PersonToggle({ person, on, onClick }: { person: ExtraPerson; on: boolean; onClick: () => void }) {
   return (
-    <button type="button" className="pick-pill" aria-pressed={on} onClick={onClick}>
-      <Avatar name={person.name} colourIndex={person.colourIndex} size={30} src={person.avatarUrl} />
+    <button
+      type="button"
+      className="pick-pill"
+      aria-pressed={on}
+      style={{ '--who': colourVar(person.colourIndex) } as CSSProperties}
+      onClick={onClick}
+    >
+      <Avatar name={person.name} colourIndex={person.colourIndex} size={34} src={person.avatarUrl} />
       {person.name}
     </button>
   );
@@ -49,7 +56,7 @@ function TriedList({ people, rows }: { people: ExtraPerson[]; rows: { text: stri
     <ul className="plain-list tried" aria-live="polite">
       {people.map((p, i) => (
         <li key={i}>
-          <Avatar name={p.name} colourIndex={p.colourIndex} size={30} src={p.avatarUrl} />
+          <Avatar name={p.name} colourIndex={p.colourIndex} size={42} src={p.avatarUrl} />
           <span className="owe-text">
             <strong className="owe-name">{p.name}</strong>
             <span className="z-muted small">{rows[i]?.sub}</span>
@@ -140,6 +147,7 @@ export function TreatSheet({
           </div>
         </>
       )}
+      <h3 className="sheet-label">What everyone pays</h3>
       <TriedList
         people={people}
         rows={tried.map((t, i) => {
@@ -158,7 +166,7 @@ export function TreatSheet({
       />
       <button
         type="button"
-        className="z-btn z-btn--block z-btn--lg"
+        className="z-btn z-btn--block"
         disabled={!treat && !value}
         onClick={() => onSave(treat)}
       >
@@ -228,21 +236,21 @@ export function WhoseSheet({
           {owner.name === 'You' ? 'you' : 'their share'} {owner.name === 'You' ? 'had' : 'was'}{' '}
           {money(back.cents - value)}. What about the rest?
         </p>
-        <div role="radiogroup" aria-label="What to do with the rest" className="part-options two-line">
-          <button type="button" role="radio" aria-checked={rest === 'back'} onClick={() => setRest('back')}>
+        <div role="radiogroup" aria-label="What to do with the rest" className="opts">
+          <button type="button" role="radio" className="opt" aria-checked={rest === 'back'} onClick={() => setRest('back')}>
             <span>
               <strong>{owner.isPayer ? `It’s ${whose(owner.name)}` : `Pay ${mid(owner.name)} back`}</strong>
-              <span className="z-muted small">
+              <small>
                 {owner.isPayer
                   ? 'Everyone else pays their full share.'
                   : `${owner.name} ${owner.name === 'You' ? 'get' : 'gets'} ${money(over)}. Everyone else pays their full share.`}
-              </span>
+              </small>
             </span>
           </button>
-          <button type="button" role="radio" aria-checked={rest !== 'back'} onClick={() => setRest(list)}>
+          <button type="button" role="radio" className="opt" aria-checked={rest !== 'back'} onClick={() => setRest(list)}>
             <span>
               <strong>Share it with others</strong>
-              <span className="z-muted small">Pick who pays a little less.</span>
+              <small>Pick who pays a little less.</small>
             </span>
           </button>
         </div>
@@ -285,7 +293,7 @@ export function WhoseSheet({
             };
           })}
         />
-        <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={() => onSave({ to, rest })}>
+        <button type="button" className="z-btn z-btn--block" onClick={() => onSave({ to, rest })}>
           Save
         </button>
       </Sheet>
@@ -312,10 +320,12 @@ export function WhoseSheet({
             key={i}
             type="button"
             role="radio"
-            className="pick-pill is-plain"
+            className="pick-pill"
             aria-checked={to === i}
+            style={{ '--who': colourVar(p.colourIndex) } as CSSProperties}
             onClick={() => setTo(i)}
           >
+            <Avatar name={p.name} colourIndex={p.colourIndex} size={34} src={p.avatarUrl} />
             {p.name}
           </button>
         ))}
@@ -337,7 +347,7 @@ export function WhoseSheet({
       />
       <button
         type="button"
-        className="z-btn z-btn--block z-btn--lg"
+        className="z-btn z-btn--block"
         onClick={() => {
           if (to == null) return onSave(null);
           const rested = adj.credit?.to === to ? adj.credit.rest : undefined;
@@ -365,21 +375,15 @@ export function WhoseCard({
   onOne: () => void;
 }) {
   return (
-    <section className="whose-card" aria-label="Whose discount was it?">
-      <div className="z-row">
-        <Icon name="tag" size={22} />
-        <div>
-          <h3>
-            Whose {formatMoney(Math.abs(adj.amountCents), currency)} {discountNoun(adj.label)} was it?
-          </h3>
-          <p className="z-muted small">If one person brought it, the saving can go to them.</p>
-        </div>
-      </div>
+    <section className="boxed ask-card" aria-label="Whose discount was it?">
+      <h3>
+        Whose {formatMoney(Math.abs(adj.amountCents), currency)} {discountNoun(adj.label)} was it?
+      </h3>
       <div className="two-col">
-        <button type="button" className="z-btn z-btn--ghost" onClick={onEveryone}>
+        <button type="button" className="pill-btn" onClick={onEveryone}>
           Everyone’s
         </button>
-        <button type="button" className="z-btn z-btn--ghost" onClick={onOne}>
+        <button type="button" className="pill-btn" onClick={onOne}>
           One person’s
         </button>
       </div>
@@ -400,13 +404,15 @@ export function ExtraRow({
   onClick: () => void;
 }) {
   return (
-    <button type="button" className="extra-row" onClick={onClick}>
-      <Icon name={icon} size={22} stroke={1.7} />
-      <span>
+    <button type="button" className="tile extra-row" onClick={onClick}>
+      <Icon name={icon} size={20} />
+      <span className="tile-text">
         <strong>{title}</strong>
-        {sub && <span className="z-muted small">{sub}</span>}
+        {sub && <span>{sub}</span>}
       </span>
-      <Icon name="back" size={18} stroke={2} />
+      <span className="chev-r">
+        <Icon name="back" size={16} stroke={2} />
+      </span>
     </button>
   );
 }

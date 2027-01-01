@@ -1,11 +1,12 @@
 import { lazy, Suspense, useLayoutEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType, useParams } from 'react-router';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { Spinner } from './components/ui';
 import { useTrail } from './lib/back';
 import { DraftProvider } from './lib/draft';
 import { DESKTOP_QUERY, useMediaQuery } from './lib/format';
 import { AcceptTerms, LegalNotices } from './lib/legal';
+import { longWaiting } from './lib/long-receipt';
 import { SessionProvider, useSession } from './lib/session';
 import { nikoAsked } from './lib/superior-niko';
 import { BillDetail, LocalBillDetail } from './routes/BillDetail';
@@ -38,10 +39,9 @@ import { Welcome } from './routes/Welcome';
 const desk = () => import('./desktop/Desktop');
 const DesktopGate = lazy(() => desk().then((m) => ({ default: m.DesktopGate })));
 const DesktopLayout = lazy(() => desk().then((m) => ({ default: m.DesktopLayout })));
-const Overview = lazy(() => desk().then((m) => ({ default: m.Overview })));
-const Receipts = lazy(() => desk().then((m) => ({ default: m.Receipts })));
+const HomeDesk = lazy(() => desk().then((m) => ({ default: m.HomeDesk })));
+const BillsDesk = lazy(() => desk().then((m) => ({ default: m.BillsDesk })));
 const Reports = lazy(() => desk().then((m) => ({ default: m.Reports })));
-const Splits = lazy(() => desk().then((m) => ({ default: m.Splits })));
 const AccountShell = lazy(() => desk().then((m) => ({ default: m.AccountShell })));
 
 /**
@@ -91,6 +91,9 @@ function OldHistory() {
   const show = new URLSearchParams(useLocation().search).get('show');
   return <Navigate to={show === 'friends' || show === 'spending' ? `/${show}` : '/bills'} replace />;
 }
+function OldReceipt() {
+  return <Navigate to={`/bills/${useParams().id ?? ''}`} replace />;
+}
 function oldRoutes() {
   return (
     <>
@@ -99,6 +102,7 @@ function oldRoutes() {
       <Route path="/receipts" element={<Navigate to="/bills" replace />} />
       <Route path="/splits" element={<Navigate to="/bills" replace />} />
       <Route path="/shared" element={<Navigate to="/bills" replace />} />
+      <Route path="/receipts/:id" element={<OldReceipt />} />
     </>
   );
 }
@@ -152,16 +156,13 @@ function AppRoutes() {
           <Route path="/invite" element={<Invite />} />
           <Route path="/join" element={<Join />} />
           <Route element={<DesktopLayout />}>
-            <Route path="/overview" element={<Overview />} />
-            <Route path="/receipts" element={<Receipts />} />
-            <Route path="/receipts/:id" element={<BillDetail desktop />} />
-            <Route path="/bills/:id" element={<BillDetail desktop />} />
+            <Route path="/home" element={<HomeDesk />} />
+            <Route path="/bills" element={<BillsDesk />} />
+            <Route path="/bills/:id" element={<BillsDesk />} />
             <Route path="/friends" element={<FriendsDesk />} />
             <Route path="/friends/:ref" element={<FriendsDesk />} />
             <Route path="/spending" element={<SpendingDesk />} />
             <Route path="/spending/:kind" element={<SpendingDesk />} />
-            <Route path="/splits" element={<Splits />} />
-            <Route path="/shared" element={<Splits />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="/settings" element={<AccountShell />}>
               <Route index element={<Navigate to="/settings/profile" replace />} />
@@ -171,8 +172,9 @@ function AppRoutes() {
               <Route path="plan" element={<PlanSettings />} />
               <Route path="data" element={<DataSettings />} />
             </Route>
-            {/* No camera on a computer: bills are added by hand from Receipts. */}
-            <Route path="/scan" element={<Navigate to="/receipts" replace />} />
+            {/* No camera on a computer: pictures are uploaded. The parts of a long receipt are still put together here. */}
+            <Route path="/scan" element={longWaiting() ? <Scan /> : <Navigate to="/upload" replace />} />
+            <Route path="/upload" element={<Upload />} />
             <Route path="/check" element={<Check />} />
             <Route path="/split" element={<Split />} />
             <Route path="/share" element={<Share />} />
@@ -180,7 +182,8 @@ function AppRoutes() {
             <Route path="/tap/:id" element={<Tap />} />
             <Route path="/combine" element={<Combine />} />
           </Route>
-          <Route path="*" element={<Navigate to="/overview" replace />} />
+          {oldRoutes()}
+          <Route path="*" element={<Navigate to="/home" replace />} />
         </Routes>
       );
     }
@@ -216,7 +219,6 @@ function AppRoutes() {
       <Route path="/spending" element={<Spending />} />
       <Route path="/spending/:kind" element={<KindPage />} />
       <Route path="/bills/:id" element={<BillDetail />} />
-      <Route path="/receipts/:id" element={<BillDetail />} />
       <Route path="/local/:id" element={<LocalBillDetail />} />
       {settingsRoutes()}
       {oldRoutes()}

@@ -351,7 +351,7 @@ const whole = (cents: number, currency: string) => {
   return Math.round(cents / unit).toLocaleString('en-SG');
 };
 
-function Bars({
+export function Bars({
   months,
   on,
   cents,

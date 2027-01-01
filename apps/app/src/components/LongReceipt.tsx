@@ -1,12 +1,13 @@
 import { formatMoney, type JoinQuestion } from '@zeno/core';
 import { useState } from 'react';
 import { canRetake, photosLeft, type LongReceipt, type PhotoPart } from '../lib/long-receipt';
+import { useInDesk } from './desk';
 import { Icon } from './Icon';
 import { ErrorNote, FlowHeader, Sheet } from './ui';
 
 const WORDS = ['no', 'one', 'two', 'three'];
 
-/** After a first photo with no total in it. */
+/** After a first picture with no total in it. */
 export function KeepsGoing({
   open,
   left,
@@ -25,14 +26,14 @@ export function KeepsGoing({
       <p className="z-muted sheet-text">
         Zeno can’t see a total yet.{' '}
         {left === 1
-          ? 'Take the rest in one more photo.'
-          : `Take the rest in up to ${WORDS[left] ?? left} more photos.`}{' '}
+          ? 'Add the rest in one more picture.'
+          : `Add the rest in up to ${WORDS[left] ?? left} more pictures.`}{' '}
         It still counts as one scan.
       </p>
-      <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={onAdd}>
+      <button type="button" className="z-btn z-btn--block" onClick={onAdd}>
         <Icon name="camera" /> Add the next part
       </button>
-      <button type="button" className="z-btn z-btn--block z-btn--lg z-btn--soft" onClick={onDone}>
+      <button type="button" className="z-btn z-btn--block z-btn--soft" onClick={onDone}>
         That’s all of it
       </button>
     </Sheet>
@@ -45,7 +46,7 @@ function about(p: PhotoPart): string {
   return `${n} ${n === 1 ? 'item' : 'items'}${p.part.total != null ? ', and the total' : ''}`;
 }
 
-/** Every photo of the receipt, to take again, leave out or read. */
+/** Every picture of the receipt, to take again, leave out or read. */
 export function ReceiptParts({
   long,
   busy,
@@ -69,14 +70,24 @@ export function ReceiptParts({
   onAnswer: (key: string, a: 'once' | 'twice') => void;
   onCloseQuestion: () => void;
 }) {
+  // No camera on a computer: the pictures are the ones chosen.
+  const desk = useInDesk();
   const left = photosLeft(long);
   const waiting = long.parts.filter((p) => !p.part).length;
   return (
     <div className="screen">
-      <FlowHeader title="Your receipt in parts" step={0} onBack={onLeave} />
+      <FlowHeader
+        title={
+          long.parts.length === 1
+            ? 'One part so far'
+            : `${['', '', 'Two', 'Three', 'Four'][long.parts.length] ?? long.parts.length} parts, one receipt`
+        }
+        step={0}
+        onBack={onLeave}
+      />
       <main className="screen-main with-footer">
         <ErrorNote message={error} />
-        <ul className="z-card plain-list part-list" aria-busy={busy}>
+        <ul className="plain-list part-list" aria-busy={busy}>
           {long.parts.map((p, i) => (
             <li key={p.id}>
               <img src={p.url} alt={`Part ${i + 1} of the receipt`} />
@@ -90,7 +101,7 @@ export function ReceiptParts({
                   <span className="z-muted small">{busy && !p.part ? 'Reading…' : about(p)}</span>
                 )}
               </span>
-              <button
+              {!desk && <button
                 type="button"
                 className="z-icon-btn part-btn"
                 aria-label={`Take part ${i + 1} again`}
@@ -98,7 +109,7 @@ export function ReceiptParts({
                 onClick={() => onRetake(i)}
               >
                 <Icon name="camera" />
-              </button>
+              </button>}
               <button
                 type="button"
                 className="z-icon-btn part-btn"
@@ -111,27 +122,22 @@ export function ReceiptParts({
             </li>
           ))}
         </ul>
-        {left > 0 ? (
+        {desk ? null : left > 0 ? (
           <button type="button" className="dashed-btn" disabled={busy} onClick={onAdd}>
             <Icon name="plus" size={18} /> Add another part
           </button>
         ) : (
-          <p className="z-muted small center">That’s all the photos one receipt can have.</p>
+          <p className="z-muted small center">That’s all the pictures one receipt can have.</p>
         )}
-        <ul className="plain-list part-hints z-muted">
-          <li>
-            <Icon name="layers" /> Zeno puts the parts in order by the items they share, whichever you took
-            first.
-          </li>
-          <li>
-            <Icon name="shieldcheck" /> The photos are read together, then deleted. One scan is used.
-          </li>
-        </ul>
+        <span className="grow" />
+        <p className="z-muted small" style={{ margin: 0 }}>
+          Zeno puts the parts in order for you, reads them, then deletes them. Uses one scan.
+        </p>
       </main>
       <div className="footer-cta">
         <button
           type="button"
-          className="z-btn z-btn--block z-btn--lg"
+          className="z-btn z-btn--block"
           disabled={busy}
           aria-busy={busy}
           onClick={onRead}
@@ -157,7 +163,7 @@ export function ReceiptParts({
   );
 }
 
-/** The same line ends one photo and starts the next, and the total can't say whether it's one or two. */
+/** The same line ends one picture and starts the next, and the total can't say whether it's one or two. */
 function OneOrTwo({
   q,
   currency,
@@ -197,29 +203,36 @@ function OneOrTwo({
         {strip(q.before, q.before.length - 1, `End of part ${a}`)}
         {strip(q.after, 0, `Start of part ${b}`)}
       </div>
-      <div role="radiogroup" aria-label="One or two" className="part-options two-line">
+      <div role="radiogroup" aria-label="One or two" className="opts">
         {(
           [
-            ['once', 'One, it’s in both photos', q.onceCents],
+            ['once', 'One, it’s in both pictures', q.onceCents],
             ['twice', 'Two', q.twiceCents],
           ] as const
         ).map(([k, label, cents]) => (
-          <button key={k} type="button" role="radio" aria-checked={pick === k} onClick={() => setPick(k)}>
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            className="opt"
+            aria-checked={pick === k}
+            onClick={() => setPick(k)}
+          >
             <span>
               <strong>{label}</strong>
-              <span className="z-muted small">Items come to {formatMoney(cents, currency)}</span>
+              <small>Items come to {formatMoney(cents, currency)}</small>
             </span>
           </button>
         ))}
       </div>
-      <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={() => onAnswer(q.key, pick)}>
+      <button type="button" className="z-btn z-btn--block" onClick={() => onAnswer(q.key, pick)}>
         Save
       </button>
     </Sheet>
   );
 }
 
-/** In the camera: the end of the part before, to line the next photo up with. */
+/** In the camera: the end of the part before, to line the next picture up with. */
 export function PartGhost({ url, n }: { url: string; n: number }) {
   return (
     <div className="part-ghost">

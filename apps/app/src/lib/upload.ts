@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router';
+import { DESKTOP_QUERY } from './format';
 import { knownQuota } from './quota';
 import { handOverPhoto } from './receipt-detect';
 
@@ -15,12 +16,13 @@ export const takeUploads = (): File[] => {
 export const MAX_UPLOAD = 4;
 export const uploadMax = () => Math.max(1, knownQuota()?.uploadMax ?? MAX_UPLOAD);
 
-/** Read chosen pictures: one goes straight to the reader, several are looked at together first. */
+/** Read chosen pictures: one goes straight to the camera page's reader, several are looked at together first. */
 export function useUpload() {
   const navigate = useNavigate();
   return useCallback(
     (files: File[], replace = false) => {
-      if (files.length === 1) {
+      // A computer has no camera page, so everything is read from the upload page.
+      if (files.length === 1 && !window.matchMedia(DESKTOP_QUERY).matches) {
         handOverPhoto(files[0]!);
         navigate('/scan', { replace });
       } else {

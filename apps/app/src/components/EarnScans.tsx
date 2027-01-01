@@ -1,6 +1,6 @@
 import { ApiRequestError } from '@zeno/ui';
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { consentCurrent, useAdConfig, useConsent } from '../lib/ads';
 import { inFlow } from '../lib/back';
 import { api } from '../lib/clients';
@@ -10,6 +10,7 @@ import { showRewardedAd } from '../lib/rewarded';
 import { useSession } from '../lib/session';
 import type { Quota } from '../lib/types';
 import { Icon } from './Icon';
+import { Way } from './Way';
 import { Sheet } from './ui';
 
 /**
@@ -163,34 +164,31 @@ export function EarnScansSheet({
 
   const title =
     step === 'earned'
-      ? `${plural(earned, 'scan')} added`
+      ? `${plural(earned, 'more scan')} ${earned === 1 ? 'is' : 'are'} yours`
       : step === 'closed'
         ? 'No scans this time'
         : step === 'unavailable' || step === 'error'
           ? 'No ad right now'
-          : `${plural(offer.scans, 'scan')} for one short ad`;
+          : `Watch an ad for ${plural(offer.scans, 'more scan')}?`;
 
   return (
     <Sheet open={open && step !== 'playing'} onClose={onClose} title={title}>
       {step === 'explain' && (
         <>
-          <ul className="earn-points">
-            <li>An ad from Google plays full screen, usually 15 to 30 seconds.</li>
-            <li>Keep it on screen until it ends. Close it early and no scans are added.</li>
-            <li>
-              You can do this {plural(offer.leftThisMonth, 'more time')} this month
-              {offer.leftToday < offer.leftThisMonth ? ` (${offer.leftToday} today)` : ''}. Plus has no ads.
-            </li>
-          </ul>
+          <p className="z-muted">
+            An ad from Google plays full screen for about 15 to 30 seconds. Let it finish, or no scans are added.
+            You can do this {plural(offer.leftThisMonth, 'more time')} this month
+            {offer.leftToday < offer.leftThisMonth ? `, ${offer.leftToday} today` : ''}.
+          </p>
           <div className="btn-pair">
-            <button type="button" className="z-btn z-btn--soft z-btn--lg z-btn--block" onClick={onClose}>
+            <button type="button" className="z-btn z-btn--soft z-btn--block" onClick={onClose}>
               Not now
             </button>
-            <button type="button" className="z-btn z-btn--lg z-btn--block" onClick={() => void watch()}>
-              Watch the ad
+            <button type="button" className="z-btn z-btn--block" onClick={() => void watch()}>
+              <Icon name="play" size={20} /> Watch the ad
             </button>
           </div>
-          <p className="z-muted tiny z-center">Ads follow your choices in Account › Ad choices.</p>
+          <p className="z-muted small center">It follows your ad choices in Account. Plus has no ads.</p>
         </>
       )}
       {step === 'claiming' && (
@@ -200,19 +198,19 @@ export function EarnScansSheet({
       )}
       {step === 'earned' && (
         <>
-          <p className="z-note z-note--good" role="status">
-            <Icon name="check" size={18} /> They’re yours until your allowance resets.
+          <p className="z-muted" role="status">
+            Use them before your scans start again.
           </p>
           <div className="btn-pair">
-            <button type="button" className="z-btn z-btn--soft z-btn--lg z-btn--block" onClick={onClose}>
+            <button type="button" className="z-btn z-btn--soft z-btn--block" onClick={onClose}>
               Done
             </button>
             <button
               type="button"
-              className="z-btn z-btn--lg z-btn--block"
+              className="z-btn z-btn--block"
               onClick={() => {
                 onClose();
-                // From Check (out of scans) the scanner takes its place; from History it opens on top.
+                // From Check (out of scans) the scanner takes its place; from Home it opens on top.
                 navigate('/scan', { replace: inFlow(window.location.pathname) });
               }}
             >
@@ -223,12 +221,12 @@ export function EarnScansSheet({
       )}
       {step === 'closed' && (
         <>
-          <p>The ad was closed before the end, so no scans were added.</p>
+          <p className="z-muted">The ad was closed before the end, so no scans were added.</p>
           <div className="btn-pair">
-            <button type="button" className="z-btn z-btn--soft z-btn--lg z-btn--block" onClick={onClose}>
+            <button type="button" className="z-btn z-btn--soft z-btn--block" onClick={onClose}>
               Not now
             </button>
-            <button type="button" className="z-btn z-btn--lg z-btn--block" onClick={() => void watch()}>
+            <button type="button" className="z-btn z-btn--block" onClick={() => void watch()}>
               Try again
             </button>
           </div>
@@ -236,8 +234,8 @@ export function EarnScansSheet({
       )}
       {(step === 'unavailable' || step === 'error') && (
         <>
-          <p>{message}</p>
-          <button type="button" className="z-btn z-btn--soft z-btn--lg z-btn--block" onClick={onClose}>
+          <p className="z-muted">{message}</p>
+          <button type="button" className="z-btn z-btn--soft z-btn--block" onClick={onClose}>
             OK
           </button>
         </>
@@ -246,7 +244,7 @@ export function EarnScansSheet({
   );
 }
 
-/** The row under the allowance on History: "Need more scans? Watch a short ad". */
+/** The row under the scans left: "Need more scans? Watch a short ad". */
 export function EarnScansRow({
   quota,
   onEarned,
@@ -331,65 +329,39 @@ export function OutOfScansSheet({
           ? `Your scans come back on ${formatDate(quota.resetsOn, { day: 'numeric', month: 'short' })}. Until then:`
           : 'Until your scans come back:'}
       </p>
-      <ul className="oos-options">
+      <ul className="ways">
+        <Way
+          icon="pencil"
+          title="Type it in"
+          sub="Split it the same way, no scan needed"
+          onClick={() => {
+            onClose();
+            manualEntry(quota);
+          }}
+        />
         {offer?.available && (
-          <li>
-            <button type="button" className="oos-option oos-option--main" onClick={() => setEarning(true)}>
-              <span className="oos-icon" aria-hidden="true">
-                <Icon name="play" size={22} />
-              </span>
-              <span className="oos-text">
-                <strong>Watch a short ad</strong>
-                <span>
-                  {plural(offer.scans, 'more scan')} now · {plural(offer.leftThisMonth, 'ad')} left this month
-                </span>
-              </span>
-            </button>
-          </li>
+          <Way
+            icon="play"
+            title="Watch a short ad"
+            sub={`${plural(offer.scans, 'more scan')}, right away`}
+            onClick={() => setEarning(true)}
+          />
         )}
         {!isPlus && (
-          <li>
-            <Link
-              to={isGuest ? '/signup?next=/scan' : '/settings/plan'}
-              className="oos-option"
-              onClick={onClose}
-            >
-              <span className="oos-icon oos-icon--gold" aria-hidden="true">
-                <Icon name={isGuest ? 'user' : 'star'} size={22} />
-              </span>
-              <span className="oos-text">
-                <strong>{isGuest ? 'Create a free account' : 'Get Plus'}</strong>
-                <span>
-                  {isGuest ? 'More scans, and your bills on every device' : 'More scans and no ads'}
-                </span>
-              </span>
-            </Link>
-          </li>
+          <Way
+            icon={isGuest ? 'user' : 'star'}
+            title={isGuest ? 'Create a free account' : 'Get Plus'}
+            sub={isGuest ? 'More scans, and your bills on every device' : 'More scans and no ads'}
+            to={isGuest ? '/signup?next=/scan' : '/settings/plan'}
+            onClick={onClose}
+          />
         )}
-        <li>
-          <button
-            type="button"
-            className="oos-option"
-            onClick={() => {
-              onClose();
-              manualEntry(quota);
-            }}
-          >
-            <span className="oos-icon" aria-hidden="true">
-              <Icon name="pencil" size={22} />
-            </span>
-            <span className="oos-text">
-              <strong>Type it in</strong>
-              <span>Split it the same way, no scan needed</span>
-            </span>
-          </button>
-        </li>
       </ul>
       {offer &&
         !offer.available &&
         offer.reason &&
         offer.reason !== 'off' &&
-        offer.reason !== 'unlimited' && <p className="z-muted tiny">{unavailableText(offer.reason)}</p>}
+        offer.reason !== 'unlimited' && <p className="z-muted small">{unavailableText(offer.reason)}</p>}
     </Sheet>
   );
 }

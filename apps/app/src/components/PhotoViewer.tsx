@@ -91,7 +91,7 @@ export function PhotoViewer({ url, onClose }: { url: string; onClose: () => void
   }
 
   return (
-    <dialog ref={ref} className="photo-viewer" aria-label="Receipt photo" onClose={onClose}>
+    <dialog ref={ref} className="photo-viewer" aria-label="Receipt picture" onClose={onClose}>
       <div
         className="photo-stage"
         onPointerDown={down}
@@ -111,20 +111,15 @@ export function PhotoViewer({ url, onClose }: { url: string; onClose: () => void
         <button
           type="button"
           className="photo-close"
-          aria-label="Close the photo"
+          aria-label="Close the picture"
           onClick={() => ref.current?.close()}
         >
           <Icon name="close" />
         </button>
-        <span>Receipt photo</span>
-        <span className="photo-spacer" />
+        
       </header>
       <footer className="photo-foot">
-        <span>Pinch or double-tap to zoom · drag to move</span>
-        <span className="photo-private">
-          <Icon name="key" size={14} />
-          Only on this phone · deleted when you finish
-        </span>
+        <span>Pinch to zoom. Only on this phone, and deleted when you finish.</span>
       </footer>
     </dialog>
   );
