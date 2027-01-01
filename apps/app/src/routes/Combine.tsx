@@ -8,13 +8,15 @@ import {
   type MatchAnswers,
   type PersonGroup,
 } from '@zeno/core';
-import { ApiRequestError, Monkey, errorMessage } from '@zeno/ui';
+import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { PayLine } from '../components/claim';
 import { useInDesk } from '../components/desk';
 import { Icon } from '../components/Icon';
-import { Avatar, ErrorNote, FlowHeader, PageHeader, Sheet, SkeletonList } from '../components/ui';
+import { PeopleBar } from '../components/people';
+import { SendRow } from '../components/SendRow';
+import { Avatar, ErrorNote, FlowHeader, Sheet, SkeletonList, SwitchRow } from '../components/ui';
 import { useGoBack } from '../lib/back';
 import { api } from '../lib/clients';
 import {
@@ -247,7 +249,7 @@ function Choose({
               id: l.id,
               local: true,
               label: l.merchant ?? 'Receipt',
-              sub: `${shortDay(day)} · ${l.people} people · on this phone`,
+              sub: `${shortDay(day)}, ${l.people} people, on this phone`,
               sortKey: l.createdAt,
               currency: fx?.to ?? l.currency,
               cents: fx?.totalCents ?? l.totalCents,
@@ -269,9 +271,9 @@ function Choose({
               id: b.bill_id,
               local: false,
               label: b.merchant ?? 'Receipt',
-              sub: `${shortDay(b.receipt_date ?? b.created_at.slice(0, 10))} · ${
+              sub: `${shortDay(b.receipt_date ?? b.created_at.slice(0, 10))}, ${
                 b.is_owner ? `${Number(b.people)} people` : `shared by ${b.owner_name ?? 'a friend'}`
-              }${b.status === 'settled' ? ' · settled' : ''}`,
+              }${b.status === 'settled' ? ', settled' : ''}`,
               sortKey: b.created_at,
               currency: fx ? b.fx_currency! : b.currency,
               cents: Number(fx ? b.fx_total_cents : b.total_cents),
@@ -290,32 +292,27 @@ function Choose({
 
   return (
     <div className="screen">
-      {desk ? (
-        <FlowHeader title="Choose bills" backTo="/receipts" />
-      ) : (
-        <PageHeader title="Choose bills">
-          <Link to="/home" className="z-btn z-btn--soft combine-cancel">
-            Cancel
-          </Link>
-        </PageHeader>
-      )}
+      <FlowHeader
+        title="Which bills?"
+        sub="Zeno adds them up, so everyone pays once."
+        backTo={desk ? '/bills' : '/home'}
+      />
       <main className="screen-main with-two">
         <ErrorNote message={error} />
         {loading ? (
           <SkeletonList rows={5} label="Loading bills" />
         ) : rows.length < 2 ? (
-          <div className="empty">
-            <Monkey width={96} height={96} />
-            <p className="z-display empty-title">Nothing to combine yet</p>
-            <p className="z-muted">Split two bills with friends, then add them up here.</p>
+          <div className="none">
+            <p>Nothing to add up yet</p>
+            <span className="z-muted">Split two bills with friends first.</span>
           </div>
         ) : (
-          <ul className="plain-list pick-list">
+          <ul className="plain-list">
             {rows.map((r) => {
               const on = picked.some((p) => p.id === r.id);
               return (
                 <li key={r.id}>
-                  <label className={`pick-row${on ? ' is-on' : ''}`}>
+                  <label className="tick-row">
                     <input
                       type="checkbox"
                       className="z-sr"
@@ -323,10 +320,10 @@ function Choose({
                       disabled={busy || (full && !on)}
                       onChange={() => onPick(on ? picked.filter((p) => p.id !== r.id) : [...picked, r])}
                     />
-                    <span className="pick-box" aria-hidden="true">
-                      {on && <Icon name="check" size={17} stroke={2.6} />}
+                    <span className="tick" aria-hidden="true">
+                      <Icon name="check" size={16} stroke={2.6} />
                     </span>
-                    <span className="bill-main">
+                    <span className="tick-text">
                       <strong>{r.label}</strong>
                       <span>{r.sub}</span>
                     </span>
@@ -361,7 +358,7 @@ function Choose({
           </div>
           <button
             type="button"
-            className="z-btn z-btn--block z-btn--lg"
+            className="z-btn z-btn--block"
             disabled={picked.length < 2 || busy}
             aria-busy={busy}
             onClick={() => {
@@ -372,7 +369,7 @@ function Choose({
                 .finally(() => setBusy(false));
             }}
           >
-            {busy ? 'Adding up…' : 'Combine'}
+            {busy ? 'Adding up…' : 'Add them up'}
           </button>
         </section>
       )}
@@ -407,37 +404,33 @@ function Match({
       .join(', ');
   return (
     <div className="screen">
-      <FlowHeader title={`Combine ${bills.length} bills`} />
+      <FlowHeader
+        title={`Is ${question[1].name} the same person as ${question[0].name}?`}
+        sub={left > 1 ? `${left - 1} more to check after this.` : undefined}
+      />
       <main className="screen-main">
-        <h2 className="z-display page-lead" aria-live="polite">
-          Is {question[1].name} the same person as {question[0].name}?
-        </h2>
-        <section className="z-card same-card">
+        <section className="same-card">
           <div className="same-two">
             <PersonBig g={question[0]} sub={labels(question[0])} />
-            <span className="z-display same-eq" aria-hidden="true">
-              =
-            </span>
             <PersonBig g={question[1]} sub={labels(question[1])} />
           </div>
           <div className="two-col">
             <button type="button" className="z-btn z-btn--ghost" onClick={() => onAnswer(false)}>
-              No, two people
+              Two people
             </button>
             <button type="button" className="z-btn" onClick={() => onAnswer(true)}>
               Yes, same
             </button>
           </div>
         </section>
-        {left > 1 && <p className="z-muted small center">{left - 1} more to check</p>}
-        <h3 className="section-label">Already matched</h3>
-        <section className="z-card owes">
+        <h2 className="h2">Already matched</h2>
+        <section className="owes">
           <ul className="plain-list">
             {groups
               .filter((g) => !asked.has(g.id))
               .map((g) => (
                 <li key={g.id} className="owe-row">
-                  <Avatar name={g.name} colourIndex={g.colourIndex} size={36} />
+                  <Avatar name={g.name} colourIndex={g.colourIndex} size={42} />
                   <span className="owe-text">
                     <strong className="owe-name">{personLabel(g)}</strong>
                     <span className="z-muted small">
@@ -476,7 +469,7 @@ function Match({
 function PersonBig({ g, sub }: { g: PersonGroup; sub: string }) {
   return (
     <span className="same-person">
-      <Avatar name={g.name} colourIndex={g.colourIndex} size={60} />
+      <Avatar name={g.name} colourIndex={g.colourIndex} size={84} />
       <strong>{personLabel(g)}</strong>
       <span className="z-muted">{sub}</span>
     </span>
@@ -522,53 +515,68 @@ function Totals({
       });
   };
   const only = results[0]!;
+  const toCome = sum(only.payments.map((p) => p.cents));
+  const myGroup = groups.find((g) => g.isMe)?.id;
 
   return (
     <div className="screen">
-      <FlowHeader title={billsTitle(bills)} />
-      <main className="screen-main with-footer with-two">
-        {many ? (
-          <h2 className="z-display page-lead">
-            {results.length === 2 ? 'Two currencies' : `${results.length} currencies`}, kept apart
-          </h2>
-        ) : (
-          <div className="lead-block">
-            <h2 className="z-display page-lead">{resultTitle(only, groups)}</h2>
-            <p className="z-muted">
-              {due
-                ? `${formatMoney(sum(only.payments.map((p) => p.cents)), only.currency)} to come, from ${formatMoney(only.totalCents, only.currency)} of bills.`
-                : `Nothing left to pay on ${formatMoney(only.totalCents, only.currency)} of bills.`}
-            </p>
-          </div>
+      <FlowHeader
+        title={
+          many
+            ? `${results.length === 2 ? 'Two' : results.length} currencies, kept apart`
+            : due
+              ? `${formatMoney(toCome, only.currency)} ${onlyCreditor(only) === myGroup ? 'to come' : 'to pay'}`
+              : 'All settled up'
+        }
+        sub={`${billsTitle(bills)}.${many ? '' : ` ${formatMoney(only.totalCents, only.currency)} in all.`}`}
+      >
+        {!many && due && (
+          <PeopleBar
+            people={only.people
+              .filter((p) => p.netCents > 0)
+              .map((p) => {
+                const g = groups.find((x) => x.id === p.group)!;
+                return {
+                  name: g.name,
+                  colourIndex: g.colourIndex,
+                  cents: p.netCents,
+                  text: formatMoney(p.netCents, only.currency),
+                  owing: true,
+                };
+              })}
+          />
         )}
+      </FlowHeader>
+      <main className="screen-main with-footer with-two">
         {results.map((r) => (
           <ResultCard key={r.currency} r={r} groups={groups} bills={bills} titled={many} />
         ))}
         {(many || converted) && (
-          <section className="one-currency">
-            <span>
+          <section className="tile">
+            <Icon name="divide" size={20} />
+            <span className="tile-text">
               <strong>
                 {converted ? `All in ${currencyName(converted.to)}` : 'Add it all up in one currency'}
               </strong>
-              <span className="z-muted small">
+              <span>
                 {converted
                   ? 'At the rate on the day of each bill.'
                   : plus
                     ? `In ${currencyName(results[0]!.currency)}, at the rate on the day of each bill.`
-                    : 'Part of Plus, like converting one bill.'}
+                    : 'Part of Plus'}
               </span>
             </span>
             {plus ? (
               <button
                 type="button"
-                className="z-btn z-btn--sm"
+                className="pill-btn"
                 disabled={busy !== null}
                 onClick={() => run('fx', () => onConvert(converted ? null : results[0]!.currency))}
               >
                 {busy === 'fx' ? 'Converting…' : converted ? 'Keep apart' : 'Convert'}
               </button>
             ) : (
-              <Link to="/settings/plan" className="z-btn z-btn--sm">
+              <Link to="/settings/plan" className="pill-btn">
                 See Plus
               </Link>
             )}
@@ -580,14 +588,14 @@ function Totals({
         {mine.length > 0 && (
           <button
             type="button"
-            className="z-btn z-btn--ghost z-btn--block z-btn--lg"
+            className="z-btn z-btn--ghost z-btn--block"
             onClick={() => setConfirm(true)}
           >
             Mark everything paid
           </button>
         )}
-        <button type="button" className="z-btn z-btn--block z-btn--lg" onClick={onShare}>
-          <Icon name="share" /> Share the totals
+        <button type="button" className="z-btn z-btn--block" onClick={onShare}>
+          <Icon name="share" size={20} /> Send the totals
         </button>
       </div>
       <Sheet open={confirm} onClose={() => setConfirm(false)} title="Has everyone paid?">
@@ -606,7 +614,7 @@ function Totals({
         )}
         <button
           type="button"
-          className="z-btn z-btn--block z-btn--lg"
+          className="z-btn z-btn--block"
           disabled={busy !== null}
           aria-busy={busy === 'paid'}
           onClick={() => run('paid', onPaid)}
@@ -665,12 +673,43 @@ function ResultCard({
       .filter(Boolean)
       .join(', ');
   };
+  const linesOf = (id: string) => (
+    <ul className="plain-list sum-lines">
+      {breakdown(r, id, groups, bills).map((b, i) => (
+        <li key={i} className={`is-${b.tone}`}>
+          <span>{b.label}</span>
+          <span>{b.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+  // One currency: everyone's bills are simply listed, since the total is at the top.
+  if (!titled)
+    return (
+      <>
+        {people
+          .filter((p) => p.lines.length > 0)
+          .map((p) => (
+            <section key={p.group} className="sum-block">
+              <div className="h2-row">
+                <h2 className="h2">{personLabel(group(p.group))}</h2>
+                <span className={`amt strong${p.netCents < 0 ? ' good-ink' : ''}`}>
+                  {p.netCents === 0 ? 'Settled' : formatMoney(Math.abs(p.netCents), r.currency)}
+                </span>
+              </div>
+              {(p.netCents < 0 || !sole) && <p className="z-muted small">{sub(p)}</p>}
+              {linesOf(p.group)}
+            </section>
+          ))}
+        {note && <p className="hint-line">{note}</p>}
+      </>
+    );
   return (
     <>
-      <section className="z-card owes" aria-label={currencyName(r.currency)}>
+      <section className="owes" aria-label={currencyName(r.currency)}>
         {titled && (
           <div className="currency-head">
-            <h3 className="z-display">{currencyName(r.currency)}</h3>
+            <h2 className="h2">{currencyName(r.currency)}</h2>
             <span className="z-muted small">
               {r.billIds.length} {r.billIds.length === 1 ? 'bill' : 'bills'}
             </span>
@@ -683,7 +722,6 @@ function ResultCard({
         <ul className="plain-list">
           {people.map((p) => {
             const g = group(p.group);
-            const rows = breakdown(r, p.group, groups, bills);
             const on = open.includes(p.group);
             return (
               <li key={p.group} className="sum-person">
@@ -704,27 +742,13 @@ function ResultCard({
                     {formatMoney(Math.abs(p.netCents), r.currency)}
                   </span>
                 </button>
-                {on && (
-                  <ul className="plain-list sum-lines">
-                    {rows.map((b, i) => (
-                      <li key={i} className={`is-${b.tone}`}>
-                        <span>{b.label}</span>
-                        <span>{b.text}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                {on && linesOf(p.group)}
               </li>
             );
           })}
         </ul>
       </section>
-      {note && (
-        <p className="fine-print">
-          <Icon name="merge" size={20} />
-          <span>{note}</span>
-        </p>
-      )}
+      {note && <p className="hint-line">{note}</p>}
     </>
   );
 }
@@ -814,69 +838,43 @@ export function ShareTotals({
 
   return (
     <div className="screen">
-      <FlowHeader title="Share the totals" />
-      <main className="screen-main with-footer">
-        <div className="totals-picture">
-          {preview ? (
+      <FlowHeader title="Ready to send" />
+      <div className="share-stage is-chat">
+        {preview ? (
+          <figure>
             <img
               src={preview.url}
-              alt={`Share picture. ${combinedText(results, groups, bills, { link: false })}`}
+              alt={`The picture. ${combinedText(results, groups, bills, { link: false })}`}
             />
-          ) : (
-            !error && <span className="z-spinner" role="status" aria-label="Making the picture" />
-          )}
-        </div>
-        <ul className="share-actions plain-list" aria-label="Share to">
-          <li>
-            <button type="button" onClick={() => void chat('whatsapp')}>
-              <Icon name="chat" size={22} stroke={1.7} />
-              WhatsApp
-            </button>
-          </li>
-          <li>
-            <button type="button" onClick={() => void chat('telegram')}>
-              <Icon name="send" size={22} stroke={1.7} />
-              Telegram
-            </button>
-          </li>
-          <li>
-            <button
-              type="button"
-              disabled={!preview}
-              onClick={() => preview && downloadBlob(preview.blob, fileName)}
-            >
-              <Icon name="download" size={22} stroke={1.7} />
-              Save
-            </button>
-          </li>
-          <li>
-            <button type="button" onClick={() => void other()}>
-              <Icon name="share" size={22} stroke={1.7} />
-              More
-            </button>
-          </li>
-        </ul>
+          </figure>
+        ) : (
+          !error && <span className="z-spinner" role="status" aria-label="Making the picture" />
+        )}
+      </div>
+      <main className="screen-main with-footer">
+        {toMe && hadPay && <SwitchRow label="Include how to pay me" on={include} onChange={setInclude} />}
+        <SendRow
+          onChat={(app) => void chat(app)}
+          middle={{
+            icon: 'download',
+            label: 'Save',
+            go: () => preview && downloadBlob(preview.blob, fileName),
+          }}
+          onMore={() => void other()}
+        />
         <ErrorNote message={error} />
         {note && (
           <p className="z-note z-note--good small" role="status">
             {note}
           </p>
         )}
-        {toMe &&
-          (hadPay ? (
-            <label className="check-row">
-              <input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} />
-              Include how to pay me in the message
-            </label>
-          ) : (
-            <PayLine value={pay} onChange={setPay} />
-          ))}
+        {toMe && !hadPay && <PayLine value={pay} onChange={setPay} />}
       </main>
       <div className="footer-cta">
         <button
           type="button"
-          className="z-btn z-btn--block z-btn--lg"
-          onClick={() => goBack(doneTo ?? (desk ? '/receipts' : '/home'))}
+          className="z-btn z-btn--block"
+          onClick={() => goBack(doneTo ?? (desk ? '/bills' : '/home'))}
         >
           Done
         </button>

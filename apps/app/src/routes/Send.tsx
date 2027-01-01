@@ -2,7 +2,7 @@ import { ApiRequestError, errorMessage } from '@zeno/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { PayLine, QrCode } from '../components/claim';
-import { Icon } from '../components/Icon';
+import { SendRow } from '../components/SendRow';
 import { ErrorNote, FlowHeader, Spinner } from '../components/ui';
 import { api } from '../lib/clients';
 import {
@@ -68,68 +68,44 @@ export function Send() {
 
   return (
     <div className="screen send-screen">
-      <FlowHeader title="Send the bill" backTo={`/tap/${id}`} />
+      <FlowHeader title="Everyone taps their own" backTo={`/tap/${id}`} />
       <main className="screen-main with-footer">
-        <h2 className="z-display page-lead">Everyone taps their own</h2>
         {url ? (
           <>
-            <section className="z-card qr-card">
+            <section className="qr-side">
               <QrCode text={url} label="QR code to open this bill" />
               <p className="strong">Still at the table? Let them scan this.</p>
               <p className="z-muted small">It opens this bill. It can’t take a payment.</p>
             </section>
-            <ul className="share-actions plain-list" aria-label="Send the link">
-              <li>
-                <button type="button" onClick={() => openChat('whatsapp', text, url)}>
-                  <Icon name="chat" size={22} stroke={1.7} />
-                  WhatsApp
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => openChat('telegram', text, url)}>
-                  <Icon name="send" size={22} stroke={1.7} />
-                  Telegram
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(url);
-                      setCopied(true);
-                      window.setTimeout(() => setCopied(false), 2000);
-                    } catch {
-                      setError('Copying didn’t work here. Use WhatsApp, Telegram or More.');
-                    }
-                  }}
-                >
-                  <Icon name={copied ? 'check' : 'copy'} size={22} stroke={1.7} />
-                  <span aria-live="polite">{copied ? 'Copied' : 'Copy link'}</span>
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  disabled={typeof navigator.share !== 'function'}
-                  onClick={() => {
-                    navigator.share({ text: text(), url }).catch((e: unknown) => {
-                      if ((e as Error).name !== 'AbortError')
-                        setError('Sharing didn’t work here. Copy the link instead.');
-                    });
-                  }}
-                >
-                  <Icon name="share" size={22} stroke={1.7} />
-                  More
-                </button>
-              </li>
-            </ul>
+            <SendRow
+              onChat={(app) => openChat(app, text, url)}
+              middle={{
+                icon: copied ? 'check' : 'copy',
+                label: copied ? 'Copied' : 'Copy link',
+                go: async () => {
+                  try {
+                    await navigator.clipboard.writeText(url);
+                    setCopied(true);
+                    window.setTimeout(() => setCopied(false), 2000);
+                  } catch {
+                    setError('Copying didn’t work here. Use WhatsApp, Telegram or More.');
+                  }
+                },
+              }}
+              noMore={typeof navigator.share !== 'function'}
+              onMore={() => {
+                navigator.share({ text: text(), url }).catch((e: unknown) => {
+                  if ((e as Error).name !== 'AbortError')
+                    setError('Sharing didn’t work here. Copy the link instead.');
+                });
+              }}
+            />
           </>
         ) : (
-          <section className="z-card z-stack">
+          <section className="z-stack">
             <p>
-              This phone doesn’t have the link. For safety, Zeno only keeps a scrambled copy, so make a new
-              one. The old link stops working; everyone’s picks stay.
+              This phone doesn’t have the link. For safety, Zeno only keeps a scrambled copy, so make a new one.
+              The old link stops working, and everyone’s picks stay.
             </p>
             <button type="button" className="z-btn z-btn--block" onClick={replace} disabled={busy}>
               {busy ? 'Making a new link…' : 'Make a new link'}
@@ -138,17 +114,14 @@ export function Send() {
         )}
         <ErrorNote message={error} />
         {view.people.some((p) => p.isPayer && p.isOwner) && <PayLine value={pay} onChange={setPay} />}
-        <p className="fine-print">
-          <Icon name="shieldcheck" size={20} />
-          <span>
-            Anyone with the link can see names, items and amounts. Tapping stops when you lock the bill. The
-            link closes after 30 days.
-          </span>
+        <span className="grow" />
+        <p className="z-muted small" style={{ margin: 0 }}>
+          Anyone with the link can see names, items and amounts. It closes after 30 days.
         </p>
       </main>
       <div className="footer-cta">
-        <Link to={`/tap/${id}`} className="z-btn z-btn--block z-btn--lg">
-          See who’s tapping
+        <Link to={`/tap/${id}`} className="z-btn z-btn--block">
+          See who’s picking
         </Link>
       </div>
     </div>

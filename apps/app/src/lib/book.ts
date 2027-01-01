@@ -37,6 +37,10 @@ export interface BillRow {
   find: string;
 }
 
+/** Something about a bill changed: lists on screen beside it read again. */
+const CHANGED = 'zeno:bills';
+export const changed = () => window.dispatchEvent(new Event(CHANGED));
+
 const REST = 'var(--z-surface-2)';
 
 type Owed = FriendLine & { friend: string; colourIndex: number };
@@ -190,7 +194,12 @@ export function useBook() {
       listLocalBills().then(setLocal),
     ]);
   }, [session, signedIn, page]);
-  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    void load();
+    const again = () => void load();
+    window.addEventListener(CHANGED, again);
+    return () => window.removeEventListener(CHANGED, again);
+  }, [load]);
 
   const rows = useMemo(() => {
     const open = openByBill(balances);

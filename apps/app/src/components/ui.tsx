@@ -184,6 +184,7 @@ export function FlowHeader({
   backTo,
   onBack,
   action,
+  above,
   children,
 }: {
   title?: string;
@@ -195,6 +196,8 @@ export function FlowHeader({
   action?: ReactNode;
   /** More of the top, under the title. */
   children?: ReactNode;
+  /** Over the title, such as who added you. */
+  above?: ReactNode;
 }) {
   const navigate = useNavigate();
   const backToScreen = useGoBack();
@@ -217,6 +220,7 @@ export function FlowHeader({
       </div>
       {title && (
         <div className="head-title">
+          {above}
           <h1>{title}</h1>
           {sub && <p>{sub}</p>}
           {children}
@@ -279,27 +283,52 @@ export function SubHeader({
   title,
   sub,
   back = '/settings',
+  onBack,
+  side,
   children,
 }: {
   title: string;
   sub?: ReactNode;
   back?: string;
+  /** Back to an earlier step on the same page. */
+  onBack?: () => void;
+  /** Beside the title, such as the Plus badge. */
+  side?: ReactNode;
   children?: ReactNode;
 }) {
   const desk = useInDesk();
   // On a computer the list of sections replaces Back.
-  if (desk) return <h2 className="acc-title">{title}</h2>;
+  if (desk)
+    return (
+      <header className="acc-head">
+        <div>
+          <h2 className="acc-title">{title}</h2>
+          {sub && <p>{sub}</p>}
+        </div>
+        {side}
+      </header>
+    );
+  const arrow = <Icon name="back" size={21} />;
   return (
     <header className="flow-header">
       <div className="head-row">
-        <Link to={back} className="z-icon-btn" aria-label="Back">
-          <Icon name="back" size={21} />
-        </Link>
+        {onBack ? (
+          <button type="button" className="z-icon-btn" aria-label="Back" onClick={onBack}>
+            {arrow}
+          </button>
+        ) : (
+          <Link to={back} className="z-icon-btn" aria-label="Back">
+            {arrow}
+          </Link>
+        )}
       </div>
-      <div className="head-title">
-        <h1>{title}</h1>
-        {sub && <p>{sub}</p>}
-        {children}
+      <div className={`head-title${side ? ' has-side' : ''}`}>
+        <div>
+          <h1>{title}</h1>
+          {sub && <p>{sub}</p>}
+          {children}
+        </div>
+        {side}
       </div>
     </header>
   );
@@ -394,6 +423,39 @@ export function Sheet({
 }
 
 /** Full-screen wait: Zeno breathing, with words saying what's happening. */
+/** Something to turn on or off, with the words on the left. */
+export function SwitchRow({
+  label,
+  sub,
+  on,
+  busy = false,
+  onChange,
+}: {
+  label: string;
+  sub?: ReactNode;
+  on: boolean;
+  busy?: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <div className="switch-row">
+      <span className="tick-text">
+        <strong>{label}</strong>
+        {sub && <span>{sub}</span>}
+      </span>
+      <button
+        type="button"
+        role="switch"
+        className="z-switch"
+        aria-checked={on}
+        aria-label={label}
+        disabled={busy}
+        onClick={() => onChange(!on)}
+      />
+    </div>
+  );
+}
+
 export function Spinner({ label = 'Loading' }: { label?: string }) {
   return (
     <div className="center-fill loader" role="status">

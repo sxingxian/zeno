@@ -171,43 +171,6 @@ export function MidnightScene() {
   );
 }
 
-/** Zeno holding up an envelope: sign-in and code screens. */
-export function MailScene() {
-  return (
-    <div className="mail-scene" aria-hidden="true">
-      <svg viewBox="0 0 220 150" width="220" height="150" focusable="false">
-        <g transform="translate(58 4) scale(0.52)">
-          <circle cx="44" cy="104" r="17" fill="#C7BCAD" />
-          <circle cx="44" cy="104" r="9" fill="#EDB3AC" />
-          <circle cx="156" cy="104" r="17" fill="#C7BCAD" />
-          <circle cx="156" cy="104" r="9" fill="#EDB3AC" />
-          <path d={HEAD} fill="#DCD3C6" />
-          <path d={FACE} fill="#F0C1B9" />
-          <g className="z-blink">
-            <circle cx="86" cy="104" r="6" fill="#2A2A30" />
-            <circle cx="114" cy="104" r="6" fill="#2A2A30" />
-          </g>
-          <g transform="rotate(-8 100 44)">
-            <path d={TOWEL} fill="#FFFDF8" stroke="#E2DCD0" strokeWidth="2" />
-          </g>
-        </g>
-        <g className="sc-bob">
-          <rect x="54" y="80" width="112" height="70" rx="10" fill="#FFFDF8" />
-          <path
-            d="M54 86 L110 120 L166 86"
-            fill="none"
-            stroke="#DDD5C6"
-            strokeWidth="3"
-            strokeLinejoin="round"
-          />
-        </g>
-        <ellipse cx="68" cy="82" rx="11" ry="8" fill="#E9B8B0" />
-        <ellipse cx="152" cy="82" rx="11" ry="8" fill="#E9B8B0" />
-      </svg>
-    </div>
-  );
-}
-
 /** The onsen again, closer in: behind the sheet on the first visit Home. */
 export function HomeScene() {
   return <OnsenScene view="90 190 500 400" />;

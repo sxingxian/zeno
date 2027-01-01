@@ -1,6 +1,5 @@
 import { ApiRequestError, AuthScreen, errorMessage } from '@zeno/ui';
 import { useEffect, useState, type FormEvent } from 'react';
-import { MailScene } from '../components/Scenes';
 import { ErrorNote } from '../components/ui';
 import { api } from '../lib/clients';
 import { titleCaseInput } from '../lib/format';
@@ -59,7 +58,7 @@ export function UsernameHelp({
       ) : state === 'checking' ? (
         'Checking…'
       ) : state === 'available' ? (
-        <span className="ok-ink">✓ @{username} is available</span>
+        <span className="ok-ink">@{username} is available</span>
       ) : state === 'taken' ? (
         <span className="warn-ink">@{username} is taken. Try another.</span>
       ) : state === 'error' ? (
@@ -102,16 +101,16 @@ export function ChooseUsername() {
   return (
     <div className="screen auth-page">
       <AuthScreen
-        label="Last step · Your profile"
-        art={<MailScene />}
+        title="Pick a username"
+        sub="Friends use it to add you to bills."
         onSubmit={submit}
         actions={
           <div className="btn-pair">
-            <button type="button" className="z-btn z-btn--lg z-btn--soft" onClick={() => void signOut()}>
+            <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={() => void signOut()}>
               Sign out
             </button>
             <button
-              className="z-btn z-btn--lg"
+              className="z-btn z-btn--block"
               aria-busy={busy}
               disabled={busy || !check.valid || check.state === 'taken' || !name.trim()}
             >
@@ -120,12 +119,6 @@ export function ChooseUsername() {
           </div>
         }
       >
-        <div className="z-auth-heading">
-          <h2 className="z-display z-auth-title">Pick a username</h2>
-          <p className="z-muted z-auth-lede">
-            Friends add you to bills with it. You can change it later in Account › Profile.
-          </p>
-        </div>
         <label className="z-field" htmlFor="onb-name">
           Your name
           <input

@@ -1,9 +1,7 @@
 import { formatMoney } from '@zeno/core';
-import { AuthFlow, AuthScreen, CodeBoxes, mfaState } from '@zeno/ui';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
-import { MailScene } from '../components/Scenes';
-import { Icon } from '../components/Icon';
+import { AuthFlow, AuthScreen, CodeBoxes, Monkey, mfaState, type AuthFlowProps } from '@zeno/ui';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import { ErrorNote } from '../components/ui';
 import { api, supabase } from '../lib/clients';
 import { toBillInput } from '../lib/draft';
@@ -47,32 +45,23 @@ export function EmailConfirmed() {
     <SignIn
       // A friend who signed up on the way to a bill goes back to it.
       then={laterToken() ? '/join' : undefined}
-      intro={
-        <div className="z-auth-heading">
-          <p className={`z-note small ${failed ? 'z-note--warn' : 'z-note--good'}`} role="status">
-            {failed
-              ? 'That link has expired or was already used.'
-              : 'Your email is confirmed. Welcome to Zeno!'}
-          </p>
-          <h2 className="z-display z-auth-title">{failed ? 'Sign in to get a new link' : 'Now sign in'}</h2>
-          <p className="z-muted z-auth-lede">
-            {failed
-              ? 'Sign in with your email and password. If your email still needs confirming, we’ll send a fresh link.'
-              : 'Use the email you just confirmed. We’ll email you a 6-digit code, or use your password.'}
-          </p>
-        </div>
-      }
+      opening={{
+        title: failed ? 'That link has expired' : 'Your email is confirmed',
+        sub: failed
+          ? 'Sign in with your email and password. If your email still needs confirming, we’ll send a new link.'
+          : 'Now sign in. We’ll send a 6-digit code.',
+      }}
     />
   );
 }
 
 export function SignIn({
   mode = 'signin',
-  intro,
+  opening,
   then,
 }: {
   mode?: 'signin' | 'signup';
-  intro?: ReactNode;
+  opening?: AuthFlowProps['opening'];
   /** Where to go after signing in, unless the address says. */
   then?: string;
 }) {
@@ -154,16 +143,6 @@ export function SignIn({
     else navigate(next, { replace: true });
   }
 
-  const codeTip = (
-    <div className="tip-card">
-      <Icon name="shieldcheck" size={22} />
-      <p>
-        Want sign-in without waiting for email? Switch to an <strong>authenticator app</strong> any time in{' '}
-        <Link to="/settings/security">Settings › Security</Link>.
-      </p>
-    </div>
-  );
-
   return (
     <div className="screen auth-page">
       {step === 'auth' && (
@@ -172,12 +151,11 @@ export function SignIn({
           turnstileSiteKey={config.turnstileSiteKey}
           apiUrl={config.apiUrl}
           initial={mode}
-          intro={intro}
+          opening={opening}
           emailRedirectTo={`${window.location.origin}${CONFIRMED_PATH}`}
           allowSignUp
           variant="screen"
-          art={<MailScene />}
-          codeTip={codeTip}
+          art={<Monkey eyes="open" width={150} height={150} />}
           // Back returns to where they came from (e.g. a bill being checked), else the start.
           onExit={() =>
             ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0 ? navigate(-1) : navigate('/')
@@ -194,27 +172,23 @@ export function SignIn({
 
       {step === 'totp' && (
         <AuthScreen
-          label="Last step · Your authenticator"
-          art={<MailScene />}
+          title="Open your authenticator"
+          sub="Type the 6-digit code it shows for Zeno."
           onBack={async () => {
             await supabase.auth.signOut();
             setStep('auth');
           }}
           onSubmit={verifyTotp}
           actions={
-            <button className="z-btn z-btn--block z-btn--lg" disabled={busy || code.length !== 6}>
-              {busy ? 'Checking…' : 'Verify and continue'}
+            <button className="z-btn z-btn--block" disabled={busy || code.length !== 6}>
+              {busy ? 'Checking…' : 'Continue'}
             </button>
           }
         >
-          <div className="z-auth-heading">
-            <h2 className="z-display z-auth-title">Open your authenticator</h2>
-            <p className="z-muted z-auth-lede">Enter the 6-digit code it shows for Zeno.</p>
-          </div>
           <CodeBoxes id="totp" label="Authenticator code" value={code} onChange={setCode} />
           <ErrorNote message={error} />
           <p className="z-muted z-small">
-            Wrong account?{' '}
+            Lost your phone? Email zeno-support@app.midnightpoetry.studio. Wrong account?{' '}
             <button
               type="button"
               className="z-link"
@@ -231,40 +205,33 @@ export function SignIn({
 
       {step === 'import' && (
         <AuthScreen
-          label="Welcome to your account"
+          title={local.length === 1 ? 'Move your bill in?' : `Move your ${local.length} bills in?`}
+          sub="They’re only on this phone. In your account they’re safe if you change phones."
           actions={
-            <>
-              <div className="btn-pair">
-                <button
-                  type="button"
-                  className="z-btn z-btn--block z-btn--soft z-btn--lg"
-                  onClick={() => navigate(next, { replace: true })}
-                >
-                  Keep on phone
-                </button>
-                <button
-                  type="button"
-                  className="z-btn z-btn--block z-btn--lg"
-                  onClick={importBills}
-                  disabled={busy}
-                >
-                  {busy ? 'Moving…' : 'Move to account'}
-                </button>
-              </div>
-            </>
+            <div className="btn-pair">
+              <button
+                type="button"
+                className="z-btn z-btn--block z-btn--ghost"
+                onClick={() => navigate(next, { replace: true })}
+              >
+                Leave on this phone
+              </button>
+              <button
+                type="button"
+                className="z-btn z-btn--block"
+                onClick={importBills}
+                disabled={busy}
+                aria-busy={busy}
+              >
+                {busy ? 'Moving…' : 'Move to my account'}
+              </button>
+            </div>
           }
         >
-          <div className="z-auth-heading">
-            <h2 className="z-display z-auth-title">Move your guest bills?</h2>
-            <p className="z-muted z-auth-lede">
-              You have {local.length} bill{local.length === 1 ? '' : 's'} saved on this phone. Move them into
-              your account to keep them if you change phones.
-            </p>
-          </div>
-          <ul className="plain-list card-list">
+          <ul className="plain-list move-list">
             {local.slice(0, 6).map((b) => (
               <li key={b.id} className="z-between">
-                <span>{b.merchant ?? 'Receipt'}</span>
+                <strong>{b.merchant ?? 'Receipt'}</strong>
                 <span className="amt">{formatMoney(b.totalCents, b.currency)}</span>
               </li>
             ))}

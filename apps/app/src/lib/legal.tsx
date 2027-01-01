@@ -3,6 +3,7 @@ import { ApiRequestError, AuthScreen, errorMessage, Monkey } from '@zeno/ui';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router';
 import { ErrorNote, Sheet } from '../components/ui';
+import { Way } from '../components/Way';
 import { api } from './clients';
 import { config } from './config';
 import { downloadBlob } from './format';
@@ -128,74 +129,61 @@ export function LegalNotices() {
     }
   }
 
+  const from = sameDay ? `${started ? 'Since' : 'From'} ${longDate(first.effectiveAt)}` : null;
   return (
-    <Sheet open onClose={() => (busy ? undefined : answer('seen'))} title={title} hideTitle>
-      <div className="legal-sheet z-stack">
-        <span className="legal-peek" aria-hidden="true">
-          <Monkey width={56} height={56} />
-        </span>
-        <div>
-          <p className="z-eyebrow legal-eyebrow">
-            {sameDay ? `${started ? 'Since' : 'From'} ${longDate(first.effectiveAt)}` : 'Coming up'}
-          </p>
-          <h2 className="z-display sheet-title">{title}</h2>
-        </div>
-        {notices.map((n) => (
-          <section key={n.id} className="legal-points" aria-label={LEGAL_TITLE[n.doc]}>
-            {(both || !sameDay) && (
-              <h3>
-                {LEGAL_TITLE[n.doc]} · {sameDay ? `Version ${n.version}` : `from ${shortDate(n.effectiveAt)}`}
-              </h3>
-            )}
-            <ul>
-              {n.summary.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ul>
-            <a href={pageUrl(n, true)} target="_blank" rel="noopener noreferrer">
-              See what’s changed in the {LEGAL_TITLE[n.doc].toLowerCase()}
-            </a>
-          </section>
-        ))}
-        <p className="z-muted small">
-          {askAccept
-            ? `You’ll be asked to accept the new terms from ${longDate(notices.find((n) => n.requireAcceptance)!.effectiveAt)}. You can accept now.`
-            : `If you keep using Zeno ${started ? 'now' : `from ${longDate(first.effectiveAt)}`}, the new version applies.`}{' '}
-          {signedIn
-            ? 'If you’d rather not, you can download your data or delete your account in Settings › Your data.'
-            : 'Guests’ bills stay on this phone.'}
-        </p>
-        <ErrorNote message={error} />
-        {askAccept ? (
-          <div className="btn-pair">
-            <button
-              type="button"
-              className="z-btn z-btn--lg z-btn--soft"
-              disabled={busy}
-              onClick={() => answer('seen')}
-            >
-              Later
-            </button>
-            <button
-              type="button"
-              className="z-btn z-btn--lg"
-              disabled={busy}
-              onClick={() => answer('accepted')}
-            >
-              Accept new terms
-            </button>
-          </div>
-        ) : (
+    <Sheet open onClose={() => (busy ? undefined : answer('seen'))} title={title}>
+      <p className="z-muted">{from ? `${from}. In short:` : 'In short:'}</p>
+      {notices.map((n) => (
+        <section key={n.id} className="legal-points" aria-label={LEGAL_TITLE[n.doc]}>
+          {(both || !sameDay) && (
+            <h3>
+              {LEGAL_TITLE[n.doc]}
+              {!sameDay && `, from ${shortDate(n.effectiveAt)}`}
+            </h3>
+          )}
+          <ul>
+            {n.summary.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
+          <a href={pageUrl(n, true)} target="_blank" rel="noopener noreferrer">
+            Read it all
+          </a>
+        </section>
+      ))}
+      <ErrorNote message={error} />
+      {askAccept ? (
+        <div className="btn-pair">
           <button
             type="button"
-            className="z-btn z-btn--lg z-btn--block"
+            className="z-btn z-btn--block z-btn--ghost"
             disabled={busy}
             onClick={() => answer('seen')}
           >
-            Got it
+            Later
           </button>
-        )}
-      </div>
+          <button
+            type="button"
+            className="z-btn z-btn--block"
+            disabled={busy}
+            onClick={() => answer('accepted')}
+          >
+            Accept the new terms
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="z-btn z-btn--block" disabled={busy} onClick={() => answer('seen')}>
+          Got it
+        </button>
+      )}
+      <p className="z-muted small">
+        {askAccept
+          ? `You’ll be asked to accept them from ${longDate(notices.find((n) => n.requireAcceptance)!.effectiveAt)}.`
+          : `If you keep using Zeno ${started ? 'now' : `from ${longDate(first.effectiveAt)}`}, the new version applies.`}{' '}
+        {signedIn
+          ? 'If you’d rather not carry on, you can download your data or delete your account in Your data.'
+          : 'Guests’ bills stay on this phone.'}
+      </p>
     </Sheet>
   );
 }
@@ -209,6 +197,7 @@ export function AcceptTerms({ pending }: { pending: LegalNotice[] }) {
   const { refreshMe, signOut, me } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirm, setConfirm] = useState('');
   const terms = pending.find((n) => n.doc === 'terms') ?? pending[0]!;
@@ -231,26 +220,34 @@ export function AcceptTerms({ pending }: { pending: LegalNotice[] }) {
   return (
     <div className="screen auth-page">
       <AuthScreen
-        label="Updated terms"
-        art={
-          <span className="legal-art">
-            <Monkey width={88} height={88} />
-          </span>
-        }
+        art={<Monkey width={200} height={200} />}
         onSubmit={accept}
         actions={
-          <button className="z-btn z-btn--lg z-btn--block" aria-busy={busy} disabled={busy}>
-            {busy ? 'Saving…' : 'Accept and continue'}
-          </button>
+          <>
+            <button className="z-btn z-btn--block" aria-busy={busy} disabled={busy}>
+              {busy ? 'Saving…' : 'Accept and continue'}
+            </button>
+            <div className="two-col">
+              <a
+                className="z-btn z-btn--ghost"
+                href={pageUrl(terms)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Read it all
+              </a>
+              <button type="button" className="z-btn z-btn--ghost" onClick={() => setLeaving(true)}>
+                I don’t accept
+              </button>
+            </div>
+          </>
         }
       >
-        <div className="z-auth-heading">
-          <p className="z-eyebrow legal-eyebrow">In effect since {longDate(terms.effectiveAt)}</p>
-          <h2 className="z-display z-auth-title">
-            Please accept our <em>updated</em> terms
-          </h2>
-        </div>
-        <section className="legal-points z-card" aria-label="What’s changed">
+        <h1 className="page-lead">Our terms have changed</h1>
+        <p className="z-muted">
+          In effect since {longDate(terms.effectiveAt)}. Your bills, friends and plan are all still here.
+        </p>
+        <section className="legal-points" aria-label="What’s changed">
           <h3>What’s changed</h3>
           <ul>
             {pending
@@ -259,45 +256,46 @@ export function AcceptTerms({ pending }: { pending: LegalNotice[] }) {
                 <li key={s}>{s}</li>
               ))}
           </ul>
-          <a href={pageUrl(terms)} target="_blank" rel="noopener noreferrer">
-            Read the full terms of use
-          </a>
         </section>
-        <p className="z-muted small">Your bills, friends and plan are all still here. Accept to carry on.</p>
         <ErrorNote message={error} />
-        <div className="legal-leave">
-          <p className="strong small">Don’t agree?</p>
-          <p className="z-muted small">
-            You can take your history with you, or close your account. A Plus subscription paid on the web is
-            cancelled when the account is deleted.
-          </p>
-          <div className="btn-pair">
-            <button
-              type="button"
-              className="z-btn z-btn--soft"
-              onClick={async () => {
-                setError(null);
-                try {
-                  downloadBlob(await api.download('/v1/me/export'), 'zeno-export.json');
-                } catch (err) {
-                  setError(apiError(err));
-                }
-              }}
-            >
-              Download my data
-            </button>
-            <button type="button" className="z-btn z-btn--soft danger-ink" onClick={() => setDeleting(true)}>
-              Delete account
-            </button>
-          </div>
-        </div>
-        <p className="z-muted small center">
-          Signed in as {me?.profile?.display_name || me?.email || 'you'} ·{' '}
-          <button type="button" className="link-btn" onClick={() => void signOut()}>
-            Sign out
-          </button>
-        </p>
       </AuthScreen>
+
+      <Sheet open={leaving} onClose={() => setLeaving(false)} title="Before you go">
+        <p className="z-muted">
+          You can take your bills with you, or close your account. A Plus subscription paid on the web is
+          cancelled when the account is deleted.
+        </p>
+        <ul className="ways">
+          <Way
+            icon="download"
+            title="Download my data"
+            onClick={async () => {
+              setError(null);
+              try {
+                downloadBlob(await api.download('/v1/me/export'), 'zeno-export.json');
+              } catch (err) {
+                setLeaving(false);
+                setError(apiError(err));
+              }
+            }}
+          />
+          <Way
+            icon="logout"
+            title="Sign out"
+            sub={`Signed in as ${me?.profile?.display_name || me?.email || 'you'}`}
+            onClick={() => void signOut()}
+          />
+          <Way
+            icon="trash"
+            title="Delete my account"
+            danger
+            onClick={() => {
+              setLeaving(false);
+              setDeleting(true);
+            }}
+          />
+        </ul>
+      </Sheet>
 
       <Sheet open={deleting} onClose={() => setDeleting(false)} title="Delete your account?">
         <form
@@ -316,10 +314,10 @@ export function AcceptTerms({ pending }: { pending: LegalNotice[] }) {
         >
           <p>
             This deletes your account and the bills you own, and can’t be undone. Bills other people added you
-            to stay with them, with you by name only. Type DELETE to confirm.
+            to stay with them, with you by name only.
           </p>
           <label className="z-field">
-            <span className="z-sr">Type DELETE</span>
+            Type DELETE to confirm
             <input
               className="z-input"
               autoCapitalize="characters"
@@ -328,9 +326,14 @@ export function AcceptTerms({ pending }: { pending: LegalNotice[] }) {
               onChange={(e) => setConfirm(e.target.value.toUpperCase())}
             />
           </label>
-          <button className="z-btn z-btn--danger z-btn--block" disabled={confirm !== 'DELETE'}>
-            Delete my account
-          </button>
+          <div className="btn-pair">
+            <button className="z-btn z-btn--block z-btn--ghost warn-ink" disabled={confirm !== 'DELETE'}>
+              Delete it for good
+            </button>
+            <button type="button" className="z-btn z-btn--block" onClick={() => setDeleting(false)}>
+              Keep my account
+            </button>
+          </div>
         </form>
       </Sheet>
     </div>

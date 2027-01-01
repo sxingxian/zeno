@@ -1,9 +1,11 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Icon, type IconName } from './Icon';
 
 /** One thing to do in a pop-up, as a row in a `.ways` list. */
 export function Way({
   icon,
+  face,
   title,
   sub,
   to,
@@ -11,7 +13,9 @@ export function Way({
   onClick,
   danger = false,
 }: {
-  icon: IconName;
+  icon?: IconName;
+  /** Somebody's picture in place of the icon. */
+  face?: ReactNode;
   title: string;
   sub?: string;
   to?: string;
@@ -21,9 +25,12 @@ export function Way({
 }) {
   const inner = (
     <>
-      <span className="way-icon" aria-hidden="true">
-        <Icon name={icon} size={21} />
-      </span>
+      {face}
+      {icon && (
+        <span className="way-icon" aria-hidden="true">
+          <Icon name={icon} size={21} />
+        </span>
+      )}
       <span className="way-text">
         <strong>{title}</strong>
         {sub && <span>{sub}</span>}

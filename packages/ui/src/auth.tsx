@@ -33,21 +33,20 @@ export interface AuthFlowProps {
   allowSignUp?: boolean;
   /** Called once Supabase has a session. The caller checks the authenticator step. */
   onSignedIn: () => void | Promise<void>;
-  /** Shown above the sign-in form instead of the default heading. */
+  /** Shown above the sign-in form instead of the default heading (card variant). */
   intro?: ReactNode;
+  /** The first step's own words (screen variant). */
+  opening?: { title: string; sub?: ReactNode; note?: ReactNode };
   termsNote?: ReactNode;
   /**
    * 'card' (admin): steps stack inside the caller's card.
-   * 'screen' (app): full-screen steps as in the PWA mockups: back button and
-   * step label on top, an illustration, and the main button pinned to the bottom.
+   * 'screen' (app): full-screen steps, with the title on top and a sheet under it.
    */
   variant?: 'card' | 'screen';
-  /** Illustration shown at the top of each step (screen variant). */
+  /** Peeks over the first step's sheet (screen variant). */
   art?: ReactNode;
   /** Back from the first step (screen variant), e.g. to the welcome screen. */
   onExit?: () => void;
-  /** Extra tip under the sign-in code (screen variant). */
-  codeTip?: ReactNode;
   /**
    * Where the "confirm your email" link lands after Supabase confirms the
    * address (must be in Supabase Auth's redirect URLs). New accounts confirm
@@ -123,17 +122,6 @@ async function remembersAuthenticator(email: string): Promise<boolean> {
   }
 }
 
-const STEP_LABEL: Record<AuthStep, string> = {
-  signin: 'Step 1 of 2 · Your email',
-  code: 'Step 2 of 2 · Confirm it’s you',
-  authenticator: 'Step 2 of 2 · Authenticator code',
-  password: 'Sign in with your password',
-  signup: 'Step 1 of 2 · Create your account',
-  'signup-code': 'Step 2 of 2 · Check your email',
-  forgot: 'Step 1 of 2 · Reset your password',
-  reset: 'Step 2 of 2 · Choose a new password',
-};
-
 const BACK: Partial<Record<AuthStep, AuthStep>> = {
   code: 'signin',
   authenticator: 'signin',
@@ -144,12 +132,14 @@ const BACK: Partial<Record<AuthStep, AuthStep>> = {
 };
 
 /**
- * Layout for one sign-in step. In the screen variant the actions sit at the
- * bottom of the screen; in the card variant everything stacks.
+ * Layout for one sign-in step. In the screen variant the title is at the top,
+ * and the fields and actions are on the sheet below it; in the card variant
+ * everything stacks.
  */
 export function AuthScreen({
   variant = 'screen',
-  label,
+  title,
+  sub,
   onBack,
   art,
   onSubmit,
@@ -159,8 +149,10 @@ export function AuthScreen({
   check,
 }: {
   variant?: 'card' | 'screen';
-  label?: string;
+  title?: ReactNode;
+  sub?: ReactNode;
   onBack?: () => void;
+  /** Peeks over the top of the sheet. */
   art?: ReactNode;
   onSubmit?: (e: FormEvent) => void;
   children: ReactNode;
@@ -172,6 +164,12 @@ export function AuthScreen({
   if (variant === 'card') {
     return (
       <form className="z-stack" onSubmit={onSubmit} noValidate={noValidate}>
+        {title && (
+          <div className="z-auth-heading">
+            <h2 className="z-display z-auth-title">{title}</h2>
+            {sub && <p className="z-muted z-auth-lede">{sub}</p>}
+          </div>
+        )}
         {children}
         {check}
         {actions}
@@ -180,12 +178,12 @@ export function AuthScreen({
   }
   return (
     <form className="z-auth-screen" onSubmit={onSubmit} noValidate={noValidate}>
-      <header className="z-auth-head">
-        {onBack ? (
-          <button type="button" className="z-icon-btn z-auth-back" aria-label="Back" onClick={onBack}>
+      <header className="z-auth-top">
+        {onBack && (
+          <button type="button" className="z-icon-btn" aria-label="Back" onClick={onBack}>
             <svg
-              width="20"
-              height="20"
+              width="21"
+              height="21"
               viewBox="0 0 24 24"
               aria-hidden="true"
               fill="none"
@@ -197,18 +195,16 @@ export function AuthScreen({
               <path d="M15 5l-7 7 7 7" />
             </svg>
           </button>
-        ) : (
-          <span className="z-auth-spacer" />
         )}
-        {label && <p className="z-auth-label">{label}</p>}
-        <span className="z-auth-spacer" />
+        <h1>{title}</h1>
+        {sub && <p>{sub}</p>}
       </header>
-      <div className="z-auth-body">
-        {art && <div className="z-auth-art">{art}</div>}
+      {art && <div className="z-auth-art">{art}</div>}
+      <div className="z-auth-sheet">
         {children}
         {check}
+        {actions && <div className="z-auth-actions">{actions}</div>}
       </div>
-      {actions && <div className="z-auth-actions">{actions}</div>}
     </form>
   );
 }
@@ -351,11 +347,11 @@ export function AuthFlow({
   allowSignUp = false,
   onSignedIn,
   intro,
+  opening,
   termsNote,
   variant = 'card',
   art,
   onExit,
-  codeTip,
   emailRedirectTo,
   apiUrl,
   authenticatorFirst = 'remembered',
@@ -717,21 +713,19 @@ export function AuthFlow({
   const back = BACK[step];
   const frame = {
     variant,
-    label: STEP_LABEL[step],
-    art,
+    art: step === 'signin' ? art : undefined,
     onBack: back ? () => go(back) : onExit,
     // The security check sits under the fields, just above the buttons.
     check: element,
   };
-  const heading = (title: string, body?: ReactNode) => (
-    <div className="z-auth-heading">
-      <h2 className="z-display z-auth-title">{title}</h2>
-      {body && <p className="z-muted z-auth-lede">{body}</p>}
-    </div>
-  );
+  /** The app's shorter words, or the admin portal's. */
+  const words = (app: [string, ReactNode?], card: [string, ReactNode?]) => {
+    const [title, sub] = screen ? app : card;
+    return { title, sub };
+  };
   const primary = (label: string, busyLabel: string, disabled: boolean) => (
     <button
-      className={`z-btn z-btn--block${screen ? ' z-btn--lg' : ''}`}
+      className="z-btn z-btn--block"
       disabled={busy || disabled}
       aria-busy={busy}
     >
@@ -748,55 +742,91 @@ export function AuthFlow({
   const secondary = (label: string, onClick: () => void) => (
     <button
       type="button"
-      className={`z-btn z-btn--block ${screen ? 'z-btn--soft z-btn--lg' : 'z-btn--quiet'}`}
+      className={`z-btn z-btn--block ${screen ? 'z-btn--ghost' : 'z-btn--quiet'}`}
       onClick={onClick}
     >
       {label}
     </button>
   );
 
+  /** Other ways in, side by side under the code. */
+  const others = (list: { label: string; go: () => void; off?: boolean }[]) => (
+    <div className="z-auth-others">
+      {list.map((o) => (
+        <button key={o.label} type="button" onClick={o.go} disabled={busy || o.off}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+  const again =
+    cooldown > 0
+      ? `New code in ${Math.floor(cooldown / 60)}:${String(cooldown % 60).padStart(2, '0')}`
+      : 'Send a new code';
+
   return (
     <div className={`z-auth${screen ? ' z-auth--screen' : ''}`}>
       {step === 'signin' && (
         <AuthScreen
           {...frame}
+          {...(screen
+            ? (opening ?? {
+                title: 'What’s your email?',
+                sub: totpFirst
+                  ? 'Next, type the code from your authenticator app.'
+                  : 'We’ll send a 6-digit code to sign you in.',
+              })
+            : intro
+              ? {}
+              : {
+                  title: 'Sign in',
+                  sub: totpFirst
+                    ? 'Next, enter the code from your authenticator app.'
+                    : 'We’ll email you a 6-digit code. No password needed.',
+                })}
           onSubmit={totpFirst ? goAuthenticator : sendCode}
           noValidate
           actions={
-            totpFirst
-              ? pair(
-                  secondary('Email me a code', () => void sendCode()),
-                  primary('Next', 'Sending…', !email),
-                )
-              : pair(
-                  secondary('Use password', () => go('password')),
-                  primary('Email me a code', 'Sending…', !email),
-                )
+            screen
+              ? primary(totpFirst ? 'Continue' : 'Send the code', 'Sending…', !email)
+              : totpFirst
+                ? pair(
+                    secondary('Email me a code', () => void sendCode()),
+                    primary('Next', 'Sending…', !email),
+                  )
+                : pair(
+                    secondary('Use password', () => go('password')),
+                    primary('Email me a code', 'Sending…', !email),
+                  )
           }
         >
-          {intro ??
-            heading(
-              'Sign in',
-              totpFirst
-                ? 'Next, enter the code from your authenticator app.'
-                : 'We’ll email you a 6-digit code. No password needed.',
-            )}
+          {!screen && intro}
+          {screen && opening?.note}
           {emailField}
           {messages}
-          <p className={`z-muted z-small${screen ? '' : ' z-center'}`}>
-            {totpFirst ? (
-              <button type="button" className="z-link" onClick={() => go('password')}>
-                Use your password
-              </button>
-            ) : (
-              <button type="button" className="z-link" onClick={() => goAuthenticator()}>
-                Use your authenticator app
-              </button>
-            )}
-          </p>
+          {screen ? (
+            others([
+              { label: 'Use a password', go: () => go('password') },
+              totpFirst
+                ? { label: 'Email me a code', go: () => void sendCode() }
+                : { label: 'Use an authenticator', go: () => goAuthenticator() },
+            ])
+          ) : (
+            <p className="z-muted z-small z-center">
+              {totpFirst ? (
+                <button type="button" className="z-link" onClick={() => go('password')}>
+                  Use your password
+                </button>
+              ) : (
+                <button type="button" className="z-link" onClick={() => goAuthenticator()}>
+                  Use your authenticator app
+                </button>
+              )}
+            </p>
+          )}
           {allowSignUp && (
-            <p className={`z-muted z-small${screen ? '' : ' z-center'}`}>
-              New to Zeno?{' '}
+            <p className={`z-muted z-small${screen ? ' z-auth-new' : ' z-center'}`}>
+              {screen ? 'New here?' : 'New to Zeno?'}{' '}
               <button type="button" className="z-link" onClick={() => go('signup')}>
                 Create an account
               </button>
@@ -808,29 +838,39 @@ export function AuthFlow({
       {step === 'authenticator' && (
         <AuthScreen
           {...frame}
-          onSubmit={signInAuthenticator}
-          actions={primary('Sign in', 'Checking…', code.length !== 6)}
-        >
-          {heading(
-            'Open your authenticator',
-            <>
-              Enter the 6-digit code your authenticator app shows for Zeno, signing in as{' '}
-              <strong>{maskEmail(cleanEmail)}</strong>.
-            </>,
+          {...words(
+            ['Open your authenticator', 'Type the 6-digit code it shows for Zeno.'],
+            [
+              'Open your authenticator',
+              <>
+                Enter the 6-digit code your authenticator app shows for Zeno, signing in as{' '}
+                <strong>{maskEmail(cleanEmail)}</strong>.
+              </>,
+            ],
           )}
+          onSubmit={signInAuthenticator}
+          actions={primary(screen ? 'Continue' : 'Sign in', 'Checking…', code.length !== 6)}
+        >
           <div>
             <CodeField id="auth-totp" label="Authenticator code" value={code} onChange={setCode} />
-            <p className={`z-muted z-small${screen ? '' : ' z-center'}`}>
-              No phone to hand?{' '}
-              <button type="button" className="z-link" onClick={() => void sendCode()} disabled={busy}>
-                Email me a code instead
-              </button>
-              {' · '}
-              <button type="button" className="z-link" onClick={() => go('password')}>
-                Use your password
-              </button>
-            </p>
+            {!screen && (
+              <p className="z-muted z-small z-center">
+                No phone to hand?{' '}
+                <button type="button" className="z-link" onClick={() => void sendCode()} disabled={busy}>
+                  Email me a code instead
+                </button>
+                {' · '}
+                <button type="button" className="z-link" onClick={() => go('password')}>
+                  Use your password
+                </button>
+              </p>
+            )}
           </div>
+          {screen &&
+            others([
+              { label: 'Email me a code', go: () => void sendCode() },
+              { label: 'Use a password', go: () => go('password') },
+            ])}
           {messages}
         </AuthScreen>
       )}
@@ -838,49 +878,69 @@ export function AuthFlow({
       {step === 'code' && (
         <AuthScreen
           {...frame}
-          onSubmit={verifyCode}
-          actions={primary('Verify and continue', 'Checking…', code.length !== 6)}
-        >
-          {heading(
-            'Check your email',
-            <>
-              If <strong>{maskEmail(cleanEmail)}</strong> has a Zeno account, a 6-digit code is on its way. It
-              works once and expires in 10 minutes. Just created your account? Confirm your email with the
-              link we sent first, then ask for a code.
-            </>,
-          )}
-          <div>
-            <CodeField id="auth-code" label="Sign-in code" value={code} onChange={setCode} />
-            {resendLine(
-              () => sendCode(),
+          {...words(
+            [
+              'Check your email',
+              <>If {maskEmail(cleanEmail)} has an account, a code is on its way. It works for 10 minutes.</>,
+            ],
+            [
+              'Check your email',
               <>
-                {' · '}
-                <button type="button" className="z-link" onClick={() => go('password')}>
-                  Use your password
-                </button>
+                If <strong>{maskEmail(cleanEmail)}</strong> has a Zeno account, a 6-digit code is on its way. It
+                works once and expires in 10 minutes. Just created your account? Confirm your email with the
+                link we sent first, then ask for a code.
               </>,
-            )}
+            ],
+          )}
+          onSubmit={verifyCode}
+          actions={primary(screen ? 'Continue' : 'Verify and continue', 'Checking…', code.length !== 6)}
+        >
+          <div>
+            <CodeField
+              id="auth-code"
+              label={screen ? '6-digit code' : 'Sign-in code'}
+              value={code}
+              onChange={setCode}
+            />
+            {!screen &&
+              resendLine(
+                () => sendCode(),
+                <>
+                  {' · '}
+                  <button type="button" className="z-link" onClick={() => go('password')}>
+                    Use your password
+                  </button>
+                </>,
+              )}
           </div>
+          {screen &&
+            others([
+              { label: again, go: () => void sendCode(), off: cooldown > 0 },
+              { label: 'Use a password', go: () => go('password') },
+            ])}
           {messages}
-          {codeTip}
+          {screen && (
+            <p className="z-muted z-small">
+              Just created your account? Confirm your email with the link we sent first, then ask for a code.
+            </p>
+          )}
         </AuthScreen>
       )}
 
       {step === 'password' && (
         <AuthScreen
           {...frame}
+          {...words(
+            ['Use your password'],
+            ['Sign in with your password', 'Use this when an email code doesn’t arrive.'],
+          )}
           onSubmit={signInPassword}
           noValidate
-          actions={
-            <>
-              {pair(
-                secondary('Email a code', () => go('signin')),
-                primary('Sign in', 'Signing in…', !email || !password),
-              )}
-            </>
-          }
+          actions={pair(
+            secondary(screen ? 'Email me a code instead' : 'Email a code', () => go('signin')),
+            primary('Sign in', 'Signing in…', !email || !password),
+          )}
         >
-          {heading('Sign in with your password', 'Use this when an email code doesn’t arrive.')}
           {emailField}
           <PasswordField
             id="auth-password"
@@ -892,7 +952,7 @@ export function AuthFlow({
           {messages}
           <p className={`z-muted z-small${screen ? '' : ' z-center'}`}>
             <button type="button" className="z-link" onClick={() => go('forgot')}>
-              Forgot your password?
+              {screen ? 'I forgot my password' : 'Forgot your password?'}
             </button>
           </p>
         </AuthScreen>
@@ -901,6 +961,13 @@ export function AuthFlow({
       {step === 'signup' && (
         <AuthScreen
           {...frame}
+          {...words(
+            ['Create your account', 'You’ll sign in with an email code. The password is your backup.'],
+            [
+              'Create your account',
+              'You’ll sign in with an email code. Your password is the backup if a code doesn’t arrive.',
+            ],
+          )}
           onSubmit={signUp}
           noValidate
           actions={
@@ -910,10 +977,6 @@ export function AuthFlow({
             </>
           }
         >
-          {heading(
-            'Create your account',
-            'You’ll sign in with an email code. Your password is the backup if a code doesn’t arrive.',
-          )}
           {emailField}
           <PasswordField
             id="auth-new-password"
@@ -943,6 +1006,13 @@ export function AuthFlow({
       {step === 'signup-code' && (
         <AuthScreen
           {...frame}
+          title="Confirm your email"
+          sub={
+            <>
+              We sent a link to <strong>{maskEmail(cleanEmail)}</strong>. Open the email and tap{' '}
+              <strong>Confirm my email</strong>, then come back here and sign in with your email and password.
+            </>
+          }
           onSubmit={(e) => {
             e.preventDefault();
             go('password');
@@ -956,13 +1026,6 @@ export function AuthFlow({
             </>
           }
         >
-          {heading(
-            'Confirm your email',
-            <>
-              We sent a link to <strong>{maskEmail(cleanEmail)}</strong>. Open the email and tap{' '}
-              <strong>Confirm my email</strong>, then come back here and sign in with your email and password.
-            </>,
-          )}
           <p className="z-muted z-small">
             No email after a minute? Check spam or promotions. If this address already has an account, just
             sign in.
@@ -975,6 +1038,10 @@ export function AuthFlow({
       {step === 'forgot' && (
         <AuthScreen
           {...frame}
+          {...words(
+            ['Get a new password', 'We’ll email you a 6-digit code first.'],
+            ['Reset your password', 'We’ll email you a 6-digit code to choose a new password.'],
+          )}
           onSubmit={sendReset}
           noValidate
           actions={
@@ -988,7 +1055,6 @@ export function AuthFlow({
             </>
           }
         >
-          {heading('Reset your password', 'We’ll email you a 6-digit code to choose a new password.')}
           {emailField}
           {messages}
         </AuthScreen>
@@ -997,14 +1063,12 @@ export function AuthFlow({
       {step === 'reset' && (
         <AuthScreen
           {...frame}
+          title="Choose a new password"
+          sub={<>If {maskEmail(cleanEmail)} has a Zeno account, a code is on its way.</>}
           onSubmit={resetPassword}
           noValidate
           actions={primary('Save and sign in', 'Saving…', code.length !== 6 || !password || !confirm)}
         >
-          {heading(
-            'Choose a new password',
-            <>If {maskEmail(cleanEmail)} has a Zeno account, a code is on its way.</>,
-          )}
           <div>
             <CodeField id="auth-reset-code" label="Code from the email" value={code} onChange={setCode} />
             {resendLine(() => sendReset({ preventDefault() {} } as FormEvent))}

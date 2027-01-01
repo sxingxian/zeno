@@ -94,7 +94,7 @@ function layout(
         input.payerName ? `${nameIn(input, input.payerName)} paid the bill` : '',
       ]
         .filter(Boolean)
-        .join(' · ');
+        .join(', ');
       g.font = `400 22px ${SANS}`;
       g.fillStyle = SHARE_IMAGE.muted;
       g.fillText(fit(g, sub, 720), MX + 112, 160);
@@ -102,7 +102,7 @@ function layout(
         g.fillText(
           fit(
             g,
-            `Prices in ${cur} · split in ${input.fx.to} at ${formatRate(cur, input.fx.to, input.fx.rate)}`,
+            `Prices in ${cur}, split in ${input.fx.to} at ${formatRate(cur, input.fx.to, input.fx.rate)}`,
             720,
           ),
           MX + 112,
@@ -152,7 +152,7 @@ function layout(
     x += g.measureText('zeno').width;
     g.fillStyle = SHARE_IMAGE.muted;
     g.font = `400 20px ${SANS}`;
-    g.fillText(' · zeno.midnightpoetry.studio', x, fy);
+    g.fillText(' at zeno.midnightpoetry.studio', x, fy);
     g.textAlign = 'right';
     g.fillText(`Page ${page + 1} of ${pages}`, W - MX, fy);
   };
@@ -166,30 +166,25 @@ function layout(
     const isPayer = !!input.payerName && share.person.name === input.payerName;
     const h = continued ? 40 : BAND_H;
     if (g) {
-      g.fillStyle = col.tint;
+      g.fillStyle = col.light;
       roundRect(g, x, y, COL_W, h, 12);
       g.fill();
       const mid = y + h / 2;
-      const r = continued ? 13 : 17;
-      circle(g, x + 14 + r, mid, r, col.light);
       g.fillStyle = SHARE_IMAGE.ink;
       g.textBaseline = 'middle';
-      g.textAlign = 'center';
-      g.font = `400 ${continued ? 17 : 22}px ${SERIF}`;
-      g.fillText(firstName(share.person.name).slice(0, 1).toUpperCase(), x + 14 + r, mid + 1);
       const amount = continued ? '' : owed(input, share);
       g.textAlign = 'right';
       g.font = `600 28px ${MONO}`;
       g.fillText(amount, x + COL_W - 16, mid);
       const amountW = amount ? g.measureText(amount).width + 20 : 0;
-      const nameX = x + 14 + r * 2 + 12;
+      const nameX = x + 16;
       g.textAlign = 'left';
       g.font = `600 ${continued ? 20 : 25}px ${SANS}`;
       const pill = !continued && (isPayer ? 'PAID THE BILL' : share.person.paid ? 'SETTLED' : null);
       g.font = `600 14px ${SANS}`;
       const pillW = pill ? g.measureText(pill).width + 20 : 0;
       g.font = `600 ${continued ? 20 : 25}px ${SANS}`;
-      const label = `${nameIn(input, share.person.name)}${continued ? ' · continued' : ''}`;
+      const label = `${nameIn(input, share.person.name)}${continued ? ', continued' : ''}`;
       const name = fit(g, label, Math.max(60, x + COL_W - 16 - amountW - nameX - (pill ? pillW + 12 : 0)));
       g.fillText(name, nameX, mid);
       if (pill) {

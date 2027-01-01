@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import encodeQR from 'qr';
 import { Icon } from './Icon';
 import { Faces, tintOf } from './people';
-import { Avatar, Sheet } from './ui';
+import { Avatar, Sheet, SwitchRow } from './ui';
 import { extraLabel } from '../lib/extras';
 import { discountNoun } from './extras';
 import {
@@ -439,11 +439,9 @@ export function ShareReceipt({ view, share }: { view: LinkView; share: LinkShare
 /** "PayNow me at…": kept on this phone, added only to messages the person sends. */
 export function PayLine({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <section className="z-card pay-line">
+    <section className="pay-line">
       <label className="z-field" htmlFor="pay-line">
-        <span className="strong">
-          How to pay you <span className="z-muted">(optional)</span>
-        </span>
+        How to pay you, if you like
         <input
           id="pay-line"
           className="z-input"
@@ -496,10 +494,7 @@ export function RemindSheet({ to, onClose }: { to: Reminder | null; onClose: () 
     <Sheet open onClose={onClose} title={`Remind ${to.name}`}>
       <p className="msg-bubble">{text(to.url ?? undefined)}</p>
       {pay && (
-        <label className="check-row">
-          <input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} />
-          Include how to pay me
-        </label>
+        <SwitchRow label="Include how to pay me" on={include} onChange={setInclude} />
       )}
       <button
         type="button"

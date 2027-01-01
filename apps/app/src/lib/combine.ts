@@ -300,7 +300,7 @@ export async function renderCombinedImage(
     for (const b of bills) {
       y += 32;
       put(
-        fit(ctx, `${b.label} · ${formatMoney(b.totalCents, b.currency)}`, inner),
+        fit(ctx, `${b.label}, ${formatMoney(b.totalCents, b.currency)}`, inner),
         X + PAPER_W / 2,
         y,
         'center',
@@ -331,16 +331,13 @@ export async function renderCombinedImage(
         const c = personColour(g.colourIndex);
         y += 18;
         if (draw) {
-          ctx.fillStyle = c.tint;
+          ctx.fillStyle = c.light;
           ctx.beginPath();
           ctx.roundRect(left, y, inner, 64, 14);
           ctx.fill();
-          circle(ctx, left + 38, y + 32, 21, c.light);
         }
         ctx.textBaseline = 'middle';
         ctx.fillStyle = SHARE_IMAGE.ink;
-        ctx.font = `400 25px ${SERIF}`;
-        put(g.name.slice(0, 1).toUpperCase(), left + 38, y + 33, 'center');
         const total = formatMoney(
           sum(r.payments.filter((p) => p.from === id).map((p) => p.cents)),
           r.currency,
@@ -349,7 +346,7 @@ export async function renderCombinedImage(
         const tw = ctx.measureText(total).width;
         put(total, right - 18, y + 33, 'right');
         ctx.font = `600 32px ${SANS}`;
-        put(fit(ctx, g.name, inner - tw - 120), left + 74, y + 33);
+        put(fit(ctx, g.name, inner - tw - 60), left + 20, y + 33);
         ctx.textBaseline = 'alphabetic';
         y += 64;
         ctx.font = `400 21px ${MONO}`;
@@ -367,7 +364,7 @@ export async function renderCombinedImage(
           ctx.fillStyle = label.startsWith('Pay ') ? SHARE_IMAGE.ink : SHARE_IMAGE.ink2;
           ctx.font = `${label.startsWith('Pay ') ? 600 : 400} 21px ${MONO}`;
           const aw = ctx.measureText(amount).width;
-          put(fit(ctx, label, inner - 92 - aw - 34), left + 74, y);
+          put(fit(ctx, label, inner - 38 - aw - 34), left + 20, y);
           put(amount, right - 18, y, 'right');
         }
         y += 6;

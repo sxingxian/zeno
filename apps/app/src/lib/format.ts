@@ -119,3 +119,9 @@ export function titleCaseInput(e: { target: HTMLInputElement }, set: (v: string)
   }
   set(next);
 }
+
+/** "19:42" → "7:42 pm" */
+export function clock(time: string): string {
+  const [h = 0, m = 0] = time.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+}

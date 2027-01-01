@@ -1,4 +1,12 @@
-import { formatAmount, formatMoney, formatRate, portionLabel, type Portion } from '@zeno/core';
+import {
+  formatAmount,
+  formatMoney,
+  formatRate,
+  portionLabel,
+  withCountedFlags,
+  type ParsedReceipt,
+  type Portion,
+} from '@zeno/core';
 import { personColour, SHARE_IMAGE } from '@zeno/tokens';
 import type { ComputedShare } from './draft';
 import { extraLabel } from './extras';
@@ -131,6 +139,13 @@ export function fullName(name: string): string {
 /** A person's name as the share shows it. */
 export function nameIn(_input: Pick<ShareImageInput, 'shares'>, name: string): string {
   return fullName(name);
+}
+
+/** What the line for everyone's charges is called. A voucher that was one person's has its own line. */
+export function feesLabel(receipt: ParsedReceipt, tax: string): string {
+  return withCountedFlags(receipt).some((a) => a.kind === 'discount' && a.counted !== false && !a.credit)
+    ? `Discount, service and ${tax}`
+    : `Service and ${tax}`;
 }
 
 /** An item line with the part they had: "Craft beer, 2 of 3". Long names are cut, the part never is. */
@@ -338,7 +353,7 @@ function paper(
       input.even ? 'split evenly' : 'split by item',
     ]
       .filter(Boolean)
-      .join(' · ');
+      .join(', ');
     ctx.font = `400 ${22 * s}px ${SANS}`;
     ctx.fillStyle = SHARE_IMAGE.muted;
     y += 6 * s + 26 * s;
@@ -348,7 +363,7 @@ function paper(
       put(
         fit(
           ctx,
-          `Prices in ${cur} · split in ${input.fx.to} at ${formatRate(cur, input.fx.to, input.fx.rate)}`,
+          `Prices in ${cur}, split in ${input.fx.to} at ${formatRate(cur, input.fx.to, input.fx.rate)}`,
           inner,
         ),
         x + width / 2,
@@ -373,20 +388,11 @@ function paper(
       const bandH = (story ? 68 : 62) * s;
       const bandX = left;
       if (draw) {
-        ctx.fillStyle = c.tint;
+        ctx.fillStyle = c.light;
         roundRect(ctx, bandX, y, inner, bandH, 14 * s);
         ctx.fill();
       }
       const mid = y + bandH / 2;
-      const dotR = (story ? 22 : 20) * s;
-      const dotX = bandX + 18 * s + dotR;
-      if (draw) {
-        circle(ctx, dotX, mid, dotR, c.light);
-        ctx.fillStyle = SHARE_IMAGE.ink;
-        ctx.font = `400 ${(story ? 26 : 24) * s}px ${SERIF}`;
-        ctx.textBaseline = 'middle';
-        put(firstName(share.person.name).slice(0, 1).toUpperCase(), dotX, mid + 1 * s, 'center');
-      }
       // Total on the right
       ctx.textBaseline = 'middle';
       ctx.font = `600 ${(story ? 40 : 36) * s}px ${MONO}`;
@@ -395,7 +401,7 @@ function paper(
       const totalW = ctx.measureText(total).width;
       put(total, bandX + inner - 18 * s, mid, 'right');
       // Name and pill
-      const nameX = dotX + dotR + 14 * s;
+      const nameX = bandX + 20 * s;
       ctx.font = `600 ${(story ? 36 : 32) * s}px ${SANS}`;
       const pill = isPayer ? 'PAID THE BILL' : share.person.paid ? 'SETTLED' : null;
       ctx.font = `600 ${18 * s}px ${SANS}`;
@@ -437,7 +443,7 @@ function paper(
       }
       ctx.font = `400 ${(story ? 23 : 21) * s}px ${MONO}`;
       ctx.fillStyle = SHARE_IMAGE.ink2;
-      const rowL = bandX + (story ? 74 : 70) * s;
+      const rowL = bandX + 20 * s;
       const rowR = bandX + inner - 18 * s;
       for (const [label, amt] of shown) {
         y += lineH;
@@ -528,7 +534,7 @@ function evenBody(
     const pillW = pill ? ctx.measureText(pill).width + 28 * s : 0;
     ctx.font = `600 ${26 * s}px ${SANS}`;
     const nameW = ctx.measureText(nameIn(input, share.person.name)).width;
-    return 12 * s + 32 * s + 10 * s + nameW + pillW + 14 * s + amountW + 14 * s <= (inner - gapX) / 2;
+    return 16 * s + nameW + pillW + 14 * s + amountW + 14 * s <= (inner - gapX) / 2;
   });
   const cols = fitsHalf ? 2 : 1;
   const colW = cols === 2 ? (inner - gapX) / 2 : inner;
@@ -539,17 +545,12 @@ function evenBody(
     if (!draw) return;
     const c = personColour(share.person.colourIndex);
     const isPayer = !!input.payerName && share.person.name === input.payerName;
-    ctx.fillStyle = c.tint;
+    ctx.fillStyle = c.light;
     roundRect(ctx, bx, by, colW, bandH, 12 * s);
     ctx.fill();
     const mid = by + bandH / 2;
-    const r = 16 * s;
-    const dotX = bx + 12 * s + r;
-    circle(ctx, dotX, mid, r, c.light);
     ctx.textBaseline = 'middle';
     ctx.fillStyle = SHARE_IMAGE.ink;
-    ctx.font = `400 ${20 * s}px ${SERIF}`;
-    put(firstName(share.person.name).slice(0, 1).toUpperCase(), dotX, mid + 1 * s, 'center');
     ctx.font = `600 ${26 * s}px ${MONO}`;
     const amount = owed(input, share);
     const amountW = ctx.measureText(amount).width;
@@ -557,7 +558,7 @@ function evenBody(
     const pill = isPayer ? 'PAID' : share.person.paid ? 'SETTLED' : null;
     ctx.font = `600 ${14 * s}px ${SANS}`;
     const pillW = pill ? ctx.measureText(pill).width + 18 * s : 0;
-    const nameX = dotX + r + 10 * s;
+    const nameX = bx + 16 * s;
     ctx.font = `600 ${26 * s}px ${SANS}`;
     const nameMax = bx + colW - 14 * s - amountW - 14 * s - (pill ? pillW + 10 * s : 0) - nameX;
     const name = fit(ctx, nameIn(input, share.person.name), Math.max(40 * s, nameMax));
@@ -660,7 +661,7 @@ function storyHeading(ctx: CanvasRenderingContext2D, input: ShareImageInput, dra
     `${input.shares.length} ${input.shares.length === 1 ? 'PERSON' : 'PEOPLE'}`,
   ]
     .filter(Boolean)
-    .join(' · ')
+    .join(', ')
     .toUpperCase();
   text(meta, 120, 226);
   setSpacing(ctx, 0);
@@ -744,14 +745,10 @@ export async function pictureFits(input: ShareImageInput, sizeName: ShareSize): 
 }
 
 // ---------------------------------------------------------------- whole image
-/** Ruled paper with the pink margin line, behind every shared picture. */
+/** Plain warm paper behind every shared picture. */
 export function drawBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.fillStyle = SHARE_IMAGE.background;
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = SHARE_IMAGE.rule;
-  for (let ly = 39; ly < h; ly += 40) ctx.fillRect(0, ly, w, 1);
-  ctx.fillStyle = SHARE_IMAGE.margin;
-  ctx.fillRect(72, 0, 2, h);
 }
 
 /** Zeno peeking over the paper (behind it), then the paper, then the paws on top. */
@@ -786,7 +783,7 @@ export function drawPaperSheet(
 /** Calm Zeno and the web address, centred on `fy`. */
 export function drawFooter(ctx: CanvasRenderingContext2D, w: number, fy: number, story = false) {
   const msg1 = 'Split fairly with ';
-  const msg2 = ' · zeno.midnightpoetry.studio';
+  const msg2 = ' at zeno.midnightpoetry.studio';
   const fs = story ? 24 : 20;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
@@ -860,7 +857,7 @@ export function signOff(link: boolean): string[] {
 }
 
 function headline(input: ShareImageInput): string {
-  return `${input.merchant ?? 'Our bill'}${input.date ? ` · ${longDate(input.date)}` : ''}`;
+  return `${input.merchant ?? 'Our bill'}${input.date ? `, ${longDate(input.date)}` : ''}`;
 }
 
 function grandTotal(input: ShareImageInput): string {

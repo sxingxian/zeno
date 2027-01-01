@@ -1,40 +1,292 @@
-import {
-  formatMoney,
-  formatRate,
-  includedLabel,
-  isCounted,
-  isIncludedCharge,
-  itemPriceBeforePromo,
-  itemPromosCents,
-  portionLabel,
-  sum,
-} from '@zeno/core';
+import { formatMoney, sum } from '@zeno/core';
 import { ApiRequestError, errorMessage } from '@zeno/ui';
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { RemindSheet, SaidPaidCard, type Reminder } from '../components/claim';
 import { Icon } from '../components/Icon';
-import { Printed } from '../components/translate';
-import { Avatar, ErrorNote, FlowHeader, isOnZeno, PaidTick, Sheet, Spinner } from '../components/ui';
+import { PeopleBar } from '../components/people';
+import { MySlip, ReceiptSlip } from '../components/ReceiptSlip';
+import { Avatar, ErrorNote, FlowHeader, PaidTick, Sheet, Spinner } from '../components/ui';
+import { Way } from '../components/Way';
+import { SectionError, SkeletonCard } from '../components/desk';
+import { changed } from '../lib/book';
 import { api } from '../lib/clients';
-import { DeskPage, SectionError, SkeletonCard } from '../components/desk';
-import { computeShares, fromBillDetail, useDraft, type Draft } from '../lib/draft';
-import { extraLabel } from '../lib/extras';
-import { formatDate } from '../lib/format';
-import { isTreatedShare, owed as owedOn } from '../lib/share-image';
-import { deleteLocalBill, getLocalBill, type LocalBill } from '../lib/guest-store';
-import type { BillDetail as Detail, Friend } from '../lib/types';
+import { computeShares, fromBillDetail, useDraft, type ComputedShare, type Draft } from '../lib/draft';
+import { extraLabel, listNames } from '../lib/extras';
+import { clock, formatDate } from '../lib/format';
+import { deleteLocalBill, getLocalBill, saveLocalBill, type LocalBill } from '../lib/guest-store';
 import { joinUrl, linkToken } from '../lib/links';
+import { isTreatedShare, owed as owedOn } from '../lib/share-image';
 import { useMyAvatar } from '../lib/session';
-import { useReceiptTax } from '../lib/tax';
-import { categoryLabel } from '../lib/categories';
+import type { BillDetail as Detail, Friend } from '../lib/types';
 
-// Accepted (on Zeno) shows as a tick next to the name instead of words.
+/** What happened to a request, when it isn't simply accepted. */
 const STATUS: Record<string, string> = {
   pending: 'Request sent',
   declined: 'Said not me',
   left: 'Left the bill',
 };
+
+/** One person on the bill, ready to show. */
+interface Line {
+  share: ComputedShare;
+  /** As written on the page: "You", or their name. */
+  name: string;
+  me: boolean;
+  payer: boolean;
+  paid: boolean;
+  /** As sent to their phone: what they owe, in the currency the group settles in. */
+  amount: string;
+  cents: number;
+  avatarUrl?: string | null;
+  onZeno: boolean;
+  note?: string;
+  onToggle?: () => void;
+  onLink?: () => void;
+  onRemind?: () => void;
+  /** Says it's paid: asked about above, so left out of the list. */
+  claims?: boolean;
+}
+
+const say = (code: unknown) => errorMessage(code instanceof ApiRequestError ? code.code : 'network');
+
+/** "S$84.53 still to come" */
+function barSays(lines: Line[], total: (cents: number) => string): string {
+  const due = lines.filter((l) => !l.payer && !l.paid && l.cents > 0);
+  if (lines.length === 1) return 'Just you';
+  if (due.length === 0) return 'All settled up';
+  const sumDue = total(due.reduce((n, l) => n + l.cents, 0));
+  const payer = lines.find((l) => l.payer);
+  const mine = due.find((l) => l.me);
+  if (payer?.me) return `${sumDue} still to come`;
+  if (mine) return `You owe ${payer?.name ?? 'the payer'} ${mine.amount}`;
+  return `${sumDue} still to pay`;
+}
+
+function statusOf(l: Line): string {
+  const s = l.payer
+    ? 'Paid the bill'
+    : isTreatedShare(l.share)
+      ? 'Treated'
+      : l.cents === 0
+        ? 'Nothing to pay'
+        : l.cents < 0
+          ? l.paid
+            ? 'Paid back'
+            : 'To get back'
+          : l.paid
+            ? 'Paid'
+            : 'Not paid yet';
+  return l.note ? `${s}. ${l.note}` : s;
+}
+
+/** The parts of a bill, the same for one in your account, one from a friend and one kept on this phone. */
+function BillPage({
+  draft,
+  lines,
+  desktop,
+  backTo,
+  top,
+  change,
+  send,
+  children,
+  notes,
+  footer,
+  tall = false,
+  remove,
+  mine,
+}: {
+  draft: Draft;
+  lines: Line[];
+  desktop?: boolean;
+  backTo: string;
+  /** Above the name of the place: "Ben added you to a bill". */
+  top?: ReactNode;
+  change?: () => void;
+  send?: () => void;
+  children?: ReactNode;
+  notes?: ReactNode;
+  footer?: ReactNode;
+  /** Two buttons in the footer. */
+  tall?: boolean;
+  remove?: { label: string; go: () => void };
+  /** Somebody else's bill: what I had, instead of everyone. */
+  mine?: Line;
+}) {
+  const [open, setOpen] = useState(false);
+  const r = draft.receipt;
+  const { fx } = computeShares(draft);
+  const payer = lines.find((l) => l.payer);
+  const title = r.merchant ?? 'Receipt';
+  const when = r.date
+    ? `${formatDate(r.date, { weekday: 'short', day: 'numeric', month: 'short' })}${r.time ? `, ${clock(r.time)}` : ''}. `
+    : '';
+  const sub = `${when}${payer?.name ?? 'Someone'} paid ${formatMoney(r.totalCents, r.currency)}${
+    fx ? `, ${formatMoney(fx.totalCents, fx.to)}` : ''
+  }.`;
+  const bar = lines.length > 1 && (
+    <PeopleBar
+      people={lines.map((l) => ({
+        name: l.name,
+        colourIndex: l.share.person.colourIndex,
+        cents: l.cents,
+        text: l.amount,
+        owing: !l.payer && !l.paid && l.cents > 0,
+      }))}
+    />
+  );
+  const says = (
+    <p className="bar-says" aria-live="polite">
+      {barSays(lines, (c) => formatMoney(c, fx?.to ?? r.currency))}
+    </p>
+  );
+  const order = [...lines].sort((a, b) => Number(a.payer) - Number(b.payer) || Number(a.paid) - Number(b.paid));
+  const people = lines.length > 1 && !mine && (
+    <ul className="plain-list owes" aria-label="Who owes what">
+      {order
+        .filter((l) => !(l.payer && l.me) && !l.claims)
+        .map((l) => {
+          const p = l.share.person;
+          const extras = isTreatedShare(l.share) ? [] : l.share.extras.filter((e) => e.cents !== 0);
+          return (
+            <li key={l.share.index} className="owe-row">
+              <Avatar name={p.name} colourIndex={p.colourIndex} size={42} src={l.avatarUrl} onZeno={l.onZeno} />
+              <span className="owe-text">
+                <strong className="owe-name">{l.name}</strong>
+                <span className={l.paid || l.payer ? 'good-ink small' : 'z-muted small'}>{statusOf(l)}</span>
+                {extras.map((e, i) => (
+                  <span key={i} className="z-muted small">
+                    {extraLabel(
+                      e,
+                      (k) => draft.people[k]?.name ?? '',
+                      (k) => r.adjustments[k]?.label ?? 'Voucher',
+                    )}{' '}
+                    {formatMoney(e.cents, r.currency)}
+                  </span>
+                ))}
+                {l.onLink && (
+                  <button type="button" className="link-btn small" onClick={l.onLink}>
+                    Is {l.name} on Zeno?
+                  </button>
+                )}
+              </span>
+              <span className={`owe-amt amt${l.paid || l.payer ? ' is-settled' : ''}`}>{l.amount}</span>
+              {l.payer || l.cents === 0 ? (
+                <span className="paid-tick-space" aria-hidden="true" />
+              ) : (
+                <PaidTick paid={l.paid} name={l.name} onToggle={l.onToggle} />
+              )}
+            </li>
+          );
+        })}
+    </ul>
+  );
+  const names = (i: number) => lines[i]?.name ?? '';
+  const slip = <ReceiptSlip draft={draft} names={names} />;
+  const count = r.items.length;
+  const fold = (
+    <div className="fold">
+      <button type="button" className="fold-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="receipt" size={20} />
+        <strong>
+          The receipt, {count} {count === 1 ? 'item' : 'items'}
+        </strong>
+        <span className="fold-chev">
+          <Icon name="back" size={18} stroke={2} />
+        </span>
+      </button>
+      {open && slip}
+    </div>
+  );
+  const mineSlip = mine && (
+    <>
+      <h2 className="h2">What you had</h2>
+      <MySlip draft={draft} share={mine.share} amount={mine.amount} label="Your share" />
+    </>
+  );
+  const removeButton = remove && (
+    <button type="button" className="pill-btn is-danger bill-remove" onClick={remove.go}>
+      <Icon name="trash" size={18} /> {remove.label}
+    </button>
+  );
+
+  if (desktop)
+    return (
+      <div className="desk-pane-body">
+        <div className="pane-head">
+          <div>
+            {top}
+            <h1 className="page-lead">{title}</h1>
+            <p className="z-muted">{sub}</p>
+          </div>
+          <div className="head-side">
+            {change && (
+              <button type="button" className="pill-btn" onClick={change}>
+                <Icon name="pencil" size={16} /> Change
+              </button>
+            )}
+            {send && (
+              <button type="button" className="pill-btn" onClick={send}>
+                <Icon name="share" size={16} /> Send
+              </button>
+            )}
+          </div>
+        </div>
+        {bar}
+        <div className="desk-cols">
+          <section>
+            {says}
+            {children}
+            {mineSlip}
+            {people}
+            {notes}
+            {footer}
+            {removeButton}
+          </section>
+          <section>{slip}</section>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="screen">
+      <FlowHeader
+        title={title}
+        sub={sub}
+        backTo={backTo}
+        above={top}
+        action={
+          change || send ? (
+            <span className="head-side">
+              {change && (
+                <button type="button" className="z-icon-btn" aria-label="Change this bill" onClick={change}>
+                  <Icon name="pencil" size={19} />
+                </button>
+              )}
+              {send && (
+                <button type="button" className="z-icon-btn" aria-label="Send this bill" onClick={send}>
+                  <Icon name="share" size={19} />
+                </button>
+              )}
+            </span>
+          ) : undefined
+        }
+      >
+        {!top && bar}
+        {!top && says}
+      </FlowHeader>
+      <main className={`screen-main${footer ? (tall ? ' with-two' : ' with-footer') : ''}`}>
+        {children}
+        {mineSlip}
+        {people}
+        {fold}
+        {notes}
+        {removeButton}
+      </main>
+      {footer && <div className="footer-cta">{footer}</div>}
+    </div>
+  );
+}
 
 export function BillDetail({ desktop = false }: { desktop?: boolean }) {
   const { id = '' } = useParams();
@@ -43,634 +295,418 @@ export function BillDetail({ desktop = false }: { desktop?: boolean }) {
   const location = useLocation();
   const { start } = useDraft();
   const [bill, setBill] = useState<Detail | null>(null);
-  const taxLabel = useReceiptTax(bill?.bill.currency).label;
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [linking, setLinking] = useState<string | null>(null);
+  const [linking, setLinking] = useState<{ id: string; name: string } | null>(null);
+  const [asking, setAsking] = useState(false);
   const [remind, setRemind] = useState<Reminder | null>(null);
-  const warnings = (location.state as { warnings?: string[] } | null)?.warnings ?? [];
+  const state = location.state as { warnings?: string[] } | null;
+  const warnings = state?.warnings ?? [];
 
   const load = useCallback(async () => {
     try {
       setBill(await api.get<Detail>(`/v1/bills/${encodeURIComponent(id)}`));
+      setError(null);
     } catch (e) {
       if (e instanceof ApiRequestError && e.status === 404) setMissing(true);
-      else setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
+      else setError(say(e));
     }
   }, [id]);
-
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
-  const back = desktop ? '/receipts' : '/home';
-  if (missing && desktop)
-    return (
-      <DeskPage
-        crumbs={[{ label: 'Receipts', to: '/receipts' }, { label: 'Bill' }]}
-        title="Bill not available"
-      >
-        <p className="z-card">This bill isn’t available. It may have been deleted, or you left it.</p>
-      </DeskPage>
-    );
+  const back = desktop ? '/bills' : '/home';
   if (missing)
-    return (
+    return desktop ? (
+      <div className="none">
+        <p>This bill isn’t here any more</p>
+        <span className="z-muted">It may have been deleted, or you left it.</span>
+      </div>
+    ) : (
       <div className="screen">
-        <FlowHeader title="Bill" backTo={back} />
-        <main className="screen-main">
-          <p className="z-note">This bill isn’t available. It may have been deleted, or you left it.</p>
-        </main>
+        <FlowHeader
+          title="This bill isn’t here any more"
+          sub="It may have been deleted, or you left it."
+          backTo={back}
+        />
       </div>
     );
   if (!bill) {
     if (desktop)
       return (
-        <DeskPage crumbs={[{ label: 'Receipts', to: '/receipts' }, { label: 'Bill' }]} title="Bill">
-          {error ? (
-            <SectionError message={error} onRetry={load} />
-          ) : (
-            <div className="bill-grid">
-              <SkeletonCard lines={10} />
-              <SkeletonCard lines={5} />
-            </div>
-          )}
-        </DeskPage>
+        <div className="desk-pane-body">
+          {error ? <SectionError message={error} onRetry={load} /> : <SkeletonCard lines={9} />}
+        </div>
       );
-    return error ? <ErrorNote message={error} /> : <Spinner label="Opening the bill" />;
+    return error ? (
+      <div className="screen">
+        <FlowHeader title="This bill didn’t open" sub={error} backTo={back} />
+        <main className="screen-main">
+          <button type="button" className="z-btn z-btn--block" onClick={() => void load()}>
+            Try again
+          </button>
+        </main>
+      </div>
+    ) : (
+      <Spinner label="Opening the bill" />
+    );
   }
 
   const b = bill.bill;
-  const cur = b.currency;
-  const me = bill.participants.find((p) => p.isMe);
-  // Settled in another currency: shares show converted, with the receipt's amount underneath.
+  const draft = fromBillDetail(bill);
+  const split = computeShares(draft);
   const fxCur = b.fx_currency && b.fx_total_cents != null ? b.fx_currency : null;
-  const owed = (p: { share_cents: number; fx_share_cents?: number | null }) =>
-    fxCur && p.fx_share_cents != null
-      ? formatMoney(Math.abs(Number(p.fx_share_cents)), fxCur)
-      : formatMoney(Math.abs(Number(p.share_cents)), cur);
-  // Vouchers and treats, worked out the same way as when the bill was split.
-  const split = computeShares(fromBillDetail(bill)).shares;
-  const extrasOf = (i: number) => {
-    const s = split[i];
-    if (!s || isTreatedShare(s)) return null;
-    return s.extras
-      .filter((e) => e.cents !== 0)
-      .map(
-        (e) =>
-          `${extraLabel(
-            e,
-            (k) => bill.participants[k]?.display_name ?? '',
-            (k) => b.adjustments[k]?.label ?? 'Voucher',
-          )} ${formatMoney(e.cents, cur)}`,
-      )
-      .join(' · ');
-  };
-  const itemsTotal = sum(bill.items.map((i) => Number(i.total_cents)));
-  const savedOnItems = sum(bill.items.map((i) => Number(i.discount_cents ?? 0)));
-  const whoHad = (itemId: string) =>
-    bill.allocations
-      .filter((a) => a.bill_item_id === itemId)
-      .map((a) => {
-        const name = bill.participants.find((p) => p.id === a.participant_id)?.display_name;
-        if (!name || a.portion_num == null || a.portion_den == null || a.portion_num === a.portion_den)
-          return name;
-        const qty = bill.items.find((i) => i.id === itemId)?.qty ?? 1;
-        return `${name} ${portionLabel({ num: a.portion_num, den: a.portion_den }, qty)}`;
-      })
-      .filter(Boolean)
-      .join(', ');
-
-  async function act(fn: () => Promise<unknown>) {
-    setError(null);
-    try {
-      await fn();
-      await load();
-    } catch (e) {
-      setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
-    }
-  }
-
-  function edit(to: '/check' | '/share') {
-    start({
-      ...fromBillDetail(bill!),
-      editing: { returnTo: `/bills/${b.id}`, entry: to === '/share' ? 'share' : 'check' },
-    });
-    navigate(to);
-  }
-
-  const inviteCard = me && !bill.isOwner && me.invite_status === 'pending' && (
-    <section className="z-card invite-card">
-      <p>
-        You were added to this bill. Your share is <strong>{owed(me)}</strong>
-        {fxCur ? ` (${formatMoney(Number(me.share_cents), cur)} on the receipt)` : ''}.
-      </p>
-      <div className="two-col">
-        <button
-          type="button"
-          className="z-btn z-btn--ghost"
-          onClick={() =>
-            act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'decline' })).then(() =>
-              navigate('/home'),
-            )
-          }
-        >
-          Not me
-        </button>
-        <button
-          type="button"
-          className="z-btn"
-          onClick={() => act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'accept' }))}
-        >
-          Accept
-        </button>
-      </div>
-    </section>
-  );
-  const receiptCard = (
-    <article className="z-paper receipt" aria-label="Receipt">
-      <p className="receipt-merchant">{(b.merchant ?? 'Receipt').toUpperCase()}</p>
-      <p className="receipt-date">
-        {formatDate(b.receipt_date ?? b.created_at, {
-          weekday: 'short',
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric',
-        })}
-        {b.receipt_time ? ` · ${b.receipt_time.slice(0, 5)}` : ''}
-        {b.category ? ` · ${categoryLabel(b.category)}` : ''}
-      </p>
-      <ul className="plain-list receipt-lines">
-        {bill.items.map((it) => {
-          const off = Number(it.discount_cents ?? 0);
-          return (
-            <Fragment key={it.id}>
-              <li>
-                <span>
-                  {it.qty > 1 ? `${it.qty} ` : ''}
-                  {it.name}
-                  <Printed name={it.printed_name} />
-                  {b.split_mode === 'items' && <span className="receipt-who">{whoHad(it.id)}</span>}
-                </span>
-                <span>{formatMoney(Number(it.total_cents) + off, cur, { symbol: false })}</span>
-              </li>
-              {off > 0 && (
-                <li className="receipt-promo">
-                  <span>Promo</span>
-                  <span>{formatMoney(-off, cur, { symbol: false })}</span>
-                </li>
-              )}
-            </Fragment>
-          );
-        })}
-      </ul>
-      <ul className="plain-list receipt-lines receipt-sub">
-        <li>
-          <span>Subtotal</span>
-          <span>{formatMoney(itemsTotal, cur, { symbol: false })}</span>
-        </li>
-        {b.adjustments
-          .filter((a) => !isIncludedCharge(a, a.counted !== false))
-          .map((a, i) => (
-            <li key={i} className={a.counted === false ? 'is-off' : undefined}>
-              <span>
-                {a.label}
-                {a.counted === false && <span className="z-muted"> · not counted</span>}
-              </span>
-              <span>
-                {a.counted === false
-                  ? `(${formatMoney(Math.abs(Number(a.amountCents)), cur, { symbol: false })})`
-                  : formatMoney(Number(a.amountCents), cur, { symbol: false })}
-              </span>
-            </li>
-          ))}
-        <li className="receipt-total">
-          <span>TOTAL</span>
-          <span>{formatMoney(Number(b.total_cents), cur)}</span>
-        </li>
-        {/* Tax already in the prices: printed under the total, as on the receipt. */}
-        {b.adjustments
-          .filter((a) => isIncludedCharge(a, a.counted !== false))
-          .map((a, i) => (
-            <li key={`incl-${i}`} className="receipt-incl">
-              <span>{includedLabel(a, { taxLabel, totalCents: Number(b.total_cents) })}</span>
-              <span>{formatMoney(Math.abs(Number(a.amountCents)), cur, { symbol: false })}</span>
-            </li>
-          ))}
-        {savedOnItems > 0 && (
-          <li className="receipt-saved">
-            <span>You saved</span>
-            <span>{formatMoney(savedOnItems, cur, { symbol: false })}</span>
-          </li>
-        )}
-        {fxCur && b.fx_rate != null && (
-          <li className="receipt-conv">
-            <span>
-              In {fxCur} at {formatRate(cur, fxCur, Number(b.fx_rate))}
-              {b.fx_source === 'manual' ? ' (rate entered by hand)' : ''}
-            </span>
-            <span>{formatMoney(Number(b.fx_total_cents), fxCur)}</span>
-          </li>
-        )}
-      </ul>
-    </article>
-  );
+  const meLine = bill.participants.find((p) => p.isMe);
+  const asked = !bill.isOwner && meLine?.invite_status === 'pending';
   const payerLine = bill.participants.find((p) => p.id === b.payer_participant_id);
   // Chasing money is for whoever paid: you, on your own bill.
   const youPaid = bill.isOwner && !!payerLine?.isMe;
   const token = linkToken(bill.link?.state === 'locked' ? bill.link.id : undefined);
   const saidPaid = new Set(bill.link?.saidPaid ?? []);
-  const saidPaidCards =
-    youPaid &&
-    bill.participants
-      .filter((p) => saidPaid.has(p.id) && !p.paid_at && p.id !== b.payer_participant_id)
-      .map((p) => (
-        <SaidPaidCard
-          key={p.id}
-          name={p.display_name}
-          colourIndex={p.colour_index}
-          amount={owed(p)}
-          onYes={() => void act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: true }))}
-          onNo={() => void act(() => api.post(`/v1/links/${bill.link!.id}/lines/${p.id}/not-paid`))}
-        />
-      ));
-  const owesCard = (
-    <section className="z-card owes" aria-label="People on this bill">
-      <h2 className="card-title">{b.split_mode === 'even' ? 'Split evenly' : 'Who owes what'}</h2>
-      <ul className="plain-list">
-        {bill.participants.map((p, index) => {
-          const payer = p.id === b.payer_participant_id;
-          const cents = Number(p.share_cents);
-          const nothing = cents === 0 && !payer;
-          const treated = !!split[index] && isTreatedShare(split[index]);
-          const extra = extrasOf(index);
-          const canToggle = !payer && (bill.isOwner || (p.isMe && p.invite_status === 'accepted'));
-          return (
-            <li key={p.id} className={`owe-row${extra ? ' has-extra' : ''}`}>
-              <Avatar
-                name={p.display_name}
-                colourIndex={p.colour_index}
-                size={30}
-                src={p.isMe ? (myAvatar ?? p.avatarUrl) : p.avatarUrl}
-                onZeno={!p.isMe && p.isLinked}
-              />
-              <span className="owe-text">
-                <strong className="owe-name">
-                  {p.display_name}
-                  {p.isMe ? ' (you)' : ''}
-                </strong>
-                <span className={payer || p.paid_at ? 'good-ink small' : 'z-muted small'}>
-                  {payer
-                    ? 'Paid the bill'
-                    : treated
-                      ? 'Treated'
-                      : nothing
-                        ? 'Nothing to pay'
-                        : cents < 0
-                          ? p.paid_at
-                            ? 'Paid back'
-                            : 'To get back'
-                          : p.paid_at
-                            ? 'Paid'
-                            : 'To pay'}
-                  {!payer && STATUS[p.invite_status] ? ` · ${STATUS[p.invite_status]!.toLowerCase()}` : ''}
-                  {bill.isOwner && !p.isLinked && !payer && p.invite_status === 'none' && (
-                    <>
-                      {' · '}
-                      <button type="button" className="link-btn" onClick={() => setLinking(p.id)}>
-                        Link account
-                      </button>
-                    </>
-                  )}
-                </span>
-              </span>
-              <span className={`owe-amt amt${p.paid_at || payer ? ' is-settled' : ''}`}>{owed(p)}</span>
-              {youPaid && !payer && !p.paid_at && Number(p.share_cents) > 0 && (
-                <button
-                  type="button"
-                  className="claim-chip"
-                  aria-label={`Remind ${p.display_name}`}
-                  onClick={() =>
-                    setRemind({
-                      name: p.display_name,
-                      merchant: b.merchant,
-                      amount: owed(p),
-                      url: token ? joinUrl(token) : null,
-                    })
-                  }
-                >
-                  Remind
-                </button>
-              )}
-              {payer ? (
-                <PaidTick paid payer name={p.display_name} />
-              ) : nothing ? (
-                <span className="paid-tick-space" aria-hidden="true" />
-              ) : (
-                <PaidTick
-                  paid={!!p.paid_at}
-                  name={p.display_name}
-                  onToggle={
-                    canToggle
-                      ? () => act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: !p.paid_at }))
-                      : undefined
-                  }
-                />
-              )}
-              {extra && <span className="z-muted small owe-extra">{extra}</span>}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+
+  async function act(fn: () => Promise<unknown>): Promise<boolean> {
+    setError(null);
+    try {
+      await fn();
+      changed();
+      await load();
+      return true;
+    } catch (e) {
+      setError(say(e));
+      return false;
+    }
+  }
+  /** Gone from your bills: leave the page too. */
+  async function leave(fn: () => Promise<unknown>) {
+    setError(null);
+    try {
+      await fn();
+      changed();
+      navigate(back, { replace: true });
+    } catch (e) {
+      setConfirmDelete(false);
+      setError(say(e));
+    }
+  }
+  const respond = (action: 'accept' | 'decline' | 'leave') =>
+    api.post(`/v1/participants/${meLine!.id}/respond`, { action });
+
+  const lines: Line[] = bill.participants.map((p, i) => {
+    // What was saved is what everyone was told, so it's what shows.
+    const cents = fxCur && p.fx_share_cents != null ? Number(p.fx_share_cents) : Number(p.share_cents);
+    const payer = p.id === b.payer_participant_id;
+    const share = { ...split.shares[i]!, shareCents: Number(p.share_cents) };
+    const amount = formatMoney(Math.abs(cents), fxCur ?? b.currency);
+    const name = p.isMe ? 'You' : p.display_name;
+    const canToggle = !payer && (bill.isOwner || (p.isMe && p.invite_status === 'accepted'));
+    return {
+      share,
+      name,
+      me: p.isMe,
+      payer,
+      paid: !!p.paid_at,
+      amount,
+      cents,
+      avatarUrl: p.isMe ? (myAvatar ?? p.avatarUrl) : p.avatarUrl,
+      onZeno: !p.isMe && p.isLinked,
+      note: payer ? undefined : STATUS[p.invite_status],
+      onToggle: canToggle
+        ? () => void act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: !p.paid_at }))
+        : undefined,
+      onLink:
+        bill.isOwner && !p.isLinked && !p.isMe && p.invite_status === 'none'
+          ? () => setLinking({ id: p.id, name: p.display_name })
+          : undefined,
+      claims: youPaid && saidPaid.has(p.id) && !p.paid_at && !payer,
+      onRemind: () =>
+        setRemind({
+          name: p.display_name,
+          merchant: b.merchant,
+          amount,
+          url: token ? joinUrl(token) : null,
+        }),
+    };
+  });
+  const claims = lines.filter((l) => l.claims).map((l) => bill.participants[l.share.index]!);
+  const due = youPaid ? lines.filter((l) => !l.payer && !l.paid && !l.claims && l.cents > 0) : [];
+  const mine = bill.isOwner ? undefined : lines.find((l) => l.me);
+  const payerName = payerLine?.display_name ?? 'them';
+
+  function edit(to: '/check' | '/share') {
+    start({
+      ...draft,
+      editing: { returnTo: `/bills/${b.id}`, entry: to === '/share' ? 'share' : 'check' },
+    });
+    navigate(to);
+  }
+
+  const footer = asked ? (
+    <div className="two-col">
+      <button
+        type="button"
+        className="z-btn z-btn--ghost"
+        onClick={() => void leave(() => respond('decline'))}
+      >
+        Not me
+      </button>
+      <button type="button" className="z-btn" onClick={() => void act(() => respond('accept'))}>
+        Accept
+      </button>
+    </div>
+  ) : bill.isOwner ? (
+    due.length > 0 && (
+      <button
+        type="button"
+        className="z-btn z-btn--block"
+        onClick={() => (due.length === 1 ? due[0]!.onRemind!() : setAsking(true))}
+      >
+        <Icon name="chat" size={20} /> Remind{' '}
+        {due.length > 2 ? `${due.length} people` : listNames(due.map((l) => l.name))}
+      </button>
+    )
+  ) : (
+    meLine?.invite_status === 'accepted' && (
+      <div className="z-stack">
+        {mine?.onToggle && mine.cents > 0 && (
+          <button
+            type="button"
+            className={`z-btn z-btn--block${mine.paid ? ' z-btn--ghost' : ''}`}
+            onClick={mine.onToggle}
+          >
+            {mine.paid ? 'I haven’t paid yet' : `I paid ${payerName}`}
+          </button>
+        )}
+        <button
+          type="button"
+          className="z-btn z-btn--block z-btn--ghost"
+          onClick={() => void leave(() => respond('leave'))}
+        >
+          Leave this bill
+        </button>
+      </div>
+    )
   );
-  const sheets = (
+
+  return (
     <>
-      <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Delete this bill?">
-        <div className="z-stack">
-          <p>It’s removed for everyone on it, including people who accepted it. This can’t be undone.</p>
-          <div className="btn-pair">
-            <button
-              type="button"
-              className="z-btn z-btn--block z-btn--ghost"
-              onClick={() => setConfirmDelete(false)}
-            >
-              Keep it
-            </button>
-            <button
-              type="button"
-              className="z-btn z-btn--block z-btn--danger"
-              onClick={async () => {
-                try {
-                  await api.del(`/v1/bills/${b.id}`);
-                  navigate(back, { replace: true });
-                } catch (e) {
-                  setConfirmDelete(false);
-                  setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
-                }
-              }}
-            >
-              Delete bill
-            </button>
-          </div>
-        </div>
-      </Sheet>
-
-      <RemindSheet to={remind} onClose={() => setRemind(null)} />
-      <LinkSheet billId={b.id} participantId={linking} onClose={() => setLinking(null)} onDone={load} />
-    </>
-  );
-
-  if (desktop)
-    return (
-      <DeskPage
-        crumbs={[
-          bill.isOwner ? { label: 'Receipts', to: '/receipts' } : { label: 'Splits', to: '/splits' },
-          { label: b.merchant ?? 'Receipt' },
-        ]}
-        title={b.merchant ?? 'Receipt'}
-        sub={[
-          formatDate(b.receipt_date ?? b.created_at, {
-            weekday: 'short',
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-          }),
-          b.receipt_time ? b.receipt_time.slice(0, 5) : null,
-          categoryLabel(b.category),
-          `${bill.participants.length} ${bill.participants.length === 1 ? 'person' : 'people'}`,
-        ]
-          .filter(Boolean)
-          .join(' · ')}
-        actions={
-          bill.isOwner ? (
-            <>
-              <button type="button" className="z-btn z-btn--ghost" onClick={() => setConfirmDelete(true)}>
-                Delete
-              </button>
-              <button type="button" className="z-btn z-btn--soft" onClick={() => edit('/check')}>
-                <Icon name="pencil" size={18} /> Edit
-              </button>
-              <button type="button" className="z-btn" onClick={() => edit('/share')}>
-                <Icon name="share" size={18} /> Share again
-              </button>
-            </>
-          ) : me?.invite_status === 'accepted' ? (
-            <button
-              type="button"
-              className="z-btn z-btn--ghost"
-              onClick={() =>
-                act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'leave' })).then(() =>
-                  navigate('/splits'),
-                )
-              }
-            >
-              Leave this bill
-            </button>
+      <BillPage
+        draft={draft}
+        lines={lines}
+        desktop={desktop}
+        backTo={back}
+        mine={mine}
+        top={
+          asked ? (
+            <p className="asked-by">
+              <Avatar
+                name={payerName}
+                colourIndex={payerLine?.colour_index ?? 0}
+                size={48}
+                src={payerLine?.avatarUrl}
+              />
+              You were added to a bill
+            </p>
+          ) : undefined
+        }
+        change={bill.isOwner ? () => edit('/check') : undefined}
+        send={bill.isOwner ? () => edit('/share') : undefined}
+        remove={bill.isOwner ? { label: 'Delete this bill', go: () => setConfirmDelete(true) } : undefined}
+        footer={footer || undefined}
+        tall={!asked && !bill.isOwner}
+        notes={
+          asked ? (
+            <p className="hint-line">
+              Accept to keep it in your bills. Only your share counts towards your spending.
+            </p>
+          ) : !bill.isOwner ? (
+            <p className="hint-line">If whoever added this bill changes it, your share changes too.</p>
           ) : undefined
         }
       >
-        {warnings.map((w) => (
-          <p key={w} className="z-note z-note--warn small">
-            {w}
-          </p>
-        ))}
-        {error && <SectionError message={error} onRetry={load} />}
-        <div className="bill-grid">
-          <div className="bill-paper">{receiptCard}</div>
-          <div className="bill-side">
-            {inviteCard}
-            {saidPaidCards}
-            {owesCard}
-            <p className="z-card z-muted small">
-              {b.split_mode === 'even'
-                ? 'Everyone pays the same share. Any leftover cent goes to whoever paid.'
-                : 'Discounts, service charge and tax are shared in proportion to each person’s items.'}
-              {!bill.isOwner && ' The person who scanned it owns it; if they edit it, your share updates.'}
-            </p>
-          </div>
-        </div>
-        {sheets}
-      </DeskPage>
-    );
-
-  return (
-    <div className="screen">
-      <FlowHeader
-        title={b.merchant ?? 'Receipt'}
-        backTo={back}
-        action={
-          bill.isOwner ? (
-            <button
-              type="button"
-              className="z-icon-btn glass"
-              aria-label="Edit bill"
-              onClick={() => edit('/check')}
-            >
-              <Icon name="pencil" />
-            </button>
-          ) : undefined
-        }
-      />
-      <main className="screen-main detail">
         {warnings.map((w) => (
           <p key={w} className="z-note z-note--warn small">
             {w}
           </p>
         ))}
         <ErrorNote message={error} />
+        {claims.map((p) => (
+          <SaidPaidCard
+            key={p.id}
+            name={p.display_name}
+            colourIndex={p.colour_index}
+            amount={lines.find((l) => l.share.index === bill.participants.indexOf(p))?.amount ?? ''}
+            onYes={() => void act(() => api.post(`/v1/participants/${p.id}/paid`, { paid: true }))}
+            onNo={() => void act(() => api.post(`/v1/links/${bill.link!.id}/lines/${p.id}/not-paid`))}
+          />
+        ))}
+      </BillPage>
 
-        {inviteCard}
-        {saidPaidCards}
-
-        {receiptCard}
-
-        {owesCard}
-
-        {bill.isOwner ? (
-          <div className="z-stack">
-            <div className="btn-pair">
-              <button
-                type="button"
-                className="z-btn z-btn--block z-btn--ghost"
-                onClick={() => setConfirmDelete(true)}
-              >
-                Delete bill
-              </button>
-              <button type="button" className="z-btn z-btn--block" onClick={() => edit('/share')}>
-                <Icon name="share" /> Share again
-              </button>
-            </div>
-          </div>
-        ) : (
-          me?.invite_status === 'accepted' && (
-            <div className="z-stack">
-              <p className="z-muted small">
-                You see this bill’s items, who had what and the totals. The person who scanned it owns it; if
-                they edit it, your share updates.
-              </p>
-              <button
-                type="button"
-                className="z-btn z-btn--block z-btn--ghost"
-                onClick={() =>
-                  act(() => api.post(`/v1/participants/${me.id}/respond`, { action: 'leave' })).then(() =>
-                    navigate('/home'),
-                  )
-                }
-              >
-                Leave this bill
-              </button>
-            </div>
-          )
-        )}
-      </main>
-
-      {sheets}
-    </div>
+      <DeleteSheet
+        open={confirmDelete}
+        text="It’s removed for everyone on it, and can’t be undone."
+        onClose={() => setConfirmDelete(false)}
+        onDelete={() => void leave(() => api.del(`/v1/bills/${b.id}`))}
+      />
+      <Sheet open={asking} onClose={() => setAsking(false)} title="Remind who?">
+        <ul className="ways">
+          {due.map((l) => (
+            <Way
+              key={l.share.index}
+              face={<Avatar name={l.name} colourIndex={l.share.person.colourIndex} size={46} src={l.avatarUrl} />}
+              title={l.name}
+              sub={l.amount}
+              onClick={() => {
+                setAsking(false);
+                l.onRemind!();
+              }}
+            />
+          ))}
+        </ul>
+      </Sheet>
+      <RemindSheet to={remind} onClose={() => setRemind(null)} />
+      <LinkSheet billId={b.id} person={linking} onClose={() => setLinking(null)} onDone={load} />
+    </>
   );
 }
 
+function DeleteSheet({
+  open,
+  text,
+  onClose,
+  onDelete,
+}: {
+  open: boolean;
+  text: string;
+  onClose: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <Sheet open={open} onClose={onClose} title="Delete this bill?">
+      <p className="z-muted">{text}</p>
+      <div className="btn-pair">
+        <button type="button" className="z-btn z-btn--block z-btn--ghost" onClick={onDelete}>
+          Delete it
+        </button>
+        <button type="button" className="z-btn z-btn--block" onClick={onClose}>
+          Keep it
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+/** Puts a name on the bill together with their Zeno account. They choose whether to accept. */
 function LinkSheet({
   billId,
-  participantId,
+  person,
   onClose,
   onDone,
 }: {
   billId: string;
-  participantId: string | null;
+  person: { id: string; name: string } | null;
   onClose: () => void;
   onDone: () => void;
 }) {
   const [friends, setFriends] = useState<Friend[] | null>(null);
-  const [email, setEmail] = useState('');
-  const [msg, setMsg] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
+  const id = person?.id;
   useEffect(() => {
-    if (!participantId) return;
-    setMsg(null);
+    if (!id) return;
+    setSent(false);
     setError(null);
-    setEmail('');
+    setText('');
     api
       .get<{ friends: Friend[] }>('/v1/friends')
       .then((r) => setFriends(r.friends))
       .catch(() => setFriends([]));
-  }, [participantId]);
+  }, [id]);
 
   async function link(body: { friendId: string } | { email: string } | { username: string }) {
     setError(null);
     try {
-      await api.post(`/v1/bills/${billId}/participants/${participantId}/link`, body);
-      setMsg('Request sent. They’ll see it in their history and choose to accept.');
+      await api.post(`/v1/bills/${billId}/participants/${id}/link`, body);
+      setSent(true);
       onDone();
     } catch (e) {
-      setError(errorMessage(e instanceof ApiRequestError ? e.code : 'network'));
+      setError(say(e));
     }
   }
+  const needle = text.trim().toLowerCase().replace(/^@/, '');
+  const shown = (friends ?? []).filter(
+    (f) => f.name.toLowerCase().includes(needle) || (f.username ?? '').includes(needle),
+  );
+  const name = person?.name ?? '';
 
   return (
-    <Sheet open={!!participantId} onClose={onClose} title="Link a Zeno account">
-      <div className="z-stack">
-        {msg ? (
-          <>
-            <p className="z-note z-note--good">{msg}</p>
-            <button type="button" className="z-btn z-btn--block" onClick={onClose}>
-              Done
-            </button>
-          </>
-        ) : (
-          <>
-            {friends && friends.length > 0 && (
-              <ul className="plain-list friend-list">
-                {friends.map((f) => (
-                  <li key={f.id}>
-                    <button type="button" className="friend-row" onClick={() => link({ friendId: f.id })}>
-                      <Avatar name={f.name} colourIndex={1} size={32} src={f.avatarUrl} />
-                      <span>
-                        {f.name}
-                        {f.username && <span className="z-muted small"> @{f.username}</span>}
-                      </span>
-                      <span className="push z-muted small">Send request</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <form
-              className="z-stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const v = email.trim().toLowerCase();
-                const handle = v.replace(/^@/, '');
-                if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) link({ email: v });
-                else if (/^[a-z0-9]{5,20}$/.test(handle)) link({ username: handle });
-                else setError('Enter a Zeno username or an email address.');
-              }}
-            >
-              <label className="z-field" htmlFor="link-email">
-                Or add by username or email
-                <input
-                  id="link-email"
-                  className="z-input"
-                  type="text"
-                  inputMode="email"
-                  placeholder="@username or name@example.com"
-                  autoCapitalize="none"
-                  maxLength={254}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
-              <p className="z-muted small">
-                A username sends them a request straight away. We don’t say whether an email has an account;
-                if it doesn’t, they get an invite to join.
-              </p>
-              <ErrorNote message={error} />
-              <button className="z-btn z-btn--block">Send request</button>
-            </form>
-          </>
-        )}
-      </div>
+    <Sheet open={!!person} onClose={onClose} title={sent ? 'Request sent' : `Is ${name} on Zeno?`}>
+      {sent ? (
+        <>
+          <p className="z-muted">{name} sees this bill and chooses whether to accept it.</p>
+          <button type="button" className="z-btn z-btn--block" onClick={onClose}>
+            Done
+          </button>
+        </>
+      ) : (
+        <form
+          className="z-stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(needle)) void link({ email: needle });
+            else if (/^[a-z0-9]{5,20}$/.test(needle)) void link({ username: needle });
+            else setError('Enter a Zeno username or an email address.');
+          }}
+        >
+          <label className="find">
+            <Icon name="search" size={19} />
+            <input
+              type="text"
+              inputMode="email"
+              aria-label="Username or email"
+              placeholder="@username or email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={254}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </label>
+          {shown.length > 0 && (
+            <ul className="plain-list add-list" aria-label="Your friends">
+              {shown.slice(0, 20).map((f) => (
+                <li key={f.id} className="add-row">
+                  <Avatar name={f.name} colourIndex={1} size={40} src={f.avatarUrl} />
+                  <span className="tick-text">
+                    <strong>{f.name}</strong>
+                    {f.username && <span>@{f.username}</span>}
+                  </span>
+                  <button
+                    type="button"
+                    className="z-icon-btn"
+                    aria-label={`Send ${f.name} the request`}
+                    onClick={() => void link({ friendId: f.id })}
+                  >
+                    <Icon name="plus" size={19} stroke={2.2} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="z-muted small">
+            {name} gets a request. Once it’s accepted, this bill shows there too. We don’t say whether an email
+            has an account.
+          </p>
+          <ErrorNote message={error} />
+          <button className="z-btn z-btn--block" disabled={!needle}>
+            Send the request
+          </button>
+        </form>
+      )}
     </Sheet>
   );
 }
@@ -682,7 +718,7 @@ export function LocalBillDetail() {
   const navigate = useNavigate();
   const { start } = useDraft();
   const [bill, setBill] = useState<LocalBill | null | undefined>(undefined);
-  const taxLabel = useReceiptTax(bill?.draft.receipt.currency).label;
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     getLocalBill(id)
@@ -694,168 +730,77 @@ export function LocalBillDetail() {
   if (bill === null)
     return (
       <div className="screen">
-        <FlowHeader title="Bill" backTo="/home" />
-        <main className="screen-main">
-          <p className="z-note">This bill isn’t on this phone any more.</p>
-        </main>
+        <FlowHeader title="This bill isn’t on this phone any more" backTo="/home" />
       </div>
     );
 
   const d: Draft = bill.draft;
   const { shares, fx } = computeShares(d);
-  const cur = d.receipt.currency;
   const open = (to: '/check' | '/share') => {
     start({
       ...d,
       dirty: false,
-      editing: { returnTo: `/local/${d.savedId}`, entry: to === '/share' ? 'share' : 'check' },
+      editing: { returnTo: `/local/${bill.id}`, entry: to === '/share' ? 'share' : 'check' },
     });
     navigate(to);
   };
+  async function setPaid(index: number) {
+    const next = { ...d, people: d.people.map((p, i) => (i === index ? { ...p, paid: !p.paid } : p)) };
+    await saveLocalBill(next);
+    setBill({ ...bill!, draft: next });
+    changed();
+  }
+  const lines: Line[] = shares.map((s) => ({
+    share: s,
+    name: s.person.isOwner ? 'You' : s.person.name,
+    me: !!s.person.isOwner,
+    payer: s.index === d.payerIndex,
+    paid: !!s.person.paid,
+    amount: owedOn({ fx, currency: d.receipt.currency }, s),
+    cents: fx && s.convertedCents != null ? s.convertedCents : s.shareCents,
+    avatarUrl: s.person.isOwner ? myAvatar : s.person.avatarUrl,
+    onZeno: false,
+    onToggle: () => void setPaid(s.index),
+  }));
+  const people = sum(lines.map((l) => (l.cents > 0 ? 1 : 0)));
 
   return (
-    <div className="screen">
-      <FlowHeader
-        title={d.receipt.merchant ?? 'Receipt'}
+    <>
+      <BillPage
+        draft={d}
+        lines={lines}
         backTo="/home"
-        action={
-          <button
-            type="button"
-            className="z-icon-btn glass"
-            aria-label="Edit bill"
-            onClick={() => open('/check')}
-          >
-            <Icon name="pencil" />
-          </button>
+        change={() => open('/check')}
+        send={() => open('/share')}
+        remove={{ label: 'Delete from this phone', go: () => setConfirmDelete(true) }}
+        footer={
+          people > 1 ? (
+            <button type="button" className="z-btn z-btn--block" onClick={() => open('/share')}>
+              <Icon name="share" size={20} /> Send the picture
+            </button>
+          ) : undefined
         }
-      />
-      <main className="screen-main detail">
-        <p className="z-note small">
-          Saved on this phone only. <Link to="/signup">Create a free account</Link> to keep it safe.
-        </p>
-        <article className="z-paper receipt" aria-label="Receipt">
-          <p className="receipt-merchant">{(d.receipt.merchant ?? 'Receipt').toUpperCase()}</p>
-          <p className="receipt-date">
-            {formatDate(d.receipt.date, {
-              weekday: 'short',
-              day: 'numeric',
-              month: 'short',
-              year: 'numeric',
-            })}
-          </p>
-          <ul className="plain-list receipt-lines">
-            {d.receipt.items.map((it, i) => (
-              <Fragment key={i}>
-                <li>
-                  <span>
-                    {it.qty > 1 ? `${it.qty} ` : ''}
-                    {it.name}
-                    <Printed name={it.printed} />
-                  </span>
-                  <span>{formatMoney(itemPriceBeforePromo(it), cur, { symbol: false })}</span>
-                </li>
-                {!!it.discountCents && (
-                  <li className="receipt-promo">
-                    <span>Promo</span>
-                    <span>{formatMoney(-it.discountCents, cur, { symbol: false })}</span>
-                  </li>
-                )}
-              </Fragment>
-            ))}
-          </ul>
-          <ul className="plain-list receipt-lines receipt-sub">
-            {d.receipt.adjustments
-              .filter((a) => !isIncludedCharge(a, isCounted(d.receipt, a)))
-              .map((a, i) => {
-                const counted = isCounted(d.receipt, a);
-                return (
-                  <li key={i} className={counted ? undefined : 'is-off'}>
-                    <span>
-                      {a.label}
-                      {!counted && <span className="z-muted"> · not counted</span>}
-                    </span>
-                    <span>
-                      {counted
-                        ? formatMoney(a.amountCents, cur, { symbol: false })
-                        : `(${formatMoney(Math.abs(a.amountCents), cur, { symbol: false })})`}
-                    </span>
-                  </li>
-                );
-              })}
-            <li className="receipt-total">
-              <span>TOTAL</span>
-              <span>{formatMoney(d.receipt.totalCents, cur)}</span>
-            </li>
-            {d.receipt.adjustments
-              .filter((a) => isIncludedCharge(a, isCounted(d.receipt, a)))
-              .map((a, i) => (
-                <li key={`incl-${i}`} className="receipt-incl">
-                  <span>{includedLabel(a, { taxLabel, totalCents: d.receipt.totalCents })}</span>
-                  <span>{formatMoney(Math.abs(a.amountCents), cur, { symbol: false })}</span>
-                </li>
-              ))}
-            {itemPromosCents(d.receipt.items) > 0 && (
-              <li className="receipt-saved">
-                <span>You saved</span>
-                <span>{formatMoney(itemPromosCents(d.receipt.items), cur, { symbol: false })}</span>
-              </li>
-            )}
-            {fx && (
-              <li className="receipt-conv">
-                <span>
-                  In {fx.to} at {formatRate(cur, fx.to, fx.rate)}
-                </span>
-                <span>{formatMoney(fx.totalCents, fx.to)}</span>
-              </li>
-            )}
-          </ul>
-        </article>
-        <section className="z-card owes">
-          <ul className="plain-list">
-            {shares.map((s) => (
-              <li key={s.index} className="owe-row">
-                <Avatar
-                  name={s.person.name}
-                  colourIndex={s.person.colourIndex}
-                  size={30}
-                  src={s.person.isOwner ? myAvatar : s.person.avatarUrl}
-                  onZeno={isOnZeno(s.person)}
-                />
-                <span className="owe-text">
-                  <strong className="owe-name">{s.person.name}</strong>
-                  <span className={s.index === d.payerIndex ? 'good-ink small' : 'z-muted small'}>
-                    {s.index === d.payerIndex
-                      ? 'Paid the bill'
-                      : s.shareCents === 0
-                        ? 'Nothing to pay'
-                        : s.person.paid
-                          ? 'Paid'
-                          : s.shareCents < 0
-                            ? 'To get back'
-                            : 'To pay'}
-                  </span>
-                </span>
-                <span className="owe-amt amt">{owedOn({ fx, currency: cur }, s)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-        <div className="btn-pair">
-          <button
-            type="button"
-            className="z-btn z-btn--block z-btn--ghost"
-            onClick={async () => {
-              await deleteLocalBill(bill.id);
-              navigate('/home', { replace: true });
-            }}
-          >
-            Delete from phone
-          </button>
-          <button type="button" className="z-btn z-btn--block" onClick={() => open('/share')}>
-            <Icon name="share" /> Share
-          </button>
+      >
+        <div className="tile">
+          <span className="tile-text">
+            <strong>Only on this phone</strong>
+            <span>A free account keeps your bills safe.</span>
+          </span>
+          <Link to="/signup" className="pill-btn">
+            Create one
+          </Link>
         </div>
-      </main>
-    </div>
+      </BillPage>
+      <DeleteSheet
+        open={confirmDelete}
+        text="It’s only on this phone, so it can’t be brought back."
+        onClose={() => setConfirmDelete(false)}
+        onDelete={async () => {
+          await deleteLocalBill(bill.id);
+          changed();
+          navigate('/home', { replace: true });
+        }}
+      />
+    </>
   );
 }

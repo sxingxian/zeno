@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './Icon';
+import { Sheet } from './ui';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -79,28 +80,55 @@ export function InstallHint() {
   };
   return (
     <section className="install-hint" aria-label="Install Zeno">
-      <span className="install-icon" aria-hidden="true">
-        <Icon name="download" size={18} />
-      </span>
-      <div className="install-text">
-        <p className="strong">Add Zeno to your home screen</p>
-        {mode === 'ios' ? (
-          <p className="z-muted small">
-            In Safari, tap <Icon name="share" size={14} /> <strong>Share</strong>, then{' '}
-            <strong>Add to Home Screen</strong>. Zeno opens full-screen, like an app.
-          </p>
-        ) : (
-          <>
-            <p className="z-muted small">Opens full-screen, like an app, and starts faster.</p>
-            <button type="button" className="z-btn z-btn--sm install-btn" onClick={install}>
-              Install
-            </button>
-          </>
+      <div className="install-top">
+        <img src="/icons/app-peek.png" alt="" width={56} height={56} />
+        <div>
+          <h2 className="h2">Keep Zeno handy</h2>
+          {mode === 'prompt' && <p>It opens full screen and starts faster.</p>}
+        </div>
+      </div>
+      {mode === 'ios' && <Steps />}
+      <div className="two-col">
+        <button type="button" className="z-btn z-btn--ghost" onClick={dismiss}>
+          Not now
+        </button>
+        {mode === 'prompt' && (
+          <button type="button" className="z-btn" onClick={() => void install()}>
+            Install
+          </button>
         )}
       </div>
-      <button type="button" className="z-icon-btn install-close" aria-label="Not now" onClick={dismiss}>
-        <Icon name="close" size={16} />
-      </button>
     </section>
+  );
+}
+
+function Steps() {
+  return (
+    <ol className="install-steps">
+      <li>
+        <Icon name="share" size={20} />
+        <span>
+          Tap <strong>Share</strong> in Safari
+        </span>
+      </li>
+      <li>
+        <Icon name="plus" size={20} />
+        <span>
+          Choose <strong>Add to Home Screen</strong>
+        </span>
+      </li>
+    </ol>
+  );
+}
+
+/** The same steps, from Account. */
+export function IphoneSteps({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Sheet open={open} onClose={onClose} title="Keep Zeno handy">
+      <Steps />
+      <button type="button" className="z-btn z-btn--block" onClick={onClose}>
+        Got it
+      </button>
+    </Sheet>
   );
 }

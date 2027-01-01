@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Icon } from '../components/Icon';
+import { Sheet } from '../components/ui';
+import { Way } from '../components/Way';
 import { api } from './clients';
 import { config } from './config';
 import { useSession } from './session';
@@ -267,12 +269,12 @@ export function ConsentBanner() {
 
   return (
     <div className="consent-banner" role="dialog" aria-modal="false" aria-labelledby="consent-title">
-      <h2 id="consent-title" className="consent-title">
+      <h2 id="consent-title" className="h2">
         Your choice about ads
       </h2>
       <p className="z-muted small">
-        The free plan shows a small ad. With your permission, our ad partner (Google) uses cookies to choose
-        ads that suit you. Your receipts and bills are never shared with advertisers.{' '}
+        The free plan shows a small ad. If you allow it, Google uses cookies to pick ads that suit you. Your
+        receipts and bills are never shared with advertisers.{' '}
         <a href={`${config.siteUrl}/privacy#ads`} target="_blank" rel="noopener noreferrer">
           Privacy policy
         </a>
@@ -281,7 +283,7 @@ export function ConsentBanner() {
         <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
         I’m 18 or older
       </label>
-      <div className="btn-pair">
+      <div className="two-col">
         <button
           type="button"
           className="z-btn z-btn--soft"
@@ -290,11 +292,16 @@ export function ConsentBanner() {
         >
           Only necessary
         </button>
-        <button type="button" className="z-btn" disabled={busy || !adult} onClick={() => void decide(true)}>
+        <button
+          type="button"
+          className="z-btn z-btn--soft"
+          disabled={busy || !adult}
+          onClick={() => void decide(true)}
+        >
           Allow
         </button>
       </div>
-      <p className="z-muted tiny">Change this any time in Account › Ad choices. Plus has no ads.</p>
+      <p className="z-muted tiny">Change it any time in Account. Plus has no ads.</p>
     </div>
   );
 }
@@ -305,43 +312,49 @@ export function AdChoices() {
   const sees = useSeesAds();
   const { session } = useSession();
   const [choice, setChoice] = useConsent();
+  const [open, setOpen] = useState(false);
   if (!cfg?.enabled || !cfg.network || !sees) return null;
   const current = consentCurrent(choice, session?.user.id, cfg.consentVersion) ? choice : null;
+  const now = current
+    ? current.personalised
+      ? 'Ads chosen for you, on this device'
+      : 'Only necessary cookies on this device'
+    : 'Not chosen on this device yet';
   return (
-    <section className="z-card z-stack" aria-labelledby="adchoices-h">
-      <h2 id="adchoices-h" className="card-title">
-        Ad choices
-      </h2>
-      <p className="z-muted small">
-        {current
-          ? current.personalised
-            ? 'You allowed personalised ads on this device.'
-            : 'Only necessary cookies on this device: no ad-partner cookies.'
-          : 'You haven’t chosen on this device yet.'}
-      </p>
-      <div className="btn-pair">
-        <button type="button" className="z-btn z-btn--sm z-btn--soft" onClick={() => setChoice(null)}>
-          Choose again
-        </button>
-        {current?.personalised ? (
+    <>
+      <Way icon="shield" title="Ad choices" sub={now} onClick={() => setOpen(true)} />
+      <Sheet open={open} onClose={() => setOpen(false)} title="Ad choices">
+        <p className="z-muted">{now}. Your receipts and bills are never shared with advertisers.</p>
+        <div className="btn-pair">
           <button
             type="button"
-            className="z-btn z-btn--sm"
-            onClick={async () => {
-              await api
-                .post('/v1/ads/consent', { version: current.version, personalised: false })
-                .catch(() => undefined);
-              setChoice({ ...current, personalised: false, at: new Date().toISOString() });
-              // Ad code already loaded on this page can't be unloaded; a reload makes sure it's gone.
-              if (window.adsbygoogle) window.location.reload();
+            className="z-btn z-btn--block z-btn--ghost"
+            onClick={() => {
+              setChoice(null);
+              setOpen(false);
             }}
           >
-            Withdraw
+            Choose again
           </button>
-        ) : (
-          <span />
-        )}
-      </div>
-    </section>
+          {current?.personalised && (
+            <button
+              type="button"
+              className="z-btn z-btn--block"
+              onClick={async () => {
+                await api
+                  .post('/v1/ads/consent', { version: current.version, personalised: false })
+                  .catch(() => undefined);
+                setChoice({ ...current, personalised: false, at: new Date().toISOString() });
+                setOpen(false);
+                // Ad code already loaded on this page can't be unloaded; a reload makes sure it's gone.
+                if (window.adsbygoogle) window.location.reload();
+              }}
+            >
+              Only necessary
+            </button>
+          )}
+        </div>
+      </Sheet>
+    </>
   );
 }

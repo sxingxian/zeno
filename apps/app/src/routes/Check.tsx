@@ -45,7 +45,7 @@ import { useGoBack } from '../lib/back';
 import { computeShares, hasText, itemsKey, setCredit, unfinished, useDraft } from '../lib/draft';
 import { extraPeople, tryShares } from '../lib/extras';
 import { useSession } from '../lib/session';
-import { CATEGORIES, formatDate } from '../lib/format';
+import { clock, CATEGORIES, formatDate } from '../lib/format';
 import { categoryLabel, categoryStyle } from '../lib/categories';
 
 /** Charge names; tax uses its local name (GST, VAT, SST, sales tax…). */
@@ -1385,11 +1385,6 @@ function RateInput({
   );
 }
 
-/** "19:42" → "7:42 pm" */
-function clock(time: string): string {
-  const [h = 0, m = 0] = time.split(':').map(Number);
-  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
-}
 
 function yesterdayIso(): string {
   const [y, m, d] = todayIso().split('-').map(Number) as [number, number, number];
